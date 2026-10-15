@@ -3,6 +3,7 @@ import { startHand, applyAction, isHandComplete, getAvailableActions, ActionType
   type HandState, type RandomSource } from '../engine/index.js';
 import { runOutForcedAllIn } from '../engine/hand-state.js';
 import { tournamentHandView } from './tournament-room.js';
+import { validateEvent } from './mtt-event.js';
 import type { MttCommand, MttConfig, MttSummary, MttView } from './mtt-protocol.js';
 
 export type SavedHand = Omit<HandState, 'deck'> & { deck: ReturnType<Deck['snapshot']> };
@@ -29,6 +30,7 @@ export function validateConfig(c: MttConfig): void {
     c.bigBlinds.some((b, i) => !Number.isSafeInteger(b) || b < 2 || b > 1_000_000 || b % 2 !== 0 || i > 0 && b <= c.bigBlinds[i - 1]!)) {
     throw new Error('Configurazione torneo non valida.');
   }
+  validateEvent(c);
 }
 export function newTournament(id: string, config: MttConfig, now: number): MttSnapshot {
   validateConfig(config);
@@ -221,15 +223,18 @@ export class MttEngine {
       if (new Set(cards).size !== cards.length) throw new Error('Carta duplicata.');
     }
   }
-  summary(user: string, revision: number): MttSummary {
+  summary(user: string, revision: number, now = Date.now()): MttSummary {
     const s = this.state;
     return { id: s.id, name: s.config.name, status: s.status, capacity: s.config.capacity, count: s.players.length,
       scheduledAt: s.config.scheduledAt, startingStack: s.config.startingStack, levelMs: s.config.levelMs,
-      bigBlinds: [...s.config.bigBlinds], registered: s.players.some(p => p.id === user), revision };
+      bigBlinds: [...s.config.bigBlinds], registered: s.players.some(p => p.id === user), revision,
+      ...(s.config.event ? { event: structuredClone(s.config.event) } : {}),
+      registration: s.status !== 'waiting' || now >= s.config.scheduledAt ? 'closed'
+        : s.players.length >= s.config.capacity ? 'full' : 'open' };
   }
   view(user: string, revision: number, now: number, connected: Set<string>): MttView {
     const s = this.state, own = s.tables.find(t => t.seats.includes(user)), level = this.level(now);
-    return { ...this.summary(user, revision), round: s.round, level: level + 1,
+    return { ...this.summary(user, revision, now), round: s.round, level: level + 1,
       nextLevelAt: s.status === 'running' && level < s.config.bigBlinds.length - 1 ? s.startedAt! + (level + 1) * s.config.levelMs : null,
       finalTable: s.tables.length === 1 && s.status !== 'waiting',
       players: s.players.map(p => { const t = s.tables.find(t => t.seats.includes(p.id)); return { ...p,

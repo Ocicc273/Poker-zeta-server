@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { MttEngine, newTournament, type MttSnapshot } from './mtt-engine.js';
 import type { MttCommand, MttState } from './mtt-protocol.js';
 import type { MttRecord, MttStore } from '../wallet/mtt.js';
+import { PAST_E_COZZ, PAST_E_COZZ_ID } from './mtt-special-events.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Watch = { user: string; selected: string | null; admin: boolean; send: (s: MttState) => void };
@@ -94,6 +95,8 @@ export class MttService {
       if (e.recover) throw new Error('Ripristino in corso. Attendi il nuovo stato.');
       const engine = new MttEngine(e.record.snapshot);
       if (c.kind === 'join') {
+        if (engine.state.config.event && e.record.prizeStatus !== 'scheduled')
+          throw new Error('Iscrizioni non ancora aperte: montepremi in preparazione.');
         if (this.hasPlayer(user) && !engine.state.players.some(p => p.id === user)) throw new Error('Hai già un torneo in corso.');
         engine.join(user, name, this.now());
       } else if (c.kind === 'leave') engine.leave(user);
@@ -132,10 +135,14 @@ export class MttService {
     const active = [...this.entries.values()].find(e => ['waiting','running'].includes(e.record.snapshot.status) && e.record.snapshot.players.some(p => p.id === user));
     const e = selected ? this.entries.get(selected) : active;
     return { ready: this.ready && !this.closed, serverNow: this.now(), canCreate: admin,
+      ...(admin && !this.entries.has(PAST_E_COZZ_ID) && this.now() < PAST_E_COZZ.scheduledAt - 30000
+        ? { officialEvent: { id: PAST_E_COZZ_ID, config: structuredClone(PAST_E_COZZ) } } : {}),
       error: !this.ready ? 'Il servizio tornei gratuiti non è ancora disponibile.' : e?.error,
-      tournaments: [...this.entries.values()].map(e => new MttEngine(e.record.snapshot).summary(user, e.record.revision))
+      tournaments: [...this.entries.values()].map(e => ({ ...new MttEngine(e.record.snapshot).summary(user, e.record.revision, this.now()), prizeStatus: e.record.prizeStatus,
+        ...(e.record.snapshot.config.event && e.record.prizeStatus !== 'scheduled' ? { registration: 'closed' as const } : {}) }))
         .sort((a,b) => b.scheduledAt - a.scheduledAt),
-      selected: e ? new MttEngine(e.record.snapshot).view(user, e.record.revision, this.now(), connected) : null };
+      selected: e ? { ...new MttEngine(e.record.snapshot).view(user, e.record.revision, this.now(), connected), prizeStatus: e.record.prizeStatus,
+        ...(e.record.snapshot.config.event && e.record.prizeStatus !== 'scheduled' ? { registration: 'closed' as const } : {}) } : null };
   }
   private broadcast(): void { for (const w of this.watches.values()) w.send(this.state(w.user, w.selected, w.admin)); }
   async shutdown(): Promise<void> {

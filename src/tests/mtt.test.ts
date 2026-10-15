@@ -7,6 +7,26 @@ import { MttService } from '../game/mtt-service.js';
 import { ActionType } from '../engine/index.js';
 import type { MttCommand } from '../game/mtt-protocol.js';
 import type { MttRecord, MttStore } from '../wallet/mtt.js';
+import { PAST_E_COZZ, PAST_E_COZZ_ID } from '../game/mtt-special-events.js';
+import { validateEvent } from '../game/mtt-event.js';
+
+test('Evento Taranto: Roma UTC+2, premi confermati, checkpoint e registrazioni autorevoli',()=>{
+  assert.equal(new Date(PAST_E_COZZ.scheduledAt).toISOString(),'2026-10-22T19:00:00.000Z');
+  assert.equal(PAST_E_COZZ.event!.prize.distribution!.reduce((n,p)=>n+p.amount,0),50000);
+  const now=PAST_E_COZZ.scheduledAt-60000;
+  const e=new MttEngine(newTournament(PAST_E_COZZ_ID,PAST_E_COZZ,now));
+  e.join('one','Uno',now);e.join('one','Uno',now);
+  assert.equal(e.summary('one',0,now).count,1);
+  assert.equal(e.summary('one',0,now).registration,'open');
+  assert.equal(e.summary('one',0,PAST_E_COZZ.scheduledAt).registration,'closed');
+  assert.throws(()=>e.join('late','Ritardo',PAST_E_COZZ.scheduledAt));
+  const restored=new MttEngine(JSON.parse(JSON.stringify(e.state)));
+  assert.deepEqual(restored.summary('one',2,now).event,PAST_E_COZZ.event);
+  const copy=restored.summary('one',2,now);copy.event!.prize.total=1;
+  assert.equal(restored.state.config.event!.prize.total,50000);
+  const bad=structuredClone(PAST_E_COZZ);bad.event!.prize.distribution![0]!.amount=25000;
+  assert.throws(()=>validateEvent(bad));
+});
 
 const config = { name: 'Torneo di prova', capacity: 18, minimum: 2, startingStack: 1500,
   scheduledAt: 30000, levelMs: 60000, bigBlinds: [20,40,80,160,320,640,1280,2560,5120,10240] };
@@ -119,6 +139,21 @@ function memoryStore() {
   };
   return {store:fn as MttStore,records,lose:()=>{failAfter=true;}};
 }
+
+test('MTT evento: iscrizioni bloccate senza piano premi, abilitazione e retry autorevoli',async()=>{
+  const mem=memoryStore();const now=PAST_E_COZZ.scheduledAt-60000;
+  const s=new MttService(mem.store,()=>now);await s.refresh();
+  await s.command('admin','Admin',{kind:'create',requestId:randomUUID(),tournamentId:PAST_E_COZZ_ID,config:PAST_E_COZZ});
+  const c:MttCommand={kind:'join',requestId:randomUUID(),tournamentId:PAST_E_COZZ_ID};
+  assert.equal(s.state('p1',PAST_E_COZZ_ID).selected!.registration,'closed');
+  await assert.rejects(s.command('p1','Uno',c),/montepremi in preparazione/);
+  assert.equal(mem.records.get(PAST_E_COZZ_ID)!.snapshot.players.length,0);
+  mem.records.get(PAST_E_COZZ_ID)!.prizeStatus='scheduled';
+  await s.command('p1','Uno',c);await s.command('p1','Uno',c);
+  assert.equal(mem.records.get(PAST_E_COZZ_ID)!.snapshot.players.length,1);
+  assert.equal(s.state('p1',PAST_E_COZZ_ID).selected!.registered,true);
+  assert.equal(s.state('p1',PAST_E_COZZ_ID).selected!.prizeStatus,'scheduled');
+});
 
 test('MTT service: DB conferma ma ACK perso, retry, shutdown e ripresa senza doppia iscrizione',async()=>{
   const mem=memoryStore();let now=0;
