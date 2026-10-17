@@ -28,4 +28,5 @@ import './private-room.test.js';
 import './omaha.test.js';
 import './club.test.js';
 import './club-timer.test.js';
-
+import './participation.test.js';
+import './participation-delivery.test.js';
