@@ -1,3 +1,4 @@
+import { avversariLocali } from './config/avversari.js';
 import { ConfermeViaggio } from './journey/rinnovo.js';
 import { progressoOspitante } from './journey/accesso.js';
 import { authorizeClubMember } from './wallet/table-session.js';
@@ -207,6 +208,7 @@ const etichetta = process.env.PZ_LOUNGE_VOLUME;
 if (ripresa && !['0', '1'].includes(ripresa)) throw Error('Ripresa Lounge non valida.');
 if ((ripresa === '1' || etichetta) && (!fileLounge || process.env.PZ_LOUNGE_7 !== 'practice'))
   throw Error('Per recuperare il volume occorre la Lounge di allenamento su file.');
+const botLounge = avversariLocali(process.env);
 const livelliLounge = process.env.PZ_VIAGGIO_7 === 'livelli';
 const confermeViaggio = livelliLounge ? new ConfermeViaggio() : null;
 if (process.env.PZ_VIAGGIO_7 && !livelliLounge) throw Error('Configurazione Journey non valida.');
@@ -215,6 +217,7 @@ const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
   ? new CanaleLounge(new Lounge({
     contemporanee: Number(process.env.PZ_LOUNGE_ISTANZE ?? 1),
     viaggio: livelliLounge,
+    automatici: botLounge,
     archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '')
       : fileLounge ? allenamento(fileLounge, Date.now, { ripresa: ripresa === '1', etichetta }) : undefined,
     ingresso: (id,job) => seatGate.run(id, async () => {

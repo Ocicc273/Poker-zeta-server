@@ -1,3 +1,4 @@
+import { avversariLocali } from './avversari.js';
 import { isAbsolute } from 'node:path';
 
 function origine(valore: string, locale: boolean) {
@@ -58,6 +59,7 @@ export function allenamentoSeparato(v: NodeJS.ProcessEnv) {
     etichetta,
     origini,
     ripresa: v.PZ_LOUNGE_RIPRESA === '1',
+    automatici: avversariLocali(v),
     viaggio: v.PZ_VIAGGIO_7 === 'livelli',
     contemporanee: Number(v.PZ_LOUNGE_ISTANZE ?? 1),
   };

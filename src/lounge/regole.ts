@@ -1,3 +1,4 @@
+import { BOTS } from '../game/bot-config.js';
 import { soglie } from '../journey/tappe.js';
 import { HOLDEM_STAKES, stakeLevelByNumber } from '../game/stakes.js';
 import { TOURNAMENT, tournamentBlinds } from '../game/tournament-config.js';
@@ -37,8 +38,9 @@ export const arene = [
 export const numeri: readonly Postazione[] = [1, 2, 3, 4];
 export const durataInvito = 120_000;
 const viaggio = Object.keys(soglie);
-export const catalogo = (monete: boolean, livelli = false): Catalogo => ({
+export const catalogo = (monete: boolean, livelli = false, automatici = false): Catalogo => ({
   monete,
+  ...(!monete && automatici ? { massimoBot: BOTS.length } : {}),
   ...(!monete ? { secondiInvito: durataInvito / 1000 } : {}),
   arene: livelli ? viaggio : arene,
   ...(livelli ? { tappe: soglie } : {}),
@@ -67,12 +69,12 @@ export function campi(x: unknown, nomi: string) {
       Object.keys(x).every((k) => nomi.split(' ').includes(k)),
   );
 }
-export function regole(x: Regole, monete: boolean, livelli = false): Regole {
+export function regole(x: Regole, monete: boolean, livelli = false, automatici = false): Regole {
   campi(
     x,
-    'numero nome privata soloInvitati posti variante modo valuta livello minimo massimo ante secondi banca rientro arena',
+    'numero nome privata soloInvitati posti variante modo valuta livello minimo massimo ante secondi banca rientro arena bot',
   );
-  const c = catalogo(monete, livelli);
+  const c = catalogo(monete, livelli, automatici);
   verifica(
     x.soloInvitati === undefined ||
       (x.soloInvitati === true && x.privata === true && x.valuta === 'fiches' && !!c.secondiInvito),
@@ -98,6 +100,16 @@ export function regole(x: Regole, monete: boolean, livelli = false): Regole {
       (x.numero !== 3 || (x.modo === 'ring' && x.variante === 'omaha')) &&
       (x.numero !== 4 || x.privata),
   );
+  if (x.bot !== undefined)
+    verifica(
+      !!c.massimoBot &&
+        x.numero === 4 &&
+        x.privata &&
+        x.valuta === 'fiches' &&
+        x.modo === 'ring' &&
+        intero(x.bot, 1, Math.min(x.posti - 1, c.massimoBot)),
+      'I bot sono disponibili solo nei Ring Game privati di allenamento.',
+    );
   if (x.modo === 'ring') {
     const scala = stakeLevelByNumber(x.livello);
     verifica(

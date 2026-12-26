@@ -26,7 +26,7 @@ export async function attendi(condizione: () => boolean, motivo: string, tempo =
 
 export async function banco(
   prestigio?: (id: string) => number | null,
-  volume?: { percorso: string; etichetta: string; soloAllenamento?: string },
+  volume?: { percorso: string; etichetta: string; soloAllenamento?: string; automatici?:boolean },
 ) {
   const solo = volume?.soloAllenamento;
   const chiamate: { path:string; metodo?:string; privilegiata:boolean }[]=[];
@@ -133,6 +133,7 @@ export async function banco(
         MATCH_SERVER_SECRET: solo ? undefined : segreto,
         PZ_LOUNGE_ORIGINI: solo,
         PZ_LOUNGE_7: 'practice',
+        PZ_LOUNGE_BOT_7: volume?.automatici ? 'practice' : undefined,
         PZ_LOUNGE_DB: volume?.percorso,
         PZ_LOUNGE_VOLUME: volume?.etichetta,
         PZ_LOUNGE_RIPRESA: volume ? (ripresa ? '1' : '0') : undefined,

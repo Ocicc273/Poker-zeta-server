@@ -15,6 +15,7 @@ const config = allenamentoSeparato(process.env);
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
 const sala = new Lounge({
   viaggio: config.viaggio,
+  automatici: config.automatici,
   contemporanee: config.contemporanee,
   archivio: allenamento(config.db, Date.now, { ripresa: config.ripresa, etichetta: config.etichetta }),
 });

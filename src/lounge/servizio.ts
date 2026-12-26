@@ -1,3 +1,5 @@
+import { BOT_THINK_MS } from '../game/bot-config.js';
+import { riservato } from './avversari.js';
 import { soglie } from '../journey/tappe.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
@@ -62,6 +64,7 @@ type Opzioni = {
   archivio?: Archivio;
   contemporanee?: number;
   viaggio?: boolean;
+  automatici?: boolean;
   ora?: () => number;
   ingresso?: (id: string, job: () => Promise<string>) => Promise<string>;
 };
@@ -81,6 +84,7 @@ export class Lounge {
   constructor(private opzioni: Opzioni = {}) {
     this.archivio = opzioni.archivio ?? memoria();
     this.ora = opzioni.ora ?? Date.now;
+    verifica(!opzioni.automatici || !this.archivio.monete, 'Allenamento bot incompatibile con i saldi.');
     verifica(!opzioni.viaggio || !this.archivio.monete, 'Il test Journey richiede fiches di allenamento.');
     this.contemporanee = opzioni.contemporanee ?? 1;
     verifica(
@@ -112,7 +116,7 @@ export class Lounge {
     for (const s of salvati) {
       // Le scelte già ammesse restano valide per la durata di quella partita
       // anche se il banco riapre senza la sperimentazione per i nuovi tavoli.
-      regole(s.regole, this.archivio.monete, !this.archivio.monete);
+      regole(s.regole, this.archivio.monete, !this.archivio.monete, !this.archivio.monete);
       controlla(s, totale(s), []);
       verifica(
         chiave.test(s.id) &&
@@ -128,7 +132,10 @@ export class Lounge {
       for (const p of s.posti) presente(s, p.id, false, ora);
       // Ripresa con la stessa mano, bottone, carte e stack. Concedi tempo
       // per rientrare, senza consumare la riserva durante il riavvio.
-      if (s.scadenza !== null) s.scadenza = Math.max(s.scadenza, ora + s.regole.secondi * 1000);
+      if (s.scadenza !== null)
+        s.scadenza = riservato(s.mano?.toActPlayerId)
+          ? ora + BOT_THINK_MS
+          : Math.max(s.scadenza, ora + s.regole.secondi * 1000);
       if (s.prossimo !== null) s.prossimo = Math.max(s.prossimo, ora + 6000);
       this.banchi.set(s.id, s);
     }
@@ -163,6 +170,7 @@ export class Lounge {
     const { stato, presenti } = sintesi(s, this.ora());
     const { numero, nome, arena, privata, modo, variante, posti } = s.regole;
     for (const p of s.posti) {
+      if (p.bot) continue;
       elenco.set(p.id, {
         numero,
         nome,
@@ -192,7 +200,7 @@ export class Lounge {
   elenco(io: string): Board {
     return {
       catalogo: {
-        ...catalogo(this.archivio.monete, this.opzioni.viaggio),
+        ...catalogo(this.archivio.monete, this.opzioni.viaggio, this.opzioni.automatici),
         ...(this.archivio.risultati && !this.archivio.monete
           ? { circuito: this.archivio.risultati.memoria }
           : {}),
@@ -266,6 +274,7 @@ export class Lounge {
     return p;
   }
   presenza(io: string, attivo: boolean) {
+    verifica(!riservato(io));
     if (attivo) this.connessioni.add(io);
     else this.connessioni.delete(io);
     const s = this.mio(io);
@@ -319,6 +328,7 @@ export class Lounge {
     attivo = () => true,
     progresso?: () => Promise<number | null>,
   ): Promise<string> {
+    verifica(!riservato(io.id));
     verifica(
       !this.inPausa &&
         q &&
@@ -341,7 +351,7 @@ export class Lounge {
     if (vecchia) return vecchia;
     const nuovo = q.tipo === 'crea';
     const numero = nuovo
-      ? regole(q.regole, this.archivio.monete, this.opzioni.viaggio).numero
+      ? regole(q.regole, this.archivio.monete, this.opzioni.viaggio, this.opzioni.automatici).numero
       : this.perId(q.id)?.regole.numero;
     verifica(numero, 'Il tavolo non è più attivo.');
     const ingresso = nuovo || q.tipo === 'siedi';
@@ -357,7 +367,14 @@ export class Lounge {
           'Disponibilità cambiata. Controlla la sala.',
         );
         const s = nuovo
-          ? tavolo(io, q.regole, this.codice(), this.archivio.monete, this.opzioni.viaggio)
+          ? tavolo(
+              io,
+              q.regole,
+              this.codice(),
+              this.archivio.monete,
+              this.opzioni.viaggio,
+              this.opzioni.automatici,
+            )
           : structuredClone(base!);
         const movimenti = transizione(s, io, q, this.ora());
         s.revisione++;

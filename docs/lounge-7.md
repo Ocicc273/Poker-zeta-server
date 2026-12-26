@@ -175,3 +175,13 @@ Esporre solo tramite TLS con upgrade WebSocket e intestazione Origin preservata 
 Per tornare indietro chiudere gli ingressi, attendere la fine delle partite, rimuovere entrambe le variabili client e rigenerare il client. Arrestare con SIGTERM e conservare il volume. Non copiare le partite della prova in ambienti con saldi. Nessun servizio esterno è stato avviato.
 
 `src/tests/lounge-isolata.test.ts` avvia un processo su loopback con archivio temporaneo, identità sintetiche e WebSocket reali. Controlla rifiuto delle origini non autorizzate, separazione delle valute, identità senza nome, due stack diversi, ripresa dopo arresto, sole letture del profilo e del livello. Una sessione browser con due telefoni emulati ha verificato anche la riconferma di un livello scaduto.
+
+## Tavolo 4 · avversari automatici di allenamento
+
+Solo con `PZ_LOUNGE_7=practice` si può configurare anche `PZ_LOUNGE_BOT_7=practice`. Vale per il processo autonomo e per quello integrato. Altri valori espliciti bloccano l’avvio. Nessuna opzione aggiuntiva per il client. Senza questa capacità il catalogo omette `massimoBot` e la creazione con `bot` è rifiutata. I tavoli precedenti mantengono le loro regole.
+
+- Ring Game privato al quarto banco, Hold’em NL o Omaha PL. Da uno a cinque posti automatici, al massimo la capienza meno uno. Per sole persone si omette il campo. Nessun accesso a saldi, premi, classifiche o profili personali.
+- Ogni avversario usa l’ingresso iniziale dell’host in fiches di allenamento. Il server tiene conto delle fiches aggiunte e ritirate, senza acquisti o rientri automatici. L’invitato umano sceglie in modo indipendente. I posti automatici sono riconoscibili prima dell’ingresso e durante il gioco.
+- Gli ID sono riservati alla singola partita. Il gestore dei turni usa le strategie già presenti nel gioco e attende 900 ms. Non passa alla strategia carte altrui né il mazzo. I bot non usano il Time Bank e non possono ricevere la gestione del tavolo. I posti eliminati restano visibili fino alla fine della pausa per lo showdown.
+- Se tutti si scollegano, il server termina la mano corrente e non ne distribuisce un’altra senza almeno una persona pronta. All’uscita dell’ultima persona il tavolo si chiude. Dopo un riavvio su volume, anche con la capacità ritirata dal catalogo, si completa la partita salvata alle regole iniziali.
+- Verificato con `src/tests/lounge-bot.test.ts` e la build completa su Node 24, compreso il recupero dei turni in SQLite e la separazione fra due partite private parallele. Nessuna modifica al motore.

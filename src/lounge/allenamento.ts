@@ -140,7 +140,7 @@ export function allenamento(
             const s = JSON.parse(String(row.stato)) as Stato;
             // L'host viene verificato alla creazione in Lounge.invia. Una mano già
             // ammessa rimane valida anche se il catalogo dei nuovi tavoli si riduce.
-            regole(s.regole, false, true);
+            regole(s.regole, false, true, true);
             verifica(
               s.id === row.partita &&
                 s.revisione === row.revisione &&
@@ -176,7 +176,7 @@ export function allenamento(
       const s = v.stato,
         n = s.regole.numero,
         tempo = ora();
-      regole(s.regole, false, true);
+      regole(s.regole, false, true, true);
       scrivi(d, () => {
         const principale = d.prepare('SELECT * FROM tavoli WHERE numero=?').get(n);
         const replica = d.prepare('SELECT * FROM parallele WHERE partita=?').get(s.id);
@@ -201,7 +201,10 @@ export function allenamento(
                 prima.partita === s.id &&
                 prima.codice === s.codice &&
                 Number(prima.revisione) + 1 === s.revisione
-            : s.revisione === 1 && s.posti.length === 1 && s.host === v.autore,
+            : s.revisione === 1 &&
+              s.posti.length === 1 + (s.regole.bot ?? 0) &&
+              s.posti.filter((p) => !p.bot).length === 1 &&
+              s.host === v.autore,
           'Il tavolo è cambiato.',
         );
         controlla(s, prima ? totale(JSON.parse(String(prima.stato))) : 0, v.movimenti);

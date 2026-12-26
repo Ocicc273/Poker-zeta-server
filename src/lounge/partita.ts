@@ -1,3 +1,5 @@
+import { aggiungiBot, decidi, riservato, verificaBot } from './avversari.js';
+import { BOT_THINK_MS } from '../game/bot-config.js';
 import { autorizzato, gestisciInvito, pulisciInviti, verificaInviti, type Invito } from './inviti.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import {
@@ -19,6 +21,7 @@ import { verifica, catalogo, regole, intero, struttura, Avviso, campi } from './
 import type { Quadro, Regole, Richiesta, Sintesi } from './protocol.js';
 
 type Posto = {
+  bot?: true;
   id: string;
   nome: string;
   posto: number;
@@ -55,12 +58,19 @@ export function nuovoCodice() {
 }
 export const durataPosto = 120_000;
 const pausa = 6000;
-export function tavolo(io: Persona, r: Regole, codice: string, monete: boolean, livelli = false): Stato {
+export function tavolo(
+  io: Persona,
+  r: Regole,
+  codice: string,
+  monete: boolean,
+  livelli = false,
+  automatici = false,
+): Stato {
   return {
     id: randomUUID(),
     codice,
     host: io.id,
-    regole: regole(r, monete, livelli),
+    regole: regole(r, monete, livelli, automatici),
     posti: [],
     eliminati: [],
     inizio: null,
@@ -84,6 +94,10 @@ function pronti(s: Stato) {
       p.pronto &&
       (p.assente === null || (s.inizio !== null && s.regole.modo !== 'ring')),
   );
+}
+function sufficienti(s: Stato) {
+  const presenti = pronti(s);
+  return presenti.length >= 2 && presenti.some((p) => !p.bot);
 }
 const attesa = (s: Stato) => (s.regole.modo === 'ring' ? pausa : TOURNAMENT.betweenHandsMs);
 export function sintesi(s: Stato, ora: number): Sintesi {
@@ -112,6 +126,7 @@ export function sintesi(s: Stato, ora: number): Sintesi {
   };
 }
 export function quadro(s: Stato, io: string, ora: number): Quadro {
+  verifica(!riservato(io));
   const spettatore = !s.posti.some((p) => p.id === io);
   verifica(!spettatore || !s.regole.privata, 'Tavolo riservato.');
   const h = s.mano && loadHand(s.mano);
@@ -152,7 +167,7 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
         committedThisStreet: a?.committedThisStreet ?? 0,
         status: a?.status ?? PlayerStatus.SittingOut,
         isDealer: p.posto === h.dealerSeat,
-        isBot: false,
+        isBot: riservato(p.id),
         holeCards: io === p.id || scoperti.has(p.id) ? (a?.holeCards ?? []) : null,
         holeCardCount: a?.holeCards.length ?? 0,
       };
@@ -183,6 +198,7 @@ export function totale(s: Stato) {
 }
 export function controlla(s: Stato, prima: number, movimenti: Movimento[]) {
   verificaInviti(s);
+  verificaBot(s);
   const seduti = new Set(s.posti.map((p) => p.id));
   verifica(
     seduti.size === s.posti.length &&
@@ -209,7 +225,7 @@ function registrazione(s: Stato, h: HandState, ora: number) {
   s.prossimo = null;
   if (!isHandComplete(h)) {
     verifica(!!h.toActPlayerId);
-    s.scadenza = ora + s.regole.secondi * 1000;
+    s.scadenza = ora + (riservato(h.toActPlayerId) ? BOT_THINK_MS : s.regole.secondi * 1000);
     return;
   }
   s.scadenza = null;
@@ -226,7 +242,10 @@ function registrazione(s: Stato, h: HandState, ora: number) {
 }
 function distribuisci(s: Stato, ora: number) {
   const p = pronti(s).sort((a, b) => a.posto - b.posto);
-  verifica(p.length >= 2 && !inGioco(s) && !s.vincitore, 'Servono due giocatori pronti.');
+  verifica(
+    p.length >= 2 && p.some((a) => !a.bot) && !inGioco(s) && !s.vincitore,
+    'Servono due giocatori pronti.',
+  );
   const dealer = (p.find((x) => x.posto >= s.bottone) ?? p[0]!).posto;
   s.inizio ??= ora;
   const h = startHand(
@@ -273,23 +292,27 @@ function libera(s: Stato, movimenti: Movimento[], ora: number) {
     )
       p.uscita = true;
   }
+  if (!s.posti.some((p) => !p.bot && !p.uscita)) {
+    for (const p of s.posti) p.uscita = true;
+  }
   for (const p of s.posti.filter((p) => p.uscita)) {
-    if (!s.regole.rientro && p.stack === 0) s.eliminati.push(p.id);
+    if (!p.bot && !s.regole.rientro && p.stack === 0) s.eliminati.push(p.id);
     movimenti.push({ id: p.id, delta: p.stack, motivo: 'uscita' });
     s.posti.splice(s.posti.indexOf(p), 1);
   }
   // Nessun potere economico passa al nuovo referente.
   if (s.posti.length && !s.posti.some((p) => p.id === s.host)) {
     delete s.inviti;
-    s.host = (s.posti.find((p) => p.assente === null) ?? s.posti[0]!).id;
+    const persone = s.posti.filter((p) => !p.bot);
+    s.host = (persone.find((p) => p.assente === null) ?? persone[0]!).id;
   }
-  if (s.regole.modo === 'ring' && s.inizio !== null && pronti(s).length >= 2 && !s.prossimo)
+  if (s.regole.modo === 'ring' && s.inizio !== null && sufficienti(s) && !s.prossimo)
     s.prossimo = ora + attesa(s);
   if (s.posti.length === 0) s.prossimo = null;
 }
 export function presente(s: Stato, id: string, connesso: boolean, ora: number) {
   const p = s.posti.find((p) => p.id === id);
-  if (!p) return;
+  if (!p || p.bot) return;
   if (connesso) p.assente = null;
   else {
     p.assente ??= ora;
@@ -301,7 +324,7 @@ export function presente(s: Stato, id: string, connesso: boolean, ora: number) {
     s.inizio !== null &&
     !inGioco(s) &&
     !s.prossimo &&
-    pronti(s).length >= 2
+    sufficienti(s)
   )
     s.prossimo = ora + attesa(s);
 }
@@ -321,15 +344,28 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
   if (q === null) {
     if (s.scadenza !== null && ora >= s.scadenza) {
       const h = loadHand(s.mano!);
-      const automatico = getAvailableActions(h).some((a) => a.type === ActionType.Check)
-        ? ActionType.Check
-        : ActionType.Fold;
-      gioca(s, s.posti.find((p) => p.id === h.toActPlayerId)!, automatico, ora);
+      const p = s.posti.find((v) => v.id === h.toActPlayerId)!;
+      if (p.bot) {
+        const azione = decidi(h);
+        gioca(s, p, azione.type, ora, azione.amount);
+      } else {
+        const automatico = getAvailableActions(h).some((a) => a.type === ActionType.Check)
+          ? ActionType.Check
+          : ActionType.Fold;
+        gioca(s, p, automatico, ora);
+      }
     } else if (s.prossimo !== null && ora >= s.prossimo) {
       s.prossimo = null;
-      if (pronti(s).length >= 2) distribuisci(s, ora);
+      // Mantieni visibili fino alla fine dello showdown anche i posti eliminati.
+      // Nessuna ricarica implicita. Il posto torna libero per un invitato.
+      for (const p of s.posti.filter((v) => v.bot && v.stack === 0)) {
+        s.posti.splice(s.posti.indexOf(p), 1);
+        movimenti.push({ id: p.id, delta: 0, motivo: 'uscita' });
+      }
+      if (sufficienti(s)) distribuisci(s, ora);
     }
   } else if (io) {
+    verifica(!riservato(io.id));
     const p = s.posti.find((p) => p.id === io.id);
     if (q.tipo === 'crea' || q.tipo === 'siedi') {
       if (q.tipo === 'crea') campi(q, 'tipo richiesta regole importo');
@@ -349,7 +385,8 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
         (i) => !s.posti.some((x) => x.posto === i),
       )!;
       s.posti.push({
-        ...io,
+        id: io.id,
+        nome: io.nome,
         posto,
         stack: q.importo,
         pronto: false,
@@ -358,6 +395,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
         riserva: r.banca,
       });
       movimenti.push({ id: io.id, delta: -q.importo, motivo: 'ingresso' });
+      if (q.tipo === 'crea' && r.bot) aggiungiBot(s, q.importo, movimenti);
     } else {
       verifica(p && (!p.uscita || q.tipo === 'azione' || q.tipo === 'tempo'), 'Non hai un posto attivo.');
       switch (q.tipo) {

@@ -28,6 +28,7 @@ export type Regole = {
   nome: string;
   privata: boolean;
   soloInvitati?: true;
+  bot?: number;
   posti: number;
   variante: 'holdem' | 'omaha';
   modo: Modalita;
@@ -51,6 +52,7 @@ export type Catalogo = {
   }[];
   monete: boolean;
   secondiInvito?: number;
+  massimoBot?: number;
   circuito?: 'sessione' | 'volume';
   arene: readonly string[];
   // Presente solo se il server richiede all'host lo sblocco Journey.
@@ -127,6 +129,7 @@ export type Quadro = Sintesi & {
     pronto: boolean;
     uscita: boolean;
     riserva: boolean;
+    bot?: true;
   }[];
 };
 export type Mossa = { tipo: 'azione'; mano: string; versione: number; azione: ActionType; importo?: number };
