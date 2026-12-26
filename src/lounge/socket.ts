@@ -1,14 +1,15 @@
 import type { Socket } from 'socket.io';
 import type { Persona } from './partita.js';
-import { comandi, gesti, type Ricevuta, type Postazione } from './protocol.js';
+import { comandi, gesti, type Ricevuta, type Board } from './protocol.js';
 import { Avviso, verifica } from './regole.js';
 import { Lounge } from './servizio.js';
 
+type Quadri = Map<string, { elenco: Board; firma: string }>;
 type Utente = {
   socket: Socket;
   io: Persona;
   osserva?: string;
-  numero?: Postazione;
+  partita?: string;
   elenco?: string;
 };
 type Limiti = { fino: number; pacchetti: number; codici: number; ultimoGesto: number };
@@ -22,16 +23,17 @@ export class CanaleLounge {
   private timer?: ReturnType<typeof setInterval>;
   private ripulisci: () => boolean;
   constructor(readonly sala: Lounge) {
-    this.ripulisci = sala.ascolta((n) => {
+    this.ripulisci = sala.ascolta((id) => {
+      // Una sola proiezione per tutti i visitatori e una per ciascun gruppo.
+      const quadri: Quadri = new Map();
       if (this.passanti.size) {
-        const b = this.sala.elenco('');
-        const nuova = JSON.stringify(b.tavoli);
+        const { elenco: b, firma: nuova } = this.bacheca('', quadri);
         if (nuova !== this.pubblicata) {
           this.pubblicata = nuova;
           for (const s of this.passanti) s.emit(comandi.elenco, b);
         }
       }
-      for (const utente of this.utenti.values()) this.aggiorna(utente, n);
+      for (const utente of this.utenti.values()) this.aggiorna(utente, id, quadri);
     });
   }
   async avvia() {
@@ -61,19 +63,31 @@ export class CanaleLounge {
     this.ripulisci();
     await this.sala.ferma();
   }
-  private aggiorna(u: Utente, n?: Postazione) {
-    const elenco = this.sala.elenco(u.io.id);
-    const firma = JSON.stringify(elenco.tavoli);
+  private bacheca(utente: string, quadri: Quadri) {
+    const chiave = utente ? this.sala.partita(utente) : '';
+    let b = quadri.get(chiave);
+    if (!b) {
+      const elenco = this.sala.elenco(utente);
+      b = { elenco, firma: JSON.stringify(elenco.tavoli) };
+      quadri.set(chiave, b);
+    }
+    return b;
+  }
+  private aggiorna(u: Utente, cambiata?: string, quadri: Quadri = new Map()) {
+    const { elenco, firma } = this.bacheca(u.io.id, quadri);
     if (u.elenco !== firma) {
       u.elenco = firma;
       u.socket.emit(comandi.elenco, elenco);
     }
-    const mio = elenco.tavoli.find((t) => t.mio);
-    if (mio) u.osserva = undefined;
-    const numero = mio?.numero ?? elenco.tavoli.find((t) => u.osserva && t.sala?.id === u.osserva)?.numero;
-    if (n === undefined || numero !== u.numero || numero === n) {
-      u.numero = numero;
-      if (!numero) u.osserva = undefined;
+    const mio = elenco.tavoli.find((t) => t.mio)?.sala;
+    if (
+      mio ||
+      !elenco.tavoli.some((t) => t.sala?.id === u.osserva || t.altre?.some((a) => a.id === u.osserva))
+    )
+      u.osserva = undefined;
+    const partita = mio?.id ?? u.osserva;
+    if (cambiata === undefined || partita !== u.partita || partita === cambiata) {
+      u.partita = partita;
       u.socket.emit(comandi.partita, this.sala.vista(u.io.id, u.osserva));
     }
   }
@@ -161,7 +175,7 @@ export class CanaleLounge {
       verifica(ora - l.ultimoGesto >= 4000, 'Attendi prima di reagire di nuovo.');
       l.ultimoGesto = ora;
       for (const v of this.utenti.values())
-        if (v.numero === s.regole.numero) v.socket.emit(comandi.emote, { id: s.id, giocatore: io.id, gesto });
+        if (v.partita === s.id) v.socket.emit(comandi.emote, { id: s.id, giocatore: io.id, gesto });
     });
   }
 }

@@ -48,7 +48,14 @@ function configura(db: DatabaseSync, vuoto: boolean) {
   transazione(db, () => {
     const tipo = db.prepare('PRAGMA application_id').get()?.application_id;
     const versione = db.prepare('PRAGMA user_version').get()?.user_version;
-    if (tipo === applicazione && versione === 1) return;
+    if (tipo === applicazione && (versione === 1 || versione === 2)) {
+      const repliche = db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE name='parallele' AND type='table'")
+        .get();
+      const occupate = repliche && db.prepare('SELECT 1 FROM parallele LIMIT 1').get();
+      if (!!occupate !== (versione === 2)) throw Error('Archivio delle partite parallele incoerente.');
+      return;
+    }
     if (!vuoto || tipo || versione || db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get())
       throw Error('Archivio incompatibile. Nessun tavolo recuperato.');
     db.exec(`
@@ -88,9 +95,17 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
       db = new DatabaseSync(percorso);
       try {
         configura(db, vuoto);
+        // I salvataggi già presenti restano leggibili con gli stessi ID.
+        // La postazione principale può liberarsi prima delle sue repliche.
+        db.exec(`CREATE TABLE IF NOT EXISTS parallele (
+          numero INTEGER NOT NULL CHECK(numero BETWEEN 1 AND 4),
+          partita TEXT PRIMARY KEY, codice TEXT NOT NULL UNIQUE,
+          revisione INTEGER NOT NULL CHECK(revisione >= 1),
+          istante INTEGER NOT NULL, stato TEXT NOT NULL
+        ) STRICT`);
         db.prepare('DELETE FROM conferme WHERE istante < ?').run(ora() - giorno);
         return db
-          .prepare('SELECT * FROM tavoli ORDER BY numero')
+          .prepare('SELECT * FROM tavoli UNION ALL SELECT * FROM parallele ORDER BY numero')
           .all()
           .map((row) => {
             const s = JSON.parse(String(row.stato)) as Stato;
@@ -132,7 +147,10 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
         tempo = ora();
       regole(s.regole, false);
       transazione(d, () => {
-        const prima = d.prepare('SELECT * FROM tavoli WHERE numero=?').get(n);
+        const principale = d.prepare('SELECT * FROM tavoli WHERE numero=?').get(n);
+        const replica = d.prepare('SELECT * FROM parallele WHERE partita=?').get(s.id);
+        const tabella = replica || (principale && principale.partita !== s.id) ? 'parallele' : 'tavoli';
+        const prima = tabella === 'parallele' ? replica : principale;
         const dopo = JSON.stringify(s);
         const esito = d.prepare('SELECT * FROM conferme WHERE operazione=?').get(v.operazione);
         if (esito) {
@@ -148,7 +166,8 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
         }
         verifica(
           prima
-            ? prima.partita === s.id &&
+            ? prima.numero === n &&
+                prima.partita === s.id &&
                 prima.codice === s.codice &&
                 Number(prima.revisione) + 1 === s.revisione
             : s.revisione === 1 && s.posti.length === 1 && s.host === v.autore,
@@ -157,10 +176,17 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
         controlla(s, prima ? totale(JSON.parse(String(prima.stato))) : 0, v.movimenti);
         if (s.posti.length) {
           d.prepare(
-            `INSERT INTO tavoli VALUES(?,?,?,?,?,?) ON CONFLICT(numero) DO UPDATE SET
+            `INSERT INTO ${tabella} VALUES(?,?,?,?,?,?) ON CONFLICT(partita) DO UPDATE SET
             revisione=excluded.revisione, istante=excluded.istante, stato=excluded.stato`,
           ).run(n, s.id, s.codice, s.revisione, tempo, dopo);
-        } else d.prepare('DELETE FROM tavoli WHERE numero=?').run(n);
+        } else d.prepare(`DELETE FROM ${tabella} WHERE partita=?`).run(s.id);
+        // Un vecchio processo deve rifiutare l'archivio finché esistono
+        // partite che non saprebbe ripristinare. La revisione è atomica con la modifica.
+        if (tabella === 'parallele') {
+          if (!prima && s.posti.length) d.exec('PRAGMA user_version=2');
+          if (!s.posti.length && !d.prepare('SELECT 1 FROM parallele LIMIT 1').get())
+            d.exec('PRAGMA user_version=1');
+        }
         // I timer non sono ritrasmissibili dal client. Mai conservare qui
         // nomi, carte, codice privato, righe della chat o payload.
         if (v.autore) {

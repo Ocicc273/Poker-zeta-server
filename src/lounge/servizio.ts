@@ -50,23 +50,34 @@ export type Cerca = { id?: string; codice?: string };
 type Esito = { autore: string | null; impronta: string; id: string };
 type Opzioni = {
   archivio?: Archivio;
+  contemporanee?: number;
   ora?: () => number;
   ingresso?: (id: string, job: () => Promise<string>) => Promise<string>;
 };
 export class Lounge {
   private posti = new SeatGate();
-  private banchi = new Map<Postazione, Stato>();
+  private banchi = new Map<string, Stato>();
+  private contemporanee: number;
   private code = new Map<Postazione, Promise<unknown>>();
   private ricevute = new Map<string, Esito>();
+  private codiciInScrittura = new Set<string>();
   private sospese = new Map<Postazione, Scrittura>();
   private connessioni = new Set<string>();
-  private osservatori = new Set<(numero: Postazione) => void>();
+  private osservatori = new Set<(partita: string) => void>();
   private inPausa = false;
   readonly archivio: Archivio;
   readonly ora: () => number;
   constructor(private opzioni: Opzioni = {}) {
     this.archivio = opzioni.archivio ?? memoria();
     this.ora = opzioni.ora ?? Date.now;
+    this.contemporanee = opzioni.contemporanee ?? 1;
+    verifica(
+      Number.isInteger(this.contemporanee) &&
+        this.contemporanee >= 1 &&
+        this.contemporanee <= 8 &&
+        (this.contemporanee === 1 || !this.archivio.monete),
+      'Numero di partite non consentito.',
+    );
   }
   async avvia() {
     const salvati = await this.archivio.apri();
@@ -92,24 +103,28 @@ export class Lounge {
           !this.perId(s.id) &&
           ![...this.banchi.values()].some((t) => t.codice === s.codice),
       );
-      verifica(!this.banchi.has(s.regole.numero) && s.posti.length && s.posti.every((p) => !this.ha(p.id)));
+      verifica(
+        this.gruppi(s.regole.numero).length < this.contemporanee,
+        'Prima di ridurre il limite, chiudere le altre partite in corso.',
+      );
+      verifica(s.posti.length && s.posti.every((p) => !this.ha(p.id)));
       for (const p of s.posti) presente(s, p.id, false, ora);
       // Ripresa con la stessa mano, bottone, carte e stack. Concedi tempo
       // per rientrare, senza consumare la riserva durante il riavvio.
       if (s.scadenza !== null) s.scadenza = Math.max(s.scadenza, ora + s.regole.secondi * 1000);
       if (s.prossimo !== null) s.prossimo = Math.max(s.prossimo, ora + 6000);
-      this.banchi.set(s.regole.numero, s);
+      this.banchi.set(s.id, s);
     }
   }
-  ascolta(fn: (numero: Postazione) => void) {
+  ascolta(fn: (partita: string) => void) {
     this.osservatori.add(fn);
     return () => this.osservatori.delete(fn);
   }
-  private comunica(numero: Postazione) {
-    for (const fn of this.osservatori) fn(numero);
+  private comunica(partita: string) {
+    for (const fn of this.osservatori) fn(partita);
   }
   private perId(id: string) {
-    return [...this.banchi.values()].find((s) => s.id === id);
+    return this.banchi.get(id);
   }
   private mio(io: string) {
     return [...this.banchi.values()].find((s) => s.posti.some((p) => p.id === io));
@@ -117,15 +132,34 @@ export class Lounge {
   ha(io: string) {
     return !!this.mio(io) || [...this.sospese.values()].some((q) => q.stato.posti.some((p) => p.id === io));
   }
+  private gruppi(n: Postazione) {
+    return [...this.banchi.values()].filter((s) => s.regole.numero === n);
+  }
+  partita(io: string) {
+    return this.mio(io)?.id ?? '';
+  }
   elenco(io: string): Board {
     return {
       catalogo: catalogo(this.archivio.monete),
       tavoli: numeri.map((numero) => {
-        const s = this.banchi.get(numero);
-        if (!s) return { numero };
-        const mio = s.posti.some((p) => p.id === io);
-        if (!mio && s.regole.privata) return { numero, riservata: true };
-        return { numero, sala: sintesi(s, this.ora()), mio };
+        const gruppi = this.gruppi(numero);
+        if (!gruppi.length) return { numero };
+        const proprio = gruppi.find((s) => s.posti.some((p) => p.id === io));
+        const pubbliche = gruppi.filter((s) => !s.regole.privata && s !== proprio);
+        const nuova = gruppi.length < this.contemporanee;
+        const ora = this.ora();
+        const apribile = (s: Stato) =>
+          !s.vincitore && s.posti.length < s.regole.posti && (s.inizio === null || s.regole.modo === 'ring');
+        const primaria = proprio ?? pubbliche.find(apribile) ?? pubbliche[0];
+        if (!primaria) return nuova ? { numero } : { numero, riservata: true };
+        const altre = pubbliche.filter((s) => s !== primaria).map((s) => sintesi(s, ora));
+        return {
+          numero,
+          sala: sintesi(primaria, ora),
+          mio: !!proprio,
+          ...(nuova && !proprio ? { nuova: true } : {}),
+          ...(altre.length ? { altre } : {}),
+        };
       }),
     };
   }
@@ -162,10 +196,11 @@ export class Lounge {
     const s = this.mio(io);
     if (!s) return;
     presente(s, io, attivo, this.ora());
-    this.comunica(s.regole.numero);
+    this.comunica(s.id);
   }
   private async salva(v: Scrittura) {
     const n = v.stato.regole.numero;
+    this.codiciInScrittura.add(v.stato.codice);
     try {
       await this.archivio.salva(v);
     } catch (e) {
@@ -177,22 +212,28 @@ export class Lounge {
       }
       this.sospese.set(n, v);
       throw new Avviso('Conferma del tavolo in corso. Attendi prima di riprovare.');
+    } finally {
+      this.codiciInScrittura.delete(v.stato.codice);
     }
     this.sospese.delete(n);
     const s = v.stato;
     for (const p of s.posti) presente(s, p.id, this.connessioni.has(p.id), this.ora());
-    if (s.posti.length) this.banchi.set(n, s);
-    else this.banchi.delete(n);
+    if (s.posti.length) this.banchi.set(s.id, s);
+    else this.banchi.delete(s.id);
     this.ricevute.set(v.operazione, { impronta: v.impronta, autore: v.autore, id: s.id });
     if (this.ricevute.size > 4096) this.ricevute.delete(this.ricevute.keys().next().value!);
-    this.comunica(n);
+    this.comunica(s.id);
     return s.id;
   }
   private codice() {
     let c: string;
     do {
       c = nuovoCodice();
-    } while ([...this.banchi.values()].some((s) => s.codice === c));
+    } while (
+      this.codiciInScrittura.has(c) ||
+      [...this.sospese.values()].some((v) => v.stato.codice === c) ||
+      [...this.banchi.values()].some((s) => s.codice === c)
+    );
     return c;
   }
   async invia(io: Persona, q: Richiesta, attivo = () => true): Promise<string> {
@@ -225,8 +266,11 @@ export class Lounge {
         if (registrata) return registrata;
         verifica(!this.inPausa && attivo() && !this.sospese.has(numero), 'Riconnessione al tavolo in corso.');
         if (ingresso) verifica(!this.ha(io.id), 'Chiudi il tavolo attuale prima di entrare.');
-        const base = this.banchi.get(numero);
-        verifica(nuovo ? !base : base && base.id === q.id, 'Disponibilità cambiata. Controlla la sala.');
+        const base = nuovo ? undefined : this.perId(q.id);
+        verifica(
+          nuovo ? this.gruppi(numero).length < this.contemporanee : base?.regole.numero === numero,
+          'Disponibilità cambiata. Controlla la sala.',
+        );
         const s = nuovo ? tavolo(io, q.regole, this.codice(), this.archivio.monete) : structuredClone(base!);
         const movimenti = transizione(s, io, q, this.ora());
         s.revisione++;
@@ -239,8 +283,9 @@ export class Lounge {
     if (this.inPausa) return;
     const operazioni = numeri
       .filter((n) => {
-        const s = this.banchi.get(n);
-        return !this.code.has(n) && (this.sospese.has(n) || (s && scaduto(s, this.ora())));
+        return (
+          !this.code.has(n) && (this.sospese.has(n) || this.gruppi(n).some((s) => scaduto(s, this.ora())))
+        );
       })
       .map((n) =>
         this.fila(n, async () => {
@@ -249,18 +294,19 @@ export class Lounge {
             await this.salva(sospesa);
             return;
           }
-          const base = this.banchi.get(n);
-          if (!base || !scaduto(base, this.ora())) return;
-          const s = structuredClone(base);
-          const movimenti = transizione(s, null, null, this.ora());
-          s.revisione++;
-          await this.salva({
-            stato: s,
-            movimenti,
-            autore: null,
-            impronta: 'timer',
-            operazione: randomUUID(),
-          });
+          for (const base of this.gruppi(n)) {
+            if (!scaduto(base, this.ora())) continue;
+            const s = structuredClone(base);
+            const movimenti = transizione(s, null, null, this.ora());
+            s.revisione++;
+            await this.salva({
+              stato: s,
+              movimenti,
+              autore: null,
+              impronta: 'timer',
+              operazione: randomUUID(),
+            });
+          }
         }),
       );
     const risposte = await Promise.allSettled(operazioni);

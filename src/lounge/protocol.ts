@@ -57,7 +57,15 @@ export type Sintesi = {
   livello: number;
   pronti: number;
 };
-export type Banco = { numero: Postazione; sala?: Sintesi; riservata?: boolean; mio?: boolean };
+export type Banco = {
+  numero: Postazione;
+  sala?: Sintesi;
+  riservata?: boolean;
+  mio?: boolean;
+  // Solo sessioni pubbliche. Il client non sceglie un server o un nodo.
+  altre?: Sintesi[];
+  nuova?: boolean;
+};
 export type Board = { tavoli: Banco[]; catalogo: Catalogo };
 export type Quadro = Sintesi & {
   codice?: string;

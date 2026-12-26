@@ -45,3 +45,13 @@ Uso opzionale con Node 22.13 o successivo dotato di `node:sqlite`. La versione d
 - Non impostare il file con `economia-test`. Il percorso è rifiutato. Nessuna scrittura di questo adattatore entra nel ledger. Per disattivarlo chiudere i tavoli e arrestare il processo, conservare il volume protetto e rimuovere la variabile prima di un nuovo avvio. Evitare di ripristinare copie obsolete durante una partita.
 
 `src/tests/lounge-ripresa.test.ts` esce senza l’arresto ordinato durante una mano privata di Omaha con Time Bank già in corso. Ripristina la partita simulando 32 minuti di fermo e confronta separatamente le due viste. Verifica inoltre la chiusura del tavolo, l’invio duplicato, il rifiuto del secondo processo e delle Z-Coins e il livello di un Sit & Go. Su versioni senza il modulo nativo questi test sono esclusi. La validazione su un volume gestito resta necessaria prima del rilascio.
+
+## Comitive e partite parallele
+
+Con `practice` si può configurare `PZ_LOUNGE_ISTANZE`, intero da 1 a 8 per ciascuna delle quattro postazioni. Valore iniziale 1. Il limite è logico e va misurato sull'hardware di destinazione. Al massimo 32 partite nello stesso processo. Il server rifiuta valori superiori a 1 quando si usa l'adattatore economico. Non ci sono processi aggiuntivi o modifiche ai saldi.
+
+La bacheca conserva i quattro ingressi, sceglie in ordine il proprio tavolo, una partita pubblica con posti oppure una osservabile. Espone gli altri tavoli pubblici in `altre` e la facoltà di crearne un altro in `nuova`. I gruppi privati non figurano tra le alternative. La verifica del codice restituisce il tavolo preciso, da confermare col relativo ID. Ogni partecipante può occupare un solo posto. La serializzazione delle richieste resta per postazione. Un'interruzione di archivio può quindi sospendere più partite della stessa specialità. Le reazioni, il pubblico e le carte sono separati per UUID.
+
+Per l'allenamento con volume, il primo avvio aggiunge la tabella `parallele`. Le sessioni esistenti in `tavoli` mantengono dati e chiavi. In presenza di repliche attive la revisione SQLite passa a 2 nella stessa transazione. Questo impedisce al server precedente di ignorare una partita attiva. Ritorna a 1 alla chiusura dell'ultima replica. Prima di ridurre il limite o ripristinare il codice precedente, terminare le sessioni e fermare l'unico processo. Non modificare la revisione manualmente.
+
+Verifiche locali con 24 identità divise fra otto partite, due gruppi privati, scadenze dei turni, riavvio e riduzione della capienza. Controllati anche invio selettivo dei gesti, spettatore sulla seconda partita e riepiloghi tramite Socket.IO. La prova logica non stabilisce un limite di utenti per Railway.

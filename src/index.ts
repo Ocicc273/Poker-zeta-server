@@ -190,6 +190,7 @@ const fileLounge = process.env.PZ_LOUNGE_DB;
 if (provaLounge && fileLounge) throw Error('Separare le fiches di allenamento dal collaudo economico.');
 const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
   ? new CanaleLounge(new Lounge({
+    contemporanee: Number(process.env.PZ_LOUNGE_ISTANZE ?? 1),
     archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '')
       : fileLounge ? allenamento(fileLounge) : undefined,
     ingresso: (id,job) => seatGate.run(id, async () => {

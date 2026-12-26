@@ -8,10 +8,10 @@ import { Lounge } from '../lounge/servizio.js';
 import { comandi as c, type Quadro, type Ricevuta } from '../lounge/protocol.js';
 import { base } from './lounge.test.js';
 
-test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', async () => {
+test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e fold', async () => {
   const http = createServer(),
     server = new Server(http);
-  const canale = new CanaleLounge(new Lounge());
+  const canale = new CanaleLounge(new Lounge({ contemporanee: 3 }));
   const aperti: WebSocket[] = [];
   const attendi = async (ok: () => boolean) => {
     const fine = Date.now() + 3500;
@@ -87,10 +87,35 @@ test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', 
     await attendi(() => passante.bacheca().includes('"stato":"partita"'));
     assert.equal(passante.v(), null);
     assert(!passante.bacheca().includes(x.v().codice!));
+    const privata = await connetti(randomUUID()),
+      altra = await connetti(randomUUID()),
+      osservaAltra = await connetti(randomUUID());
+    assert(
+      (
+        await privata.fai({
+          tipo: 'crea',
+          regole: { ...base, nome: 'Riservato', privata: true },
+          importo: 3300,
+        })
+      ).ok,
+    );
+    assert((await altra.fai({ tipo: 'crea', regole: { ...base, nome: 'Pubblico B' }, importo: 3300 })).ok);
+    assert((await osservaAltra.invia(c.guarda, altra.v().id)).ok);
+    assert.equal(osservaAltra.v().id, altra.v().id);
+    assert(!(await osservaAltra.invia(c.guarda, privata.v().id)).ok);
+    assert(!passante.bacheca().includes('Riservato'));
+    assert(!passante.bacheca().includes(privata.v().id));
+    assert(!passante.bacheca().includes(privata.v().codice!));
+    assert((await altra.invia(c.emote, 'Risata')).ok);
+    await attendi(() => osservaAltra.gesto() === 'Risata');
     assert.equal((await z.invia(c.emote, 'Risata')).ok, false);
     assert((await x.invia(c.emote, 'Saluto')).ok);
     assert.equal((await x.invia(c.emote, 'Inchino')).ok, false);
     await attendi(() => y.gesto() === 'Saluto');
+    assert.equal(z.gesto(), 'Saluto');
+    assert.equal(privata.gesto(), '');
+    assert.equal(altra.gesto(), 'Risata');
+    assert.equal(osservaAltra.gesto(), 'Risata');
     const h = x.v().mano!;
     const b = await connetti(uid);
     assert.deepEqual(b.v().mano!.players[0]!.holeCards, h.players[0]!.holeCards);
