@@ -3447,6 +3447,9 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
     const elenco = blocchi.all(t.id);
     const esclusi = new Set(elenco.map((r2) => String(r2.id)));
     const stanza = sala(t, esclusi);
+    const occupati = new Set(Array.from(stanza, (p) => p.varco));
+    let varco = 0;
+    while (occupati.has(varco)) varco++;
     delete t.preferiti;
     const me = {
       ...t,
@@ -3466,6 +3469,7 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
       }),
       socket,
       stanza,
+      varco,
       invii: /* @__PURE__ */ new Map(),
       ultima: Date.now(),
       blocchi: esclusi
@@ -3473,7 +3477,7 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
     online.set(t.id, me);
     const pronto2 = () => svuota(me);
     socket.conn.transport.on("ready", pronto2);
-    socket.emit("ingresso", elenco, { supporto: !!sportello });
+    socket.emit("ingresso", elenco, { supporto: !!sportello, varco });
     for (const p of me.stanza) {
       mostra(p, me);
       mostra(me, p);

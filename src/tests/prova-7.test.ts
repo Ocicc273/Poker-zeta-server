@@ -58,9 +58,9 @@ test('Prova 7 · due presenze, pass monouso, casa, arcade e Lounge senza movimen
     await permesso(a.token, 'plaza', { ...piazza, area: 'residence' }, 403);
     const t = await permesso(a.token, 'plaza', piazza);
     const ingresso = entra(t);
-    await ingresso('ingresso');
+    await ingresso('"varco":0');
     await entra(t)('44{');
-    await entra(await permesso(l.token, 'plaza', piazza))('ingresso');
+    await entra(await permesso(l.token, 'plaza', piazza))('"varco":1');
     await ingresso('Luca');
     await entra(await permesso(a.token, 'casa', {}), 'residenza')('interno');
     await entra(await permesso(a.token, 'arcade', 0), 'arcade')('40/arcade,');
