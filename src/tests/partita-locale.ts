@@ -61,6 +61,7 @@ export async function banco(
             user_metadata: {},
           })
         : chiudi({ message: 'Sessione scaduta' }, 401);
+    if (path === '/rest/v1/wallets' && !id && prestigio) return chiudi([], 401);
     if (path === '/rest/v1/wallets' && id && prestigio) {
       const q = new URL(req.url!, 'http://127.0.0.1').searchParams;
       if (
@@ -173,6 +174,7 @@ export async function banco(
     ferma,
     fine,
     apri,
+    scadi: (token: string) => identita.delete(token),
     incassi,
     consultazioni,
     rientri,

@@ -144,3 +144,11 @@ Verifiche in locale con processo isolato, doppio browser touch e due profili sin
 Il messaggio del tavolo può includere `settledPots` a mano conclusa. Ogni voce contiene soltanto l'indice, l'importo e l'indicatore `uncalled`. Il campo è omesso quando la somma dei piatti non coincide con quella degli accrediti, ad esempio dopo una trattenuta. Il client può sempre mostrare gli accrediti originali. Nei club i dettagli seguono la stessa conversione delle altre quantità in chip. Il server continua a fornire gli identificativi dei vincitori in `winnerIds` e la provenienza di ogni importo complessivo in `payouts.fromPots`.
 
 Il dettaglio non trasmette carte, partecipanti a un piatto o stato di gioco interno. Nessuna modifica al motore, ai saldi o alla ripartizione. Verifiche su Omaha a tre, pareggi, bui decimali, fold e trattenuta. I test del client in strumenti/pz7/collaudo/sala.test.mjs esercitano anche la registrazione di una mano a tre su PostgreSQL temporaneo con la copia locale di questo ramo.
+
+## Nuova lettura del livello dopo una sessione lunga
+
+Richiede il controllo per livelli e un client che segnala `ripresaViaggio: true` nell’apertura. Solo dopo un 401 nella lettura del livello dell’host, il Match Server emette `lounge:journey-refresh` con un riferimento casuale monouso. Il browser usa la propria sessione corrente per un secondo collegamento autenticato, dedicato alla conferma. La credenziale rimane nel normale handshake. Non compare tra i comandi del tavolo, le ricevute o i campi persistenti.
+
+La conferma ha una finestra di 3,2 secondi, richiede lo stesso account e viene cancellata alla perdita del canale originale. Il collegamento breve termina prima dell’accoglienza, senza posto, abbonamenti o movimenti. La lettura riprende una sola volta con le normali regole del giocatore. Rifiuto 403, soglia insufficiente, risposta malformata o interruzione non danno accesso. Le conferme non modificano il livello, non estendono una mano e non riguardano chi entra con un invito. Le versioni precedenti conservano il rifiuto se la sessione è scaduta.
+
+La prova in `src/tests/lounge-viaggio.test.ts` usa il processo Match, un servizio d’identità locale e quattro account. Verifica sia la nuova verifica positiva sia account diverso, codice già consumato, client precedente e permesso negato.

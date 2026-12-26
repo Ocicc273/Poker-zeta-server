@@ -1,3 +1,4 @@
+import { ConfermeViaggio } from './journey/rinnovo.js';
 import { progressoOspitante } from './journey/accesso.js';
 import { authorizeClubMember } from './wallet/table-session.js';
 /**
@@ -207,6 +208,7 @@ if (ripresa && !['0', '1'].includes(ripresa)) throw Error('Ripresa Lounge non va
 if ((ripresa === '1' || etichetta) && (!fileLounge || process.env.PZ_LOUNGE_7 !== 'practice'))
   throw Error('Per recuperare il volume occorre la Lounge di allenamento su file.');
 const livelliLounge = process.env.PZ_VIAGGIO_7 === 'livelli';
+const confermeViaggio = livelliLounge ? new ConfermeViaggio() : null;
 if (process.env.PZ_VIAGGIO_7 && !livelliLounge) throw Error('Configurazione Journey non valida.');
 if (provaLounge && fileLounge) throw Error('Separare le fiches di allenamento dal collaudo economico.');
 const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
@@ -273,6 +275,12 @@ const reazioni = process.env.PZ_EMOTE_7 === '1' ? canaleGesti(
 
 io.on('connection', (socket) => {
   const player = socket.data.player as ConnectedPlayer;
+  const apertura = socket.handshake.auth;
+  if (apertura.rinnovoViaggio !== undefined) {
+    confermeViaggio?.ricevi(apertura.rinnovoViaggio, player.userId, apertura.token);
+    socket.disconnect(true);
+    return;
+  }
   const label = player.username ?? '(senza nome)';
 
   console.log(`Giocatore autenticato: ${label} [${player.userId}]`);
@@ -281,7 +289,10 @@ io.on('connection', (socket) => {
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
   socket.emit('server:lounge-capabilities', { attiva: !!lounge, promemoria: !!lounge, riscontro: !!lounge });
   lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' },
-    livelliLounge ? progressoOspitante(player.userId, socket.handshake.auth.token) : undefined);
+    livelliLounge ? progressoOspitante(player.userId, apertura.token,
+      confermeViaggio && apertura.ripresaViaggio === true
+        ? () => confermeViaggio.attendi(socket, player.userId)
+        : undefined) : undefined);
   attachMtt(socket, player, mtt, job => seatGate.run(player.userId, async () => {
     if (shuttingDown || lounge?.sala.ha(player.userId) || tournaments.hasPlayer(player.userId) || getRoomByPlayer(player.userId) ||
       getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) throw new Error('Chiudi il tavolo attuale prima di iscriverti.');

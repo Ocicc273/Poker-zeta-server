@@ -115,3 +115,77 @@ test('Processo Match · livelli verificati per il solo host, chi è invitato non
     await b.fine();
   }
 });
+
+test('Processo Match · la lettura del livello scaduta si riprende solo per la stessa identità', async () => {
+  const b = await banco((id) => (id === escluso ? null : soglie['pz-arena'].xp));
+  const escluso = giocatore().id;
+  const aperte: WebSocket[] = [];
+  const segnali: string[] = [];
+  let accoglienze = 0;
+  let chiamate = 0;
+  function collega(auth: Record<string, unknown>, ricevi: (m: string) => void) {
+    const ws = new WebSocket(b.url.replace('http:', 'ws:') + '/socket.io/?EIO=4&transport=websocket');
+    aperte.push(ws);
+    ws.onmessage = (e) => {
+      const m = String(e.data);
+      if (m.startsWith('0')) ws.send('40' + JSON.stringify(auth));
+      if (m === '2') ws.send('3');
+      if (m.startsWith('42["server:welcome"')) accoglienze++;
+      ricevi(m);
+    };
+    return ws;
+  }
+  async function prova(caso: 'uguale' | 'diverso' | 'permesso' | 'precedente') {
+    const p = b.apri(caso === 'permesso' ? escluso : undefined);
+    let pronto = false,
+      provato = 0;
+    const risposte = new Map<number, Ricevuta<string>>();
+    const ws = collega({ token: p.token, ripresaViaggio: caso !== 'precedente' }, (m) => {
+      if (m.startsWith('42["server:welcome"')) pronto = true;
+      if (m.startsWith('42["lounge:journey-refresh"')) {
+        provato++;
+        const [, codice] = JSON.parse(m.slice(2));
+        segnali.push(codice);
+        const nuova = b.apri(caso === 'diverso' ? undefined : p.id);
+        collega({ token: nuova.token, rinnovoViaggio: codice }, () => {});
+      }
+      if (m.startsWith('43'))
+        risposte.set(+m.slice(2, m.indexOf('[')), JSON.parse(m.slice(m.indexOf('[')))[0]);
+    });
+    await attendi(() => pronto, 'Accoglienza');
+    async function invia(nome: string, valore: unknown) {
+      const n = ++chiamate;
+      ws.send('42' + n + JSON.stringify([nome, valore]));
+      await attendi(() => risposte.has(n), 'Risposta');
+      return risposte.get(n)!;
+    }
+    assert((await invia(comandi.segui, null)).ok);
+    if (caso !== 'permesso') b.scadi(p.token);
+    const ordine = crea('pz-arena');
+    const esito = await invia(comandi.richiesta, ordine);
+    if (caso === 'uguale') {
+      assert(esito.ok, 'Il pass iniziale è scaduto, ma il profilo è ancora attivo');
+      assert.deepEqual(await invia(comandi.richiesta, ordine), esito);
+      // Un nuovo handshake con lo stesso codice non rende la prova un secondo giocatore.
+      const copia = collega({ token: b.apri(p.id).token, rinnovoViaggio: segnali.at(-1) }, () => {});
+      await attendi(() => copia.readyState === WebSocket.CLOSED, 'Fine della conferma');
+      assert.equal(ws.readyState, WebSocket.OPEN);
+    } else assert(!esito.ok);
+    assert.equal(provato, caso === 'uguale' || caso === 'diverso' ? 1 : 0);
+    return p.id;
+  }
+  try {
+    await b.avvia();
+    await prova('precedente');
+    await prova('permesso');
+    await prova('diverso');
+    const proprietario = await prova('uguale');
+    assert.deepEqual(b.consultazioni, [escluso, proprietario]);
+    assert.equal(new Set(segnali).size, 2);
+    assert.equal(accoglienze, 4);
+    assert.equal(b.incassi.length + b.rientri.length, 0);
+  } finally {
+    aperte.forEach((w) => w.close());
+    await b.fine();
+  }
+});
