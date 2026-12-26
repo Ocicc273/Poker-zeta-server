@@ -30,6 +30,10 @@ import { tournamentStore } from './wallet/tournament.js';
 import { MttService } from './game/mtt-service.js';
 import { mttStore } from './wallet/mtt.js';
 import { attachMtt } from './game/mtt-socket.js';
+import { collaudo } from './lounge/archivio.js';
+import { Avviso } from './lounge/regole.js';
+import { Lounge } from './lounge/servizio.js';
+import { CanaleLounge } from './lounge/socket.js';
 import { SeatGate } from './game/seat-gate.js';
 import { verifyAccessToken } from './auth/verify-token.js';
 import * as engine from './engine/index.js';
@@ -174,6 +178,18 @@ configurePrivateRoomManager(io);
 const tournaments = new TournamentService(tournamentStore);
 const mtt = new MttService(mttStore);
 const seatGate = new SeatGate();
+// Lo stesso blocco copre l'ingresso da più dispositivi e da modalità diverse.
+const provaLounge = process.env.PZ_LOUNGE_7 === 'economia-test';
+const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
+  ? new CanaleLounge(new Lounge({
+    archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '') : undefined,
+    ingresso: (id,job) => seatGate.run(id, async () => {
+      if (shuttingDown || tournaments.hasPlayer(id) || mtt.hasPlayer(id) || getRoomByPlayer(id)
+        || getTwisterByPlayer(id) || getPrivateTableByPlayer(id) || clubRoomByPlayer(id))
+        throw new Avviso('Hai già un posto riservato. Chiudi il tavolo attuale.');
+      return job();
+    }),
+  })) : null;
 let tournamentTickPending = false;
 const tournamentTimer = setInterval(() => {
   if (tournamentTickPending) return;
@@ -194,6 +210,7 @@ async function closeAllTournaments(): Promise<void> {
 }
 function enterNonTournament<T>(userId: string, job: () => T | Promise<T>): Promise<T> {
   return seatGate.run(userId, () => {
+    if (lounge?.sala.ha(userId)) throw new WalletError('Lascia prima il tavolo della Lounge.');
     if (shuttingDown || tournaments.hasPlayer(userId) || mtt.hasPlayer(userId)) throw new WalletError('Hai un torneo in corso oppure il server si sta riavviando.');
     return job();
   });
@@ -223,8 +240,10 @@ io.on('connection', (socket) => {
   console.log(`Giocatore autenticato: ${label} [${player.userId}]`);
   socket.emit(ServerEvent.Welcome, player);
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
+  socket.emit('server:lounge-capabilities', { attiva: !!lounge });
+  lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' });
   attachMtt(socket, player, mtt, job => seatGate.run(player.userId, async () => {
-    if (shuttingDown || tournaments.hasPlayer(player.userId) || getRoomByPlayer(player.userId) ||
+    if (shuttingDown || lounge?.sala.ha(player.userId) || tournaments.hasPlayer(player.userId) || getRoomByPlayer(player.userId) ||
       getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) throw new Error('Chiudi il tavolo attuale prima di iscriverti.');
     await job();
   }));
@@ -252,7 +271,7 @@ io.on('connection', (socket) => {
   socket.on(TournamentEvent.Watch, (_: unknown, reply) => tournamentRequest(() =>
     tournaments.watch(socket.id, player.userId, state => socket.emit(TournamentEvent.State, state)), reply));
   socket.on(TournamentEvent.Join, (payload, reply) => tournamentRequest(() => seatGate.run(player.userId, async () => {
-    if (shuttingDown || mtt.hasPlayer(player.userId) || getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) {
+    if (shuttingDown || lounge?.sala.ha(player.userId) || mtt.hasPlayer(player.userId) || getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) {
       throw new Error('Chiudi il tavolo attuale prima di iscriverti al torneo.');
     }
     await tournaments.join(payload?.id, player.userId, player.username ?? 'Giocatore');
@@ -422,7 +441,10 @@ io.on('connection', (socket) => {
 
   socket.on(ClientEvent.ClaimRestartFund, async () => {
     try {
-      const granted = await claimRestartFund(player.userId);
+      const granted = await seatGate.run(player.userId, () => {
+        if (lounge?.sala.ha(player.userId)) throw new WalletError('Lascia prima il tavolo della Lounge.');
+        return claimRestartFund(player.userId);
+      });
 
       socket.emit(ServerEvent.RestartFund, {
         granted,
@@ -618,6 +640,7 @@ io.on('connection', (socket) => {
 // Prima di accettare socket: fiche rimaste fuori dal wallet dopo un
 // crash. Attesa e non lanciata in parallelo, altrimenti una sessione
 // aperta in questi millisecondi verrebbe annullata a tavolo vivo.
+await lounge?.avvia();
 const orfane = await reconcileOrphanSessions();
 await recoverClubRooms();
 await mtt.refresh();
@@ -691,6 +714,7 @@ async function shutdown(signal: string): Promise<void> {
       closeAllTwisterRooms(),
       closeAllPrivateTables(),
       closeAllTournaments(),
+      lounge?.ferma(),
     ]);
     console.log(`Tavoli chiusi in ${Date.now() - startedAt} ms.`);
   } catch (error) {

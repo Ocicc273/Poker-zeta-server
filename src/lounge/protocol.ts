@@ -1,0 +1,107 @@
+// Contratto 7.0. Il codice d’invito non fa parte delle informazioni pubbliche.
+import type { TableView } from '../game/protocol.js';
+import type { ActionType } from '../engine/index.js';
+
+export const comandi = {
+  segui: 'lounge:watch',
+  elenco: 'lounge:board',
+  dettaglio: 'lounge:inspect',
+  richiesta: 'lounge:request',
+  partita: 'lounge:table',
+  attesa: 'lounge:notice',
+  guarda: 'lounge:observe',
+  emote: 'lounge:emote',
+  chiudi: 'lounge:unwatch',
+} as const;
+export type Postazione = 1 | 2 | 3 | 4;
+export type Modalita = 'ring' | 'sng' | 'torneo';
+export type Regole = {
+  numero: Postazione;
+  nome: string;
+  privata: boolean;
+  posti: number;
+  variante: 'holdem' | 'omaha';
+  modo: Modalita;
+  valuta: 'fiches' | 'z_coins';
+  livello: number;
+  minimo: number;
+  massimo: number;
+  ante: number;
+  secondi: number;
+  banca: boolean;
+  rientro: boolean;
+  arena: string;
+};
+export type Catalogo = {
+  livelli: readonly {
+    level: number;
+    smallBlind: number;
+    bigBlind: number;
+    minBuyIn: number;
+    maxBuyIn: number;
+  }[];
+  monete: boolean;
+  arene: readonly string[];
+  tempi: readonly number[];
+  riserva: number;
+  torneo: { stack: number; bui: readonly number[]; secondi: number; cambio: number };
+};
+export type Sintesi = {
+  id: string;
+  regole: Regole;
+  stato: 'preparazione' | 'attesa' | 'partita' | 'fine';
+  presenti: number;
+  sb: number;
+  bb: number;
+  livello: number;
+  pronti: number;
+};
+export type Banco = { numero: Postazione; sala?: Sintesi; riservata?: boolean; mio?: boolean };
+export type Board = { tavoli: Banco[]; catalogo: Catalogo };
+export type Quadro = Sintesi & {
+  codice?: string;
+  io?: string;
+  host: string;
+  versione: number;
+  mano: TableView | null;
+  spettatore: boolean;
+  vincitore?: string;
+  partenza?: number;
+  posti: {
+    id: string;
+    nome: string;
+    stack: number;
+    posto: number;
+    connesso: boolean;
+    pronto: boolean;
+    uscita: boolean;
+    riserva: boolean;
+  }[];
+};
+export type Mossa = { tipo: 'azione'; mano: string; versione: number; azione: ActionType; importo?: number };
+export type Richiesta = { richiesta: string } & (
+  | { tipo: 'crea'; regole: Regole; importo: number }
+  | ({ id: string } & (
+      | { tipo: 'siedi'; codice?: string; importo: number }
+      | { tipo: 'pronto' | 'inizia' | 'esci' }
+      | { tipo: 'tempo'; mano: string; versione: number }
+      | { tipo: 'ricarica'; importo: number }
+      | Mossa
+    ))
+);
+export type Ricevuta<T = void> = { ok: true; valore: T } | { ok: false; errore: string };
+export const gesti = [
+  'Saluto',
+  'Applauso',
+  'Risata',
+  'Incredulità',
+  'Pollice alzato',
+  'Facepalm',
+  'Esultanza',
+  'Inchino',
+  'Provocazione',
+  'Ballo',
+  'Delusione',
+  'Good game',
+] as const;
+export type Gesto = (typeof gesti)[number];

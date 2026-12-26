@@ -1,0 +1,125 @@
+import { HOLDEM_STAKES, stakeLevelByNumber } from '../game/stakes.js';
+import { TOURNAMENT, tournamentBlinds } from '../game/tournament-config.js';
+import { MAX_SEATS_PRIVATE } from '../game/table-config.js';
+import type { Catalogo, Regole, Postazione } from './protocol.js';
+import type { TableConfig } from '../engine/index.js';
+
+// Solo scene già compatibili con le proiezioni multiplayer. Nessun diritto
+// permanente viene acquisito scegliendo una scenografia per la partita.
+export const arene = [
+  'lounge-bar',
+  'arena-z',
+  'taranto',
+  'napoli',
+  'roma',
+  'montecarlo',
+  'parigi',
+  'berlino',
+  'atene',
+  'il-cairo',
+  'dubai',
+  'las-vegas',
+  'amsterdam',
+  'londra',
+  'lisbona',
+  'vienna',
+  'istanbul',
+  'praga',
+  'bangkok',
+  'singapore',
+  'budapest',
+  'madrid',
+  'barcellona',
+  'dublino',
+  'tokyo',
+] as const;
+export const numeri: readonly Postazione[] = [1, 2, 3, 4];
+export const catalogo = (monete: boolean): Catalogo => ({
+  monete,
+  arene,
+  livelli: HOLDEM_STAKES,
+  tempi: [10, 15, 20, 25],
+  riserva: 30,
+  torneo: {
+    stack: TOURNAMENT.startingStack,
+    bui: TOURNAMENT.blinds,
+    secondi: TOURNAMENT.turnMs / 1000,
+    cambio: TOURNAMENT.levelMs / 1000,
+  },
+});
+export class Avviso extends Error {}
+export function verifica(test: unknown, motivo = 'Configurazione non disponibile.'): asserts test {
+  if (!test) throw new Avviso(motivo);
+}
+export function intero(x: unknown, min: number, max: number): x is number {
+  return typeof x === 'number' && Number.isSafeInteger(x) && x >= min && x <= max;
+}
+export function campi(x: unknown, nomi: string) {
+  verifica(
+    x &&
+      typeof x === 'object' &&
+      !Array.isArray(x) &&
+      Object.keys(x).every((k) => nomi.split(' ').includes(k)),
+  );
+}
+export function regole(x: Regole, monete: boolean): Regole {
+  campi(
+    x,
+    'numero nome privata posti variante modo valuta livello minimo massimo ante secondi banca rientro arena',
+  );
+  const c = catalogo(monete);
+  verifica(
+    typeof x.nome === 'string' &&
+      x.nome.trim().length >= 3 &&
+      x.nome.length <= 40 &&
+      !/[\p{Cc}\p{Cf}]/u.test(x.nome),
+    'Scegli un nome da 3 a 40 caratteri.',
+  );
+  verifica(numeri.includes(x.numero) && intero(x.posti, 2, MAX_SEATS_PRIVATE) && c.arene.includes(x.arena));
+  verifica([x.privata, x.rientro, x.banca].every((v) => typeof v === 'boolean'));
+  verifica(['holdem', 'omaha'].includes(x.variante) && ['ring', 'sng', 'torneo'].includes(x.modo));
+  verifica(
+    x.valuta === 'fiches' || (monete && x.valuta === 'z_coins'),
+    'Sono disponibili solo fiches di allenamento.',
+  );
+  verifica(
+    (x.numero !== 1 || (x.variante === 'holdem' && x.modo === 'ring')) &&
+      (x.numero !== 2 || x.modo !== 'ring') &&
+      (x.numero !== 3 || (x.modo === 'ring' && x.variante === 'omaha')) &&
+      (x.numero !== 4 || x.privata),
+  );
+  if (x.modo === 'ring') {
+    const scala = stakeLevelByNumber(x.livello);
+    verifica(
+      scala &&
+        intero(x.minimo, scala.minBuyIn, scala.maxBuyIn) &&
+        intero(x.massimo, x.minimo, scala.maxBuyIn),
+      'Ingresso fuori dai limiti del livello.',
+    );
+    verifica(c.tempi.includes(x.secondi) && intero(x.ante, 0, scala.smallBlind));
+  } else {
+    verifica(
+      x.livello === 1 &&
+        x.variante === 'holdem' &&
+        x.valuta === 'fiches' &&
+        x.minimo === c.torneo.stack &&
+        x.massimo === x.minimo &&
+        x.ante === 0 &&
+        x.secondi === c.torneo.secondi &&
+        !x.rientro &&
+        !x.banca,
+      'Il torneo usa stack e tempi uguali per tutti.',
+    );
+  }
+  return { ...x, nome: x.nome.trim() };
+}
+export function struttura(r: Regole, trascorso: number): TableConfig {
+  const scala = stakeLevelByNumber(r.livello)!;
+  const { smallBlind, bigBlind } = r.modo === 'ring' ? scala : tournamentBlinds(trascorso);
+  return {
+    maxSeats: r.posti,
+    variant: r.variante,
+    structure: r.variante === 'omaha' ? 'pot-limit' : 'no-limit',
+    blinds: { smallBlind, bigBlind, ante: r.ante },
+  };
+}

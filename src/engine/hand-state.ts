@@ -201,7 +201,8 @@ export function startHand(
 
   // Ante da tutti i partecipanti.
   if (config.blinds.ante > 0) {
-    players = players.map((p) => commit(p, config.blinds.ante));
+    // L’ante alimenta il piatto ma non copre il buio o il call preflop.
+    players = players.map((p) => ({ ...commit(p, config.blinds.ante), committedThisStreet: 0 }));
   }
 
   const headsUp = players.length === 2;

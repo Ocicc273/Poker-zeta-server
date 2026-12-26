@@ -1,0 +1,22 @@
+# Poker Lounge 7 · integrazione di sviluppo
+
+Base c89575d. Il codice resta inattivo senza configurazione. Il branch non aggiorna l'istanza in esercizio. Nessuna credenziale, migrazione o Edge Function è stata distribuita.
+
+## Avvio
+
+- Con `PZ_LOUNGE_7=practice` si usano fiches di allenamento. Lo stato vive nel processo e si perde al riavvio. Occorre un solo processo per i quattro tavoli. Il canale usa le identità verificate dal middleware del Match Server.
+- Il client richiede `VITE_PZ_LOUNGE_7=1` e la capacità dichiarata dal server. I tavoli precedenti mantengono il proprio protocollo. Per disattivare nuovi accessi rimuovere prima il flag del client, terminare le sessioni controllando i saldi e poi rimuovere la variabile sul server.
+- Solo in un ambiente separato con utenti e saldi di test si può provare `PZ_LOUNGE_7=economia-test`. Il percorso è rifiutato in produzione. Per il collaudo privato, sempre previa autorizzazione, allestire su una copia vuota con lo stesso schema wallet `staging/lounge.sql` e la funzione `staging/lounge-session`. La funzione richiede il segreto di collaudo dedicato e `PZ_LOUNGE_SANDBOX=1`. Il server usa `PZ_LOUNGE_TEST_URL` e `PZ_LOUNGE_TEST_SECRET`, mai un indirizzo passato dal browser. Usare lo stesso tenant di test per identità e wallet. Nessuna chiave di servizio nel client o nel Match Server.
+- Per le verifiche automatiche bastano i test locali. `npm run build` include compilatore e suite sulla versione Node 22 o successiva. Per i casi SQL indicare il modulo locale di PGlite in `PGLITE_MODULE` e, per i test MTT preesistenti, il file di migrazione durevole in `MTT_MIGRATION`. I test creano database in memoria.
+
+## Tavoli e protocollo
+
+Il primo banco ospita Hold’em, il secondo Sit & Go o torneo a tavolo singolo, il terzo Omaha pot-limit, il quarto è privato. Ogni sessione genera un UUID e un codice casuale di otto caratteri. Tutti usano il motore esistente. L'ante entra nel piatto separatamente dall'impegno sulla street. I livelli derivano da `HOLDEM_STAKES`, i tempi e gli stack del torneo da `TOURNAMENT`. I tornei della Lounge sono freezeout di allenamento e non erogano premi. Il riacquisto è personale a stack esaurito fra due mani. Il Time Bank facoltativo aggiunge 30 secondi una volta per posto. Add-on e straddle non fanno parte del protocollo.
+
+`lounge:watch` riassocia l'identità autenticata e sostituisce il socket precedente. La bacheca pubblica maschera i tavoli privati. Il codice si condivide solo fra seduti e invitati. La ricerca tramite codice restituisce una sintesi, mai un ingresso automatico. I comandi sono vincolati all'autore, all'ID di partita e, per le azioni, anche alla mano e alla versione del turno. Solo carte proprie e showdown ammessi arrivano ai partecipanti. Spettatori limitati ai tavoli pubblici. I gesti hanno una pausa di quattro secondi e non bloccano le azioni. Alla disconnessione il posto è riservato per due minuti e il timer continua con check o fold. L'uscita in partita ring vale a fine mano, il torneo avviato conserva i giocatori finché eliminati.
+
+## Saldi e limiti
+
+La registrazione opzionale separa saldo, stack e movimenti in un'unica transazione, controlla il totale e l'identità di chi entra. L'host non può addebitare importi a terzi. Una risposta persa blocca il solo banco interessato. Il ritentativo verifica ricevuta, revisione e contenuto. Solo l'ultimo processo avviato può scrivere. Alla chiusura sparisce lo stato privato, incluse le carte. Le ricevute non contengono il codice in chiaro. Definire la conservazione dei registri prima della distribuzione.
+
+Il catalogo consente le 25 ambientazioni del renderer multiplayer già aperte nella versione corrente del Journey. Nessuna proprietà permanente viene trasferita. Prima di introdurre arene riservate occorrerà controllare gli sblocchi del proprietario anche sul server. Ancora da validare il riavvio su infrastruttura reale, la scadenza del token, la riconciliazione con tutti i canali wallet e il comportamento sotto carico. Il prototipo non autorizza la pubblicazione.

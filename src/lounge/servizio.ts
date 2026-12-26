@@ -1,0 +1,253 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { SeatGate } from '../game/seat-gate.js';
+import { catalogo, numeri, regole, verifica, Avviso, campi } from './regole.js';
+import {
+  type Movimento,
+  type Persona,
+  type Stato,
+  nuovoCodice,
+  presente,
+  quadro,
+  scaduto,
+  sintesi,
+  tavolo,
+  transizione,
+  controlla,
+  totale,
+} from './partita.js';
+import type { Board, Postazione, Richiesta } from './protocol.js';
+
+/** La persistenza non si affida a importi o identità provenienti dal browser. */
+export type Scrittura = {
+  operazione: string;
+  autore: string | null;
+  impronta: string;
+  stato: Stato;
+  movimenti: Movimento[];
+};
+export interface Archivio {
+  monete: boolean;
+  apri(): Promise<Stato[]>;
+  // Ripetere la stessa scrittura è sicuro, anche dopo un timeout di rete.
+  salva(v: Scrittura): Promise<void>;
+}
+export function memoria(): Archivio {
+  return {
+    monete: false,
+    async apri() {
+      return [];
+    },
+    async salva() {},
+  };
+}
+const chiave = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const codiceValido = (x: unknown): x is string =>
+  typeof x === 'string' && /^[A-HJ-NP-Z2-9]{8}$/.test(x);
+export type Cerca = { id?: string; codice?: string };
+type Esito = { autore: string | null; impronta: string; id: string };
+type Opzioni = {
+  archivio?: Archivio;
+  ora?: () => number;
+  ingresso?: (id: string, job: () => Promise<string>) => Promise<string>;
+};
+export class Lounge {
+  private posti = new SeatGate();
+  private banchi = new Map<Postazione, Stato>();
+  private code = new Map<Postazione, Promise<unknown>>();
+  private ricevute = new Map<string, Esito>();
+  private sospese = new Map<Postazione, Scrittura>();
+  private connessioni = new Set<string>();
+  private osservatori = new Set<(numero: Postazione) => void>();
+  private inPausa = false;
+  readonly archivio: Archivio;
+  readonly ora: () => number;
+  constructor(private opzioni: Opzioni = {}) {
+    this.archivio = opzioni.archivio ?? memoria();
+    this.ora = opzioni.ora ?? Date.now;
+  }
+  async avvia() {
+    const salvati = await this.archivio.apri();
+    const ora = this.ora();
+    for (const s of salvati) {
+      regole(s.regole, this.archivio.monete);
+      controlla(s, totale(s), []);
+      verifica(!this.banchi.has(s.regole.numero) && s.posti.length && s.posti.every((p) => !this.ha(p.id)));
+      for (const p of s.posti) presente(s, p.id, false, ora);
+      // Ripresa con la stessa mano, bottone, carte e stack. Concedi tempo
+      // per rientrare, senza consumare la riserva durante il riavvio.
+      if (s.scadenza !== null) s.scadenza = Math.max(s.scadenza, ora + s.regole.secondi * 1000);
+      if (s.prossimo !== null) s.prossimo = Math.max(s.prossimo, ora + 6000);
+      this.banchi.set(s.regole.numero, s);
+    }
+  }
+  ascolta(fn: (numero: Postazione) => void) {
+    this.osservatori.add(fn);
+    return () => this.osservatori.delete(fn);
+  }
+  private comunica(numero: Postazione) {
+    for (const fn of this.osservatori) fn(numero);
+  }
+  private perId(id: string) {
+    return [...this.banchi.values()].find((s) => s.id === id);
+  }
+  private mio(io: string) {
+    return [...this.banchi.values()].find((s) => s.posti.some((p) => p.id === io));
+  }
+  ha(io: string) {
+    return !!this.mio(io) || [...this.sospese.values()].some((q) => q.stato.posti.some((p) => p.id === io));
+  }
+  elenco(io: string): Board {
+    return {
+      catalogo: catalogo(this.archivio.monete),
+      tavoli: numeri.map((numero) => {
+        const s = this.banchi.get(numero);
+        if (!s) return { numero };
+        const mio = s.posti.some((p) => p.id === io);
+        if (!mio && s.regole.privata) return { numero, riservata: true };
+        return { numero, sala: sintesi(s, this.ora()), mio };
+      }),
+    };
+  }
+  dettaglio(io: string, q: Cerca) {
+    campi(q, 'codice id');
+    verifica(
+      (codiceValido(q.codice) && q.id === undefined) ||
+        (q.codice === undefined && typeof q.id === 'string' && chiave.test(q.id)),
+      'Controlla il codice.',
+    );
+    const s = [...this.banchi.values()].find(
+      (s) =>
+        s.codice === q.codice || (s.id === q.id && (!s.regole.privata || s.posti.some((p) => p.id === io))),
+    );
+    verifica(s, 'Tavolo non disponibile.');
+    return sintesi(s, this.ora());
+  }
+  vista(io: string, osserva?: string) {
+    const s = this.mio(io) ?? (osserva && this.perId(osserva));
+    return s ? quadro(s, io, this.ora()) : null;
+  }
+  private fila<T>(n: Postazione, job: () => Promise<T>): Promise<T> {
+    const p = (this.code.get(n) ?? Promise.resolve()).then(job, job);
+    this.code.set(n, p);
+    const rimuovi = () => {
+      if (this.code.get(n) === p) this.code.delete(n);
+    };
+    void p.then(rimuovi, rimuovi);
+    return p;
+  }
+  presenza(io: string, attivo: boolean) {
+    if (attivo) this.connessioni.add(io);
+    else this.connessioni.delete(io);
+    const s = this.mio(io);
+    if (!s) return;
+    presente(s, io, attivo, this.ora());
+    this.comunica(s.regole.numero);
+  }
+  private async salva(v: Scrittura) {
+    const n = v.stato.regole.numero;
+    try {
+      await this.archivio.salva(v);
+    } catch (e) {
+      // Un errore applicativo esplicito equivale a rollback. Una risposta persa
+      // invece blocca solo questo banco e viene risolta dallo scheduler.
+      if (e instanceof Avviso) {
+        this.sospese.delete(n);
+        throw e;
+      }
+      this.sospese.set(n, v);
+      throw new Avviso('Conferma del tavolo in corso. Attendi prima di riprovare.');
+    }
+    this.sospese.delete(n);
+    const s = v.stato;
+    for (const p of s.posti) presente(s, p.id, this.connessioni.has(p.id), this.ora());
+    if (s.posti.length) this.banchi.set(n, s);
+    else this.banchi.delete(n);
+    this.ricevute.set(v.operazione, { impronta: v.impronta, autore: v.autore, id: s.id });
+    if (this.ricevute.size > 4096) this.ricevute.delete(this.ricevute.keys().next().value!);
+    this.comunica(n);
+    return s.id;
+  }
+  private codice() {
+    let c: string;
+    do {
+      c = nuovoCodice();
+    } while ([...this.banchi.values()].some((s) => s.codice === c));
+    return c;
+  }
+  async invia(io: Persona, q: Richiesta, attivo = () => true): Promise<string> {
+    verifica(
+      !this.inPausa &&
+        q &&
+        typeof q === 'object' &&
+        typeof q.richiesta === 'string' &&
+        chiave.test(q.richiesta),
+      'Richiesta non valida.',
+    );
+    const dati = JSON.stringify(q);
+    verifica(dati.length < 1536);
+    const impronta = createHash('sha256').update(dati).digest('hex');
+    const ricevuta = () => {
+      const v = this.ricevute.get(q.richiesta);
+      if (!v) return;
+      verifica(v.autore === io.id && v.impronta === impronta, 'Operazione già usata.');
+      return v.id;
+    };
+    const vecchia = ricevuta();
+    if (vecchia) return vecchia;
+    const nuovo = q.tipo === 'crea';
+    const numero = nuovo ? regole(q.regole, this.archivio.monete).numero : this.perId(q.id)?.regole.numero;
+    verifica(numero, 'Il tavolo non è più attivo.');
+    const ingresso = nuovo || q.tipo === 'siedi';
+    const esegui = () =>
+      this.fila(numero, async () => {
+        const registrata = ricevuta();
+        if (registrata) return registrata;
+        verifica(!this.inPausa && attivo() && !this.sospese.has(numero), 'Riconnessione al tavolo in corso.');
+        if (ingresso) verifica(!this.ha(io.id), 'Chiudi il tavolo attuale prima di entrare.');
+        const base = this.banchi.get(numero);
+        verifica(nuovo ? !base : base && base.id === q.id, 'Disponibilità cambiata. Controlla la sala.');
+        const s = nuovo ? tavolo(io, q.regole, this.codice(), this.archivio.monete) : structuredClone(base!);
+        const movimenti = transizione(s, io, q, this.ora());
+        s.revisione++;
+        return this.salva({ stato: s, autore: io.id, impronta, movimenti, operazione: q.richiesta });
+      });
+    if (!ingresso) return esegui();
+    return this.opzioni.ingresso ? this.opzioni.ingresso(io.id, esegui) : this.posti.run(io.id, esegui);
+  }
+  async aggiorna() {
+    if (this.inPausa) return;
+    const operazioni = numeri
+      .filter((n) => {
+        const s = this.banchi.get(n);
+        return !this.code.has(n) && (this.sospese.has(n) || (s && scaduto(s, this.ora())));
+      })
+      .map((n) =>
+        this.fila(n, async () => {
+          const sospesa = this.sospese.get(n);
+          if (sospesa) {
+            await this.salva(sospesa);
+            return;
+          }
+          const base = this.banchi.get(n);
+          if (!base || !scaduto(base, this.ora())) return;
+          const s = structuredClone(base);
+          const movimenti = transizione(s, null, null, this.ora());
+          s.revisione++;
+          await this.salva({
+            stato: s,
+            movimenti,
+            autore: null,
+            impronta: 'timer',
+            operazione: randomUUID(),
+          });
+        }),
+      );
+    const risposte = await Promise.allSettled(operazioni);
+    if (risposte.some((r) => r.status === 'rejected'))
+      throw new Avviso('Riprovo la sincronizzazione della sala.');
+  }
+  async ferma() {
+    this.inPausa = true;
+    await Promise.allSettled([...this.code.values()]);
+  }
+}

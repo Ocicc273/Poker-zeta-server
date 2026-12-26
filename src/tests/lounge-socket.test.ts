@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { Server } from 'socket.io';
+import { CanaleLounge } from '../lounge/socket.js';
+import { Lounge } from '../lounge/servizio.js';
+import { comandi as c, type Quadro, type Ricevuta } from '../lounge/protocol.js';
+import { base } from './lounge.test.js';
+
+test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', async () => {
+  const http = createServer(),
+    server = new Server(http);
+  const canale = new CanaleLounge(new Lounge());
+  const aperti: WebSocket[] = [];
+  const attendi = async (ok: () => boolean) => {
+    const fine = Date.now() + 3500;
+    while (!ok()) {
+      if (Date.now() > fine) throw Error('Evento mancante');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+  await canale.avvia();
+  server.on('connection', (s) => canale.collega(s, { id: s.handshake.auth.uid, nome: 'Luca' }));
+  try {
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    const a = http.address();
+    assert(a && typeof a !== 'string');
+    const uri = 'ws://127.0.0.1:' + a.port + '/socket.io/?EIO=4&transport=websocket';
+    async function connetti(uid: string) {
+      const ws = new WebSocket(uri);
+      aperti.push(ws);
+      let i = 0,
+        aperto = false,
+        vista: Quadro | null = null,
+        gesto = '';
+      const risposte = new Map<number, (r: Ricevuta<unknown>) => void>();
+      ws.onmessage = (e) => {
+        const msg = String(e.data);
+        if (msg.startsWith('0')) ws.send('40' + JSON.stringify({ uid }));
+        if (msg.startsWith('40')) aperto = true;
+        if (msg === '2') ws.send('3');
+        if (msg.startsWith('42')) {
+          const [k, v] = JSON.parse(msg.slice(2));
+          if (k === c.partita) vista = v;
+          if (k === c.emote) gesto = v.gesto;
+        }
+        if (msg.startsWith('43')) {
+          const ix = msg.indexOf('['),
+            n = Number(msg.slice(2, ix));
+          risposte.get(n)?.(JSON.parse(msg.slice(ix))[0]);
+          risposte.delete(n);
+        }
+      };
+      await attendi(() => aperto);
+      const invia = (e: string, dati: unknown) =>
+        new Promise<Ricevuta<unknown>>((ok, no) => {
+          const id = ++i,
+            t = setTimeout(() => no(Error('Nessuna conferma')), 3000);
+          risposte.set(id, (r) => {
+            clearTimeout(t);
+            ok(r);
+          });
+          ws.send('42' + id + JSON.stringify([e, dati]));
+        });
+      const fai = (d: object) => invia(c.richiesta, { richiesta: randomUUID(), ...d });
+      assert((await invia(c.segui, null)).ok);
+      return { ws, invia, fai, v: (): Quadro => vista!, gesto: () => gesto };
+    }
+    const uid = randomUUID(),
+      x = await connetti(uid),
+      y = await connetti(randomUUID()),
+      z = await connetti(randomUUID());
+    assert((await x.fai({ tipo: 'crea', regole: base, importo: 2900 })).ok);
+    const id = x.v().id;
+    assert((await y.fai({ tipo: 'siedi', id, importo: 4500 })).ok);
+    for (const persona of [x, y]) assert((await persona.fai({ tipo: 'pronto', id })).ok);
+    assert((await z.invia(c.guarda, id)).ok);
+    assert((await x.fai({ tipo: 'inizia', id })).ok);
+    await attendi(() => !!z.v()?.mano);
+    assert(z.v().mano!.players.every((p) => p.holeCards === null));
+    assert(!z.v().codice);
+    assert.equal((await z.invia(c.emote, 'Risata')).ok, false);
+    assert((await x.invia(c.emote, 'Saluto')).ok);
+    assert.equal((await x.invia(c.emote, 'Inchino')).ok, false);
+    await attendi(() => y.gesto() === 'Saluto');
+    const h = x.v().mano!;
+    const b = await connetti(uid);
+    assert.deepEqual(b.v().mano!.players[0]!.holeCards, h.players[0]!.holeCards);
+    const comando = {
+      tipo: 'azione',
+      id,
+      azione: 'fold',
+      mano: h.handId,
+      versione: x.v().versione,
+      richiesta: randomUUID(),
+    };
+    assert.equal((await x.fai(comando)).ok, false);
+    x.ws.close();
+    assert((await b.fai(comando)).ok);
+    assert((await b.fai(comando)).ok);
+    assert.equal(b.v().mano!.isHandComplete, true);
+    assert.equal(b.v().posti[0]!.connesso, true);
+    assert.equal(b.v().posti[0]!.stack, 2840);
+    b.ws.close();
+    await attendi(() => y.v()?.posti[0]?.connesso === false);
+    const r = await connetti(uid);
+    assert.equal(r.v().posti[0]!.stack, 2840);
+  } finally {
+    aperti.forEach((ws) => ws.close());
+    await canale.ferma();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});

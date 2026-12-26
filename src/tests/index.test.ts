@@ -29,3 +29,6 @@ import './omaha.test.js';
 import './club.test.js';
 import './club-timer.test.js';
 
+import './lounge.test.js';
+import './lounge-socket.test.js';
+import './lounge-dati.test.js';
