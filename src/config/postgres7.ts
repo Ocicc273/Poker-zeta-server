@@ -75,6 +75,7 @@ export async function remoto7(url: string, locale: boolean) {
         writeFileSync(join(dir, nome), val, { mode: 0o600, flag: 'wx' });
     }
     const volume = archivi7(radice, !r);
+    if (r) console.log('Ripristino PostgreSQL 7 completato da una revisione esistente.');
     let versione = r?.revisione ?? '0',
       ultima = '',
       inCorso: Promise<void> | undefined;
@@ -109,6 +110,17 @@ export async function remoto7(url: string, locale: boolean) {
     return {
       volume,
       disponibile: () => attivo && !guasto && !termina,
+      async conferma() {
+        while (inCorso) await inCorso;
+        if (!attivo || guasto || termina) throw Error('Replica sospesa');
+        inCorso = salva()
+          .catch(interrompi)
+          .finally(() => {
+            inCorso = undefined;
+          });
+        await inCorso;
+        if (guasto) throw Error('Conferma non disponibile');
+      },
       async avvia() {
         await salva();
         attivo = true;

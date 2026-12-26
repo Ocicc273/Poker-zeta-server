@@ -16,7 +16,12 @@ const simulazioni = process.env.PZ7_VAULT === 'simulazione' && !!process.env.PZ7
 const config = allenamentoSeparato(process.env);
 const mondo =
   process.env.PZ7_COLLAUDO === 'temporaneo' || cartellaProva
-    ? (await import('../staging/plaza-7.mjs')).collaudo(config.origini, cartellaProva, simulazioni)
+    ? (await import('../staging/plaza-7.mjs')).collaudo(
+        config.origini,
+        cartellaProva,
+        simulazioni,
+        copia?.conferma,
+      )
     : undefined;
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
 const sala = new Lounge({
@@ -25,6 +30,8 @@ const sala = new Lounge({
   contemporanee: config.contemporanee,
   archivio: allenamento(config.db, Date.now, { ripresa: config.ripresa, etichetta: config.etichetta }),
 });
+import { twisterProva } from './twister-prova.js';
+const twister = twisterProva();
 const canale = new CanaleLounge(sala);
 let chiusura = false;
 const pronto = () =>
@@ -85,6 +92,10 @@ io.use(async (socket, next) => {
 io.on('connection', (socket) => {
   const p = socket.data.player as AuthenticatedPlayer;
   const apertura = socket.handshake.auth;
+  if (mondo && apertura.twister !== undefined) {
+    twister.collega(socket, p.userId, p.username ?? 'Giocatore', apertura.twister);
+    return;
+  }
   if (apertura.rinnovoViaggio !== undefined) {
     conferme?.ricevi(apertura.rinnovoViaggio, p.userId, apertura.token);
     socket.disconnect(true);
@@ -135,6 +146,7 @@ async function ferma() {
     await canale.ferma();
   } finally {
     io.disconnectSockets(true);
+    twister.ferma();
     try {
       await Promise.all([io.close(), mondo?.chiudi()]);
     } finally {

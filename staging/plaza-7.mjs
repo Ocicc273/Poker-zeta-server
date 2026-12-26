@@ -1278,6 +1278,131 @@ async function keyFor(id2) {
   return Array.from(new Uint8Array(bits), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
+// src/features/residence/listino.ts
+var listino = {
+  freccette: ["Freccette", 5e3, "Parete nord"],
+  orbita: ["Pixel Invasion", 5e3, "Arcade"],
+  prisma: ["Neon Breaker", 7500, "Arcade"],
+  maze: ["Zeta Maze", 1e4, "Arcade"],
+  rush: ["Zeta Rush", 12500, "Arcade"],
+  racer: ["Retro Racer", 15e3, "Arcade"],
+  radio: ["Impianto musicale", 2e4, "Console"],
+  biliardo: ["Biliardo", 25e3, "Sala giochi"],
+  ballo: ["Pista da ballo", 5e4, "Salone"],
+  bar: ["Bar premium", 75e3, "Parete nord"],
+  luxury: ["Allestimento Luxury", 15e4, "Conversazione"]
+};
+var articoli = Object.keys(listino);
+var fila = ["orbita", "prisma", "maze", "rush", "racer"];
+function zona(id2, b2 = false) {
+  const x2 = Number(b2);
+  const forma = (x, z, rx, rz, h, yaw = 0) => ({
+    x,
+    z,
+    rx,
+    rz,
+    h,
+    yaw
+  });
+  switch (id2) {
+    case "biliardo":
+      return forma(23.62 + 0.32 * x2, 11.5, 1.435, 0.787, 0.9);
+    case "bar":
+      return forma(18.91 - 0.18 * x2, 7.85, 3.54, 1.31, 1.17);
+    case "ballo":
+      return forma(17.06 + 0.12 * x2, 12.74, 2.25, 2.25, 0);
+    case "freccette":
+      return forma(24.46 + 0.42 * x2, 6.91, 0.85, 0.23, 2.82);
+    case "radio":
+      return forma(12.74, 13.39 - 0.25 * x2, 0.46, 1.2, 1.12, Math.PI / 2);
+    case "luxury":
+      return forma(27.47, 16.96 + 0.34 * x2, 0.205, 1.9, 2.54, -Math.PI / 2);
+    default:
+      return forma(
+        27.02 - 0.23 * x2,
+        8.82 + fila.indexOf(id2) * 1.235,
+        0.57,
+        0.47,
+        2.07,
+        -Math.PI / 2
+      );
+  }
+}
+function ingombri(posti) {
+  return articoli.filter((id2) => posti[id2] && id2 !== "ballo").map((id2) => zona(id2, posti[id2] === 2));
+}
+
+// servizi/plaza/emporio.ts
+function emporio(db) {
+  const prezzi = Object.fromEntries(articoli.map((k) => [k, listino[k][1]]));
+  const credito = articoli.reduce((s, k) => s + prezzi[k], 0);
+  db.exec(`CREATE TABLE IF NOT EXISTS prova_credito (
+   utente TEXT PRIMARY KEY, saldo INTEGER NOT NULL CHECK(saldo>=0), revisione INTEGER NOT NULL) STRICT;
+ CREATE TABLE IF NOT EXISTS prova_beni (
+   utente TEXT NOT NULL, id TEXT NOT NULL, prezzo INTEGER NOT NULL CHECK(prezzo>0), data INTEGER NOT NULL,
+   posto INTEGER NOT NULL CHECK(posto BETWEEN 0 AND 2), PRIMARY KEY(utente,id)) STRICT;`);
+  const apri = db.prepare("INSERT OR IGNORE INTO prova_credito VALUES(?,?,0)");
+  const righe = db.prepare(
+    "SELECT id,prezzo,data,posto FROM prova_beni WHERE utente=? ORDER BY data DESC"
+  );
+  const conto = db.prepare("SELECT saldo,revisione FROM prova_credito WHERE utente=?");
+  const addebita = db.prepare(
+    "UPDATE prova_credito SET saldo=saldo-?,revisione=revisione+1 WHERE utente=? AND revisione=? AND saldo>=?"
+  );
+  const compra = db.prepare("INSERT INTO prova_beni VALUES(?,?,?,?,0)");
+  const colloca = db.prepare("UPDATE prova_beni SET posto=? WHERE utente=? AND id=?");
+  const acquisti = (u) => righe.all(u);
+  const posti = (u) => Object.fromEntries(acquisti(u).map((a) => [a.id, a.posto]));
+  function leggi(u) {
+    const { saldo, revisione } = conto.get(u);
+    return {
+      saldo: Number(saldo),
+      revisione: Number(revisione),
+      acquisti: acquisti(u),
+      posti: posti(u),
+      prezzi
+    };
+  }
+  function esegui(u, d, occupato2) {
+    if (d !== null && (!d || typeof d !== "object" || Array.isArray(d))) throw Error();
+    const c = d;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      apri.run(u, credito);
+      const v = leggi(u);
+      let errore2;
+      if (c) {
+        if (typeof c.id !== "string" || !Object.hasOwn(prezzi, c.id) || !Number.isSafeInteger(c.revisione))
+          throw Error();
+        const k = c.id;
+        if (c.revisione !== v.revisione) errore2 = "Inventario aggiornato. Controlla il tuo ordine.";
+        else if (c.azione === "compra") {
+          const p = prezzi[k];
+          if (Object.hasOwn(v.posti, k)) errore2 = "Già in inventario.";
+          else if (c.prezzo !== p) errore2 = "Prezzo aggiornato. Conferma di nuovo.";
+          else if (!addebita.run(p, u, c.revisione, p).changes)
+            errore2 = "Saldo di prova insufficiente.";
+          else compra.run(u, k, p, Date.now());
+        } else if (c.azione === "installa" && [0, 1, 2].includes(c.posto)) {
+          if (!Object.hasOwn(v.posti, k)) errore2 = "Oggetto assente dall’inventario.";
+          else if (occupato2?.(k)) errore2 = "Termina prima la sessione nella Residence.";
+          else if (v.posti[k] !== c.posto) {
+            if (!colloca.run(c.posto, u, k).changes || !addebita.run(0, u, c.revisione, 0).changes)
+              throw Error();
+          }
+        } else throw Error();
+      }
+      const nuovo = leggi(u);
+      db.exec("COMMIT");
+      return { ...nuovo, errore: errore2 };
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  return { esegui, posti };
+}
+
 // servizi/plaza/guardaroba.ts
 function guardaroba(db) {
   db.exec(
@@ -1585,7 +1710,11 @@ function siSiede(p, x, y, z, yaw) {
   const laterale = dx * Math.cos(yaw) - dz * Math.sin(yaw);
   return profondita >= -0.085 && profondita <= 1.05 && Math.abs(laterale) <= 0.33;
 }
-function aCasa(casa, p) {
+function aCasa(casa, p, posti) {
+  if (posti && Math.abs(p.y - salone.y) < 0.15 && ingombri(posti).some(
+    (o) => Math.abs(p.x - o.x) < o.rx + 0.16 && Math.abs(p.z - o.z) < o.rz + 0.16
+  ))
+    return false;
   const { plan, foliage } = casa.finiture;
   const attico = attici[plan * 2 + Number(foliage === 2)];
   const u = Math.round((p.x - dati.origineCasa) * passo) + centro, v = Math.round(p.z * passo) + centro;
@@ -1606,8 +1735,8 @@ function aCasa(casa, p) {
   }
   return p.seat <= 0.76 || seduto || pouf;
 }
-function controlloCasa(casa) {
-  return segui((p) => aCasa(casa(), p));
+function controlloCasa(casa, posti) {
+  return segui((p) => aCasa(casa(), p, posti));
 }
 function controlloPercorso() {
   return segui(aTerra);
@@ -2665,7 +2794,7 @@ function verifica(g, seme, dati2) {
 
 // servizi/plaza/arcade.ts
 var finestra = 12 * 6e4;
-function salaGiochi(io, db, chiave, tempo = Date.now) {
+function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
   const n = io.of("/arcade"), firma = firmaArcade(chiave);
   db.exec(
     "CREATE TABLE IF NOT EXISTS record_arcade(utente TEXT NOT NULL,gioco TEXT NOT NULL,nome TEXT NOT NULL,punti INTEGER NOT NULL,PRIMARY KEY(utente,gioco))"
@@ -2695,6 +2824,7 @@ function salaGiochi(io, db, chiave, tempo = Date.now) {
     richieste.set(t.id, [...recente, ora]);
     switch (c.tipo) {
       case "via": {
+        if (abilitato && !abilitato(t.id, g)) return { ok: false };
         const seme = randomInt2(0, 2 ** 32), id2 = randomUUID3();
         partite.set(t.id, { gioco: g, seme, id: id2, da: ora });
         return { ok: true, seme, id: id2, elenco: elenco(t, g) };
@@ -2868,11 +2998,12 @@ function triangolo() {
     b(0.63, 0.029)
   ];
 }
-function sfida(tipo) {
+function sfida(tipo, obiettivo, difficolta = "Standard") {
   return {
     tipo,
     turno: 0,
-    punti: [0, 0],
+    punti: [obiettivo ?? 0, obiettivo ?? 0],
+    ...obiettivo ? { obiettivo, difficolta } : {},
     n: 0,
     biglie: tipo === "biliardo" ? triangolo() : [],
     dardi: [],
@@ -2900,11 +3031,11 @@ function passo2(biglie, buchette) {
       if (Math.abs(p[asse]) > max) {
         const s = Math.sign(p[asse]);
         p[asse] = s * max;
-        if (p[v] * s > 0) p[v] *= -0.84;
+        if (p[v] * s > 0) p[v] *= -(0.88 - Math.min(0.09, Math.abs(p[v]) * 0.024));
       }
     }
     const speed = Math.hypot(p.vx, p.vz);
-    const k = speed > 0 ? Math.max(0, 1 - (0.52 + 0.22 * speed) * dt / speed) : 0;
+    const k = speed > 0 ? Math.max(0, 1 - (0.37 + 0.26 * speed) * dt / speed) : 0;
     p.vx *= k;
     p.vz *= k;
     if (k > 0) moto = true;
@@ -2954,10 +3085,20 @@ function colpo(gioco, t, frame) {
     const { punti, m, n } = settore(x, y);
     if (g.n % 3 === 1) g.dardi = [];
     g.dardi.push({ x, y, punti });
-    g.punti[a] += punti;
+    if (g.n % 3 === 1) g.prima = g.punti[a];
+    g.punti[a] += g.obiettivo ? -punti : punti;
     g.esito = punti === 50 ? "Centro · 50" : m > 1 ? (m === 3 ? "Triplo " : "Doppio ") + n + " · " + punti : punti ? punti === 1 ? "1 punto" : String(punti) + " punti" : "Fuori";
     if (g.n % 3 === 0) g.turno = b2;
-    if (g.n === 30) g.vittoria = g.punti[0] === g.punti[1] ? 2 : g.punti[0] > g.punti[1] ? 0 : 1;
+    if (g.obiettivo) {
+      if (g.punti[a] === 0) g.vittoria = a;
+      if (g.punti[a] < 0) {
+        g.esito = "Sballato · turno annullato";
+        g.punti[a] = g.prima;
+        g.turno = b2;
+        g.n += (3 - g.n % 3) % 3;
+      }
+    } else if (g.n === 30)
+      g.vittoria = g.punti[0] === g.punti[1] ? 2 : g.punti[0] > g.punti[1] ? 0 : 1;
   } else {
     if (!Number.isFinite(t.angolo) || Math.abs(t.angolo) > Math.PI + 1e-4) return;
     const p = g.biglie[0], entrate = [];
@@ -2992,7 +3133,7 @@ var errore = (motivo) => ({ ok: false, motivo });
 var maxPosti = 8;
 var pausa = 45e3;
 var durata3 = 12e4;
-function casePrivate(io, db, segreto, ora = Date.now) {
+function casePrivate(io, db, segreto, ora = Date.now, impianti) {
   const stanze = /* @__PURE__ */ new Map();
   const linea = io.of("/residenza");
   const verifica2 = firmaCasa(segreto), amico = firmaContatto(segreto);
@@ -3066,6 +3207,7 @@ function casePrivate(io, db, segreto, ora = Date.now) {
         proprietario: s.proprietario,
         modalita: s.modo,
         oggetti: s.oggetti,
+        installati: impianti?.(s.proprietario),
         revisione: s.revisione,
         presenti: elenco,
         partite: s.sfide,
@@ -3131,6 +3273,11 @@ function casePrivate(io, db, segreto, ora = Date.now) {
       return { ok: true };
     }
     if (!s.presenti.get(s.proprietario)?.socket) return errore("L’host si sta riconnettendo.");
+    if (impianti) {
+      const k = c.azione === "apri" ? c.tipo : c.azione === "radio" ? "radio" : c.azione === "ballo" && c.ballo ? "ballo" : null;
+      if (k && !impianti(s.proprietario)[k])
+        return errore("Postazione non installata in questa casa.");
+    }
     if (c.azione === "ballo") {
       if (c.ballo !== void 0) {
         if (!balli.includes(c.ballo) || !p.ultima || p.ultima.walk > 0.08 || p.ultima.seat > 0.02 || Math.abs(p.ultima.x - 17.06) > 2.57 || Math.abs(p.ultima.z - 12.74) > 2.57)
@@ -3145,10 +3292,12 @@ function casePrivate(io, db, segreto, ora = Date.now) {
       if (c.azione === "apri") {
         if (!["biliardo", "freccette"].includes(c.tipo) || s.sfide.some((m2) => m2.gioco.tipo === c.tipo) || occupato2)
           return errore("Postazione occupata.");
+        if (c.tipo === "freccette" && (c.obiettivo !== void 0 && c.obiettivo !== 301 && c.obiettivo !== 501 || c.difficolta !== void 0 && !["Facile", "Standard", "Esperto"].includes(c.difficolta)))
+          return errore(NO);
         s.sfide.push({
           id: crypto.randomUUID(),
           giocatori: [id2],
-          gioco: sfida(c.tipo),
+          gioco: c.tipo === "biliardo" ? sfida(c.tipo) : sfida(c.tipo, c.obiettivo ?? 301, c.difficolta),
           quando: oraT
         });
         return { ok: true };
@@ -3352,7 +3501,7 @@ function casePrivate(io, db, segreto, ora = Date.now) {
     });
     const filtra = limiteGesti();
     const tempoPosa = flusso();
-    let percorso = controlloCasa(() => s.oggetti);
+    let percorso = controlloCasa(() => s.oggetti, impianti?.(s.proprietario));
     socket.on("muovi", (v, relativo) => {
       if (s.presenti.get(t.id) !== p || !s.presenti.get(s.proprietario)?.socket) return;
       const adesso = ora();
@@ -3362,7 +3511,7 @@ function casePrivate(io, db, segreto, ora = Date.now) {
       if (corpo && marca === void 0) return;
       const tratta = corpo && percorso(corpo, adesso);
       if (corpo && !tratta) return;
-      if (!corpo) percorso = controlloCasa(() => s.oggetti);
+      if (!corpo) percorso = controlloCasa(() => s.oggetti, impianti?.(s.proprietario));
       if (p.ballo && (!corpo || corpo.walk > 0.08 || corpo.seat > 0.02 || Math.abs(corpo.x - 17.06) > 2.57 || Math.abs(corpo.z - 12.74) > 2.57)) {
         p.ballo = void 0;
         comunica(s);
@@ -3439,7 +3588,16 @@ function casePrivate(io, db, segreto, ora = Date.now) {
     }
   };
   const timer = setInterval(manutenzione, 3e3);
-  return { chiudi: () => clearInterval(timer), manutenzione, numero: () => stanze.size };
+  return {
+    occupata: (u) => !!stanze.get(u)?.presenti.size,
+    host: (u) => {
+      const s = online.get(u);
+      return s?.presenti.get(u)?.socket && s.presenti.get(s.proprietario)?.socket ? s.proprietario : u;
+    },
+    chiudi: () => clearInterval(timer),
+    manutenzione,
+    numero: () => stanze.size
+  };
 }
 
 // servizi/plaza/archivio.ts
@@ -3583,6 +3741,8 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   let blocchi, pass;
   let sportello;
   const vesti = album ? guardaroba(db) : void 0;
+  const beni = album ? emporio(db) : void 0;
+  let casa;
   let pronto = true;
   const disponibile = () => pronto && volume.disponibile();
   try {
@@ -3601,8 +3761,20 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
       sportello = archivioSupporto(db);
       chiusure.push(assistenza(io, db, chiave, sportello));
     }
-    if (arcade) chiusure.push(salaGiochi(io, db, chiave));
-    if (residenze) chiusure.push(casePrivate(io, db, chiave).chiudi);
+    if (residenze) {
+      casa = casePrivate(io, db, chiave, Date.now, beni?.posti);
+      chiusure.push(casa.chiudi);
+    }
+    if (arcade)
+      chiusure.push(
+        salaGiochi(
+          io,
+          db,
+          chiave,
+          Date.now,
+          beni ? (id2, g) => !!beni.posti(casa?.host(id2) ?? id2)[g] : void 0
+        )
+      );
   } catch (e) {
     for (const ferma of chiusure.reverse()) ferma();
     volume.chiudi();
@@ -3849,7 +4021,8 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   }
   return Object.assign(() => fermata ??= chiudi2(), {
     pronto: disponibile,
-    vesti
+    vesti,
+    negozio: beni ? (u, d) => beni.esegui(u, d, () => !!casa?.occupata(u)) : void 0
   });
 }
 
@@ -3865,6 +4038,8 @@ function richiesta(url, corpo) {
       return { tipo: "ospite", dati: autorizzaOspite(v) };
     case "/permesso/arcade":
       return { tipo: "arcade", dati: visitaArcade(v) };
+    case "/permesso/emporio":
+      return { tipo: "emporio", dati: v };
     case "/permesso/guardaroba":
       return { tipo: "guardaroba", dati: v };
     case "/permesso/album":
@@ -3906,7 +4081,7 @@ async function utente(authorization) {
   if (error || !data.user) throw Error();
   return { supabase, userId: data.user.id };
 }
-function collaudo(origini, volume, simulazioni = false) {
+function collaudo(origini, volume, simulazioni = false, conferma) {
   const chiave = volume?.chiave ?? randomBytes(48).toString("base64url");
   const canale = createServer();
   const chiudi2 = istanze(canale, {
@@ -3955,6 +4130,13 @@ function collaudo(origini, volume, simulazioni = false) {
       const t = richiesta(req.url, corpo);
       const ctx = await utente(token);
       switch (t.tipo) {
+        case "emporio": {
+          if (!volume || !chiudi2.negozio) throw Error();
+          const u = await firmaAlbum(chiave).alias(ctx.userId);
+          const r2 = chiudi2.negozio(u, t.dati);
+          await conferma?.();
+          return fine(200, r2);
+        }
         case "guardaroba": {
           if (!volume || !chiudi2.vesti) throw Error();
           const utente2 = await verificaProfilo(ctx);

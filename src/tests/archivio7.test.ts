@@ -35,7 +35,11 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
   async function invia(utente: typeof a, canale: string, azione: unknown, id?: string) {
     const res = await fetch(b.url + '/permesso/' + canale, {
       method: 'POST',
-      headers: { origin, authorization: 'Bearer ' + utente.token, 'content-type': 'application/json' },
+      headers: {
+        origin,
+        authorization: 'Bearer ' + utente.token,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify(canale === 'album' ? scope(id ?? utente.id) : null),
     });
     if (id) {
@@ -70,10 +74,14 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     await b.avvia();
     const servizi = (await (await fetch(b.url + '/readyz')).json()) as Record<string, boolean>;
     assert.ok(servizi.archivio && servizi.vault);
-    async function abito(persona: typeof a, richiesta: unknown, status = 200) {
-      const res = await fetch(b.url + '/permesso/guardaroba', {
+    async function abito(persona: typeof a, richiesta: unknown, status = 200, reparto = 'guardaroba') {
+      const res = await fetch(b.url + '/permesso/' + reparto, {
         method: 'POST',
-        headers: { origin, authorization: 'Bearer ' + persona.token, 'content-type': 'application/json' },
+        headers: {
+          origin,
+          authorization: 'Bearer ' + persona.token,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify(richiesta),
       });
       assert.equal(res.status, status);
@@ -81,7 +89,10 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     }
     await abito(a, { modello: 'bouncer', versione: 0 }, 403);
     await abito(a, { modello: 'onyx', versione: 0 }, 403);
-    assert.deepEqual(await abito(a, { modello: 'ocicc', versione: 0 }), { versione: 1, modello: 'ocicc' });
+    assert.deepEqual(await abito(a, { modello: 'ocicc', versione: 0 }), {
+      versione: 1,
+      modello: 'ocicc',
+    });
     assert.deepEqual(await abito(a, { modello: 'zena', versione: 0 }), {
       versione: 1,
       modello: 'ocicc',
@@ -91,11 +102,71 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     const album = await invia(a, 'album', { azione: 'collega' });
     const oggi = Math.floor(Date.now() / 86400000);
     const voci = [['visita', oggi, [oggi]]];
-    await invia(a, 'album', { azione: 'unisci', edizione: album.edizione, voci });
-    const sim = await invia(a, 'vault', { tipo: 'apri', chiave: randomUUID(), versione: 0 });
+    await invia(a, 'album', {
+      azione: 'unisci',
+      edizione: album.edizione,
+      voci,
+    });
+    const sim = await invia(a, 'vault', {
+      tipo: 'apri',
+      chiave: randomUUID(),
+      versione: 0,
+    });
     await invia(a, 'supporto', { azione: 'storico' });
+    // Rientro prima della mano, stesso sorteggio e stessa partita.
+    const SocketTest = WebSocket as typeof WebSocket & {
+      new (url: string, opt: { headers: { origin: string } }): WebSocket;
+    };
+    async function twister(prima: boolean) {
+      const ws = new SocketTest(
+        b.url.replace('http:', 'ws:') + '/allenamento-7/socket.io/?EIO=4&transport=websocket',
+        { headers: { origin } },
+      );
+      let esito: any;
+      ws.onmessage = (e) => {
+        const m = String(e.data);
+        if (m.startsWith('0')) ws.send('40' + JSON.stringify({ token: a.token, twister: 2000 }));
+        if (m.startsWith('42')) {
+          const [k, v] = JSON.parse(m.slice(2));
+          if (k === 'tw:stato' && Boolean(v.view.handId) !== prima) esito = v;
+        }
+      };
+      try {
+        await attendi(() => !!esito, 'Twister', 7200);
+        return esito;
+      } finally {
+        ws.close();
+      }
+    }
+    const intro = await twister(true),
+      gioco = await twister(false);
+    assert.equal(intro.view.players.length, 3);
+    assert.ok(intro.attesa > 0 && intro.scala.includes(intro.quota));
+    assert.equal(gioco.round, intro.round);
+    assert.equal(gioco.quota, intro.quota);
+    assert.equal(gioco.view.twisterMultiplier, intro.quota);
+    const ordine = {
+      azione: 'compra',
+      id: 'maze',
+      prezzo: 10000,
+      revisione: 0,
+    };
+    const shop = (d: unknown) => abito(a, d, 200, 'emporio');
+    const saldo = (await shop(null)).saldo;
+    const esiti = await Promise.all([shop(ordine), shop(ordine)]);
+    assert.equal(esiti.filter((x) => x.errore).length, 1);
+    const installati = await shop({
+      azione: 'installa',
+      posto: 2,
+      id: 'maze',
+      revisione: 1,
+    });
+    assert.equal(installati.saldo, saldo - 10000);
+    assert.deepEqual(installati.posti, { maze: 2 });
     await b.ferma();
     await b.avvia();
+    assert.deepEqual(await shop(null), installati);
+    assert.deepEqual((await abito(d, null, 200, 'emporio')).posti, {});
     assert.deepEqual(await abito(a, null), { versione: 1, modello: 'ocicc' });
     assert.deepEqual(await abito(d, null), { versione: 0, modello: null });
     assert.deepEqual((await invia(a, 'album', { azione: 'collega' })).voci, voci);
