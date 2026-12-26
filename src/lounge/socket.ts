@@ -228,6 +228,13 @@ export class CanaleLounge {
       true,
     );
     registra(comandi.chiudi, chiudi);
+    registra(comandi.riscontro, (q) => {
+      const dato = this.sala.riscontro(io.id, q);
+      // Riallinea solo il socket attivo. Nessuna presenza, nuovo invito,
+      // prenotazione o transizione del motore nel caso ordinario.
+      if (dato.aggiornato) this.aggiorna(u);
+      return dato;
+    });
     registra(comandi.circuito, (attivo) => {
       verifica(typeof attivo === 'boolean');
       if (!attivo) {

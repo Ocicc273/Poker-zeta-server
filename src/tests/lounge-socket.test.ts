@@ -105,6 +105,36 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
       chiave = { codice: solo.v().codice };
     const riferimento = randomUUID();
     assert((await solo.fai({ tipo: 'autorizza', id: riservato, per: ospite, richiesta: riferimento })).ok);
+    const attuale = solo.v();
+    const sonda = { revisione: attuale.revisione, operazione: riferimento };
+    assert(Number.isSafeInteger(sonda.revisione));
+    assert.deepEqual(await solo.invia(c.riscontro, sonda), {
+      ok: true,
+      valore: { ricevuta: riservato, aggiornato: false },
+    });
+    assert.equal(solo.v(), attuale, 'Un riscontro ordinario non rinvia le carte');
+    assert.deepEqual(await solo.invia(c.riscontro, { revisione: null }), {
+      ok: true,
+      valore: { ricevuta: null, aggiornato: true },
+    });
+    assert.notEqual(solo.v(), attuale);
+    assert.deepEqual(solo.v(), attuale);
+    // Nessun modo di enumerare operazioni degli altri o di consultare un tavolo privato.
+    assert.deepEqual(
+      await passanteSenzaPermesso.invia(c.riscontro, { revisione: null, operazione: riferimento }),
+      {
+        ok: true,
+        valore: { ricevuta: null, aggiornato: false },
+      },
+    );
+    for (const q of [
+      null,
+      { revisione: -1 },
+      { revisione: null, id: riservato },
+      { revisione: 0, operazione: 'non valida' },
+      { revisione: 0, autore: ospite },
+    ])
+      assert(!(await passanteSenzaPermesso.invia(c.riscontro, q)).ok);
     assert(!(await passanteSenzaPermesso.invia(c.dettaglio, chiave)).ok);
     const s = await autorizzato.invia(c.dettaglio, chiave);
     assert(s.ok);

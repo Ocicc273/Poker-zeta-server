@@ -161,7 +161,7 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
   return {
     ...sintesi(s, ora),
     spettatore,
-    ...(spettatore ? {} : { io }),
+    ...(spettatore ? {} : { io, revisione: s.revisione }),
     ...(!spettatore && (!s.regole.soloInvitati || io === s.host) ? { codice: s.codice } : {}),
     ...(!spettatore && s.regole.soloInvitati && io === s.host
       ? {

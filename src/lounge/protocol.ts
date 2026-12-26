@@ -3,6 +3,7 @@ import type { TableView } from '../game/protocol.js';
 import type { ActionType } from '../engine/index.js';
 
 export const comandi = {
+  riscontro: 'lounge:sync',
   promemoria: 'lounge:my-seat',
   posto: 'lounge:my-seat-update',
   bacheca: 'lounge:directory',
@@ -98,7 +99,15 @@ export type MioPosto = Pick<Regole, 'numero' | 'nome' | 'arena' | 'privata' | 'm
     inUscita: boolean;
   };
 export type Board = { tavoli: Banco[]; catalogo: Catalogo };
+// Il riscontro non accetta un'identità o l'ID del tavolo. La ricevuta può
+// confermare soltanto un comando dell'utente già autenticato sul canale.
+export type Sonda = { revisione: number | null; operazione?: string };
+export type Riscontro = {
+  ricevuta: string | null;
+  aggiornato: boolean;
+};
 export type Quadro = Sintesi & {
+  revisione?: number;
   codice?: string;
   inviti?: { per: string; riferimento: string }[];
   io?: string;

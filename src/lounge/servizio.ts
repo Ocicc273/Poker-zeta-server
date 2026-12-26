@@ -18,7 +18,7 @@ import {
   controlla,
   totale,
 } from './partita.js';
-import type { Board, MioPosto, Postazione, Richiesta } from './protocol.js';
+import type { Board, MioPosto, Postazione, Richiesta, Sonda, Riscontro } from './protocol.js';
 
 /** La persistenza non si affida a importi o identità provenienti dal browser. */
 export type Scrittura = {
@@ -239,6 +239,18 @@ export class Lounge {
   vista(io: string, osserva?: string) {
     const s = this.mio(io) ?? (osserva && this.perId(osserva));
     return s ? quadro(s, io, this.ora()) : null;
+  }
+  // Sola lettura anche se un salvataggio è ancora in corso. L'assenza di
+  // ricevuta non prova il rifiuto della mossa e non ne consente la replica.
+  riscontro(io: string, q: Sonda): Riscontro {
+    campi(q, 'revisione operazione');
+    verifica(q.revisione === null || (Number.isSafeInteger(q.revisione) && q.revisione >= 0));
+    verifica(q.operazione === undefined || (typeof q.operazione === 'string' && chiave.test(q.operazione)));
+    const scrittura = q.operazione ? this.ricevute.get(q.operazione) : undefined;
+    return {
+      ricevuta: scrittura?.autore === io ? scrittura.id : null,
+      aggiornato: (this.mio(io)?.revisione ?? null) !== q.revisione,
+    };
   }
   private fila<T>(n: Postazione, job: () => Promise<T>): Promise<T> {
     const p = (this.code.get(n) ?? Promise.resolve()).then(job, job);
