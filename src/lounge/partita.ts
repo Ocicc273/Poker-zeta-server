@@ -228,18 +228,18 @@ function gioca(s: Stato, io: Posto, tipo: ActionType, ora: number, importo?: num
   else importo = undefined;
   const next = applyAction(mano, { playerId: io.id, type: tipo, amount: importo });
   const parole: Record<ActionType, string> = {
-    fold: 'fold',
-    check: 'check',
-    call: 'call',
+    fold: 'passa',
+    check: 'bussa',
+    call: 'chiama',
     bet: 'punta',
-    raise: 'rilancia',
-    'all-in': 'all-in',
+    raise: 'rilancia a',
+    'all-in': 'va all-in',
   };
   s.log.push({
     id: s.versione,
     playerId: io.id,
     street: mano.street,
-    text: io.nome + ' · ' + parole[tipo] + (importo ? ' ' + importo : ''),
+    text: io.nome + ' ' + parole[tipo] + (importo ? ' ' + importo : ''),
   });
   if (s.log.length > 48) s.log.shift();
   registrazione(s, next, ora);

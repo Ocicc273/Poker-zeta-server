@@ -3,6 +3,7 @@ import type { TableView } from '../game/protocol.js';
 import type { ActionType } from '../engine/index.js';
 
 export const comandi = {
+  bacheca: 'lounge:directory',
   segui: 'lounge:watch',
   elenco: 'lounge:board',
   dettaglio: 'lounge:inspect',

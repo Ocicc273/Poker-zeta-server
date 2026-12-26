@@ -27,8 +27,9 @@ test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', 
     const a = http.address();
     assert(a && typeof a !== 'string');
     const uri = 'ws://127.0.0.1:' + a.port + '/socket.io/?EIO=4&transport=websocket';
-    async function connetti(uid: string) {
+    async function connetti(uid: string, soloElenco = false) {
       const ws = new WebSocket(uri);
+      let bacheca = '';
       aperti.push(ws);
       let i = 0,
         aperto = false,
@@ -42,6 +43,7 @@ test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', 
         if (msg === '2') ws.send('3');
         if (msg.startsWith('42')) {
           const [k, v] = JSON.parse(msg.slice(2));
+          if (k === c.elenco) bacheca = JSON.stringify(v.tavoli);
           if (k === c.partita) vista = v;
           if (k === c.emote) gesto = v.gesto;
         }
@@ -64,8 +66,8 @@ test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', 
           ws.send('42' + id + JSON.stringify([e, dati]));
         });
       const fai = (d: object) => invia(c.richiesta, { richiesta: randomUUID(), ...d });
-      assert((await invia(c.segui, null)).ok);
-      return { ws, invia, fai, v: (): Quadro => vista!, gesto: () => gesto };
+      assert((await invia(soloElenco ? c.bacheca : c.segui, null)).ok);
+      return { ws, invia, fai, bacheca: () => bacheca, v: (): Quadro => vista!, gesto: () => gesto };
     }
     const uid = randomUUID(),
       x = await connetti(uid),
@@ -73,6 +75,8 @@ test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', 
       z = await connetti(randomUUID());
     assert((await x.fai({ tipo: 'crea', regole: base, importo: 2900 })).ok);
     const id = x.v().id;
+    const passante = await connetti(uid, true);
+    assert.equal(passante.v(), null);
     assert((await y.fai({ tipo: 'siedi', id, importo: 4500 })).ok);
     for (const persona of [x, y]) assert((await persona.fai({ tipo: 'pronto', id })).ok);
     assert((await z.invia(c.guarda, id)).ok);
@@ -80,6 +84,9 @@ test('Lounge · tre Socket.IO, privacy, emote, sostituzione del socket e fold', 
     await attendi(() => !!z.v()?.mano);
     assert(z.v().mano!.players.every((p) => p.holeCards === null));
     assert(!z.v().codice);
+    await attendi(() => passante.bacheca().includes('"stato":"partita"'));
+    assert.equal(passante.v(), null);
+    assert(!passante.bacheca().includes(x.v().codice!));
     assert.equal((await z.invia(c.emote, 'Risata')).ok, false);
     assert((await x.invia(c.emote, 'Saluto')).ok);
     assert.equal((await x.invia(c.emote, 'Inchino')).ok, false);

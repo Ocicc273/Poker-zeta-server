@@ -16,11 +16,21 @@ type Risposta = (r: Ricevuta<unknown>) => void;
 
 export class CanaleLounge {
   private utenti = new Map<string, Utente>();
+  private passanti = new Set<Socket>();
+  private pubblicata = '';
   private limiti = new Map<string, Limiti>();
   private timer?: ReturnType<typeof setInterval>;
   private ripulisci: () => boolean;
   constructor(readonly sala: Lounge) {
     this.ripulisci = sala.ascolta((n) => {
+      if (this.passanti.size) {
+        const b = this.sala.elenco('');
+        const nuova = JSON.stringify(b.tavoli);
+        if (nuova !== this.pubblicata) {
+          this.pubblicata = nuova;
+          for (const s of this.passanti) s.emit(comandi.elenco, b);
+        }
+      }
       for (const utente of this.utenti.values()) this.aggiorna(utente, n);
     });
   }
@@ -71,6 +81,7 @@ export class CanaleLounge {
     const u: Utente = { socket, io };
     const attivo = () => socket.connected && this.utenti.get(io.id) === u;
     const chiudi = () => {
+      this.passanti.delete(socket);
       if (this.utenti.get(io.id) !== u) return;
       this.utenti.delete(io.id);
       this.sala.presenza(io.id, false);
@@ -98,9 +109,22 @@ export class CanaleLounge {
         }
       });
     };
+    // La bacheca dentro il mondo 3D non sottrae il posto a un secondo dispositivo.
+    registra(
+      comandi.bacheca,
+      () => {
+        verifica(!attivo());
+        this.passanti.add(socket);
+        const b = this.sala.elenco('');
+        this.pubblicata = JSON.stringify(b.tavoli);
+        socket.emit(comandi.elenco, b);
+      },
+      true,
+    );
     registra(
       comandi.segui,
       () => {
+        this.passanti.delete(socket);
         const vecchio = this.utenti.get(io.id);
         if (vecchio && vecchio !== u)
           vecchio.socket.emit(comandi.attesa, 'La sala è aperta su un altro dispositivo.');

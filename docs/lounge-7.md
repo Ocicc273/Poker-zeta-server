@@ -20,3 +20,7 @@ Il primo banco ospita Hold’em, il secondo Sit & Go o torneo a tavolo singolo, 
 La registrazione opzionale separa saldo, stack e movimenti in un'unica transazione, controlla il totale e l'identità di chi entra. L'host non può addebitare importi a terzi. Una risposta persa blocca il solo banco interessato. Il ritentativo verifica ricevuta, revisione e contenuto. Solo l'ultimo processo avviato può scrivere. Alla chiusura sparisce lo stato privato, incluse le carte. Le ricevute non contengono il codice in chiaro. Definire la conservazione dei registri prima della distribuzione.
 
 Il catalogo consente le 25 ambientazioni del renderer multiplayer già aperte nella versione corrente del Journey. Nessuna proprietà permanente viene trasferita. Prima di introdurre arene riservate occorrerà controllare gli sblocchi del proprietario anche sul server. Ancora da validare il riavvio su infrastruttura reale, la scadenza del token, la riconciliazione con tutti i canali wallet e il comportamento sotto carico. Il prototipo non autorizza la pubblicazione.
+
+## Bacheca del piano L1
+
+La sottoscrizione `lounge:directory` invia ai passanti la sola disponibilità pubblica, senza prendere il posto di un giocatore collegato da un secondo dispositivo. Nessun aggiornamento per le azioni che non modificano la sintesi. La sessione del titolare resta collegata anche alla chiusura della bacheca. Verifica inclusa nel test Socket.IO. Il registro delle azioni usa le diciture riconosciute dal renderer seduto.
