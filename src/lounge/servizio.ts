@@ -25,9 +25,12 @@ export type Scrittura = {
   stato: Stato;
   movimenti: Movimento[];
 };
+export type RicevutaSalvata = Esito & { operazione: string };
 export interface Archivio {
   monete: boolean;
   apri(): Promise<Stato[]>;
+  conferme?(): RicevutaSalvata[];
+  chiudi?(): void;
   // Ripetere la stessa scrittura è sicuro, anche dopo un timeout di rete.
   salva(v: Scrittura): Promise<void>;
 }
@@ -67,10 +70,28 @@ export class Lounge {
   }
   async avvia() {
     const salvati = await this.archivio.apri();
+    try {
+      this.ripristina(salvati);
+      for (const { operazione, ...esito } of this.archivio.conferme?.() ?? [])
+        this.ricevute.set(operazione, esito);
+    } catch (e) {
+      this.banchi.clear();
+      this.ricevute.clear();
+      this.archivio.chiudi?.();
+      throw e;
+    }
+  }
+  private ripristina(salvati: Stato[]) {
     const ora = this.ora();
     for (const s of salvati) {
       regole(s.regole, this.archivio.monete);
       controlla(s, totale(s), []);
+      verifica(
+        chiave.test(s.id) &&
+          codiceValido(s.codice) &&
+          !this.perId(s.id) &&
+          ![...this.banchi.values()].some((t) => t.codice === s.codice),
+      );
       verifica(!this.banchi.has(s.regole.numero) && s.posti.length && s.posti.every((p) => !this.ha(p.id)));
       for (const p of s.posti) presente(s, p.id, false, ora);
       // Ripresa con la stessa mano, bottone, carte e stack. Concedi tempo
@@ -249,5 +270,6 @@ export class Lounge {
   async ferma() {
     this.inPausa = true;
     await Promise.allSettled([...this.code.values()]);
+    this.archivio.chiudi?.();
   }
 }

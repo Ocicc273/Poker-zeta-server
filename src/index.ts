@@ -35,6 +35,7 @@ import { tournamentStore } from './wallet/tournament.js';
 import { MttService } from './game/mtt-service.js';
 import { mttStore } from './wallet/mtt.js';
 import { attachMtt } from './game/mtt-socket.js';
+import { allenamento } from './lounge/allenamento.js';
 import { collaudo } from './lounge/archivio.js';
 import { Avviso } from './lounge/regole.js';
 import { Lounge } from './lounge/servizio.js';
@@ -185,9 +186,12 @@ const mtt = new MttService(mttStore);
 const seatGate = new SeatGate();
 // Lo stesso blocco copre l'ingresso da più dispositivi e da modalità diverse.
 const provaLounge = process.env.PZ_LOUNGE_7 === 'economia-test';
+const fileLounge = process.env.PZ_LOUNGE_DB;
+if (provaLounge && fileLounge) throw Error('Separare le fiches di allenamento dal collaudo economico.');
 const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
   ? new CanaleLounge(new Lounge({
-    archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '') : undefined,
+    archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '')
+      : fileLounge ? allenamento(fileLounge) : undefined,
     ingresso: (id,job) => seatGate.run(id, async () => {
       if (shuttingDown || tournaments.hasPlayer(id) || mtt.hasPlayer(id) || getRoomByPlayer(id)
         || getTwisterByPlayer(id) || getPrivateTableByPlayer(id) || clubRoomByPlayer(id))

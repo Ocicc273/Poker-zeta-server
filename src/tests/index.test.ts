@@ -33,3 +33,4 @@ import './lounge.test.js';
 import './lounge-socket.test.js';
 import './lounge-dati.test.js';
 import './gesti.test.js';
+import './lounge-ripresa.test.js';
