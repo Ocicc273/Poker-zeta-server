@@ -36,6 +36,14 @@ test('showdown Omaha: main pot, side pot e restituzione senza falsa vittoria', (
   assert.deepEqual(after.payouts.map(p => [p.playerId,p.amount]), [['A',150],['B',100],['C',100]]);
   assert.deepEqual(showdownView(after).winnerIds, ['A','B']);
   assert.ok(after.pots[2]?.uncalled);
+  assert.equal(showdownView(before).settledPots,undefined);
+  assert.deepEqual(showdownView(after).settledPots,[
+    {index:0, amount:150, uncalled:false},
+    {index:1, amount:100, uncalled:false},
+    {index:2, amount:100, uncalled:true},
+  ]);
+  const netti = after.payouts.map(p=>({...p,amount:p.amount-1}));
+  assert.equal(showdownView({...after,payouts:netti}).settledPots,undefined);
   assert.ok(verifyPayoutIntegrity(after.pots,after.payouts).valid);
   assert.equal(after.players.reduce((s,p)=>s+p.stack,0),351);
   assert.equal(before.players[0]!.stack,1, 'lo stato precedente non viene mutato');

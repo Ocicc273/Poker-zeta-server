@@ -126,6 +126,7 @@ test('Club: bui frazionari, pot e rake conservano ogni centesimo', async () => {
     }
     assert.equal(room.handInProgress(),false);
     assert.equal(room.rakeTotal(),12);
+    assert.equal(view.settledPots, undefined);
     assert.equal(room.accountingStacks().reduce((n,p)=>n+p.stack,0)+room.rakeTotal(),575000);
   } finally {room.close();}
 });
@@ -215,6 +216,10 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
       await manager.actClub(actor,ActionType.Fold,undefined,randomUUID());
     }
     assert.equal(manager.clubRoomByCode(code)!.handInProgress(),false);
+    assert.deepEqual(views.get(host).settledPots,[
+      {index:0, amount:0.5, uncalled:false},
+      {index:1, amount:0.25, uncalled:true},
+    ]);
     assertClubConservation(saved!);
     assert(saved!.seats.some(s=>s.currentUnits>s.initialUnits+s.reloadUnits));
     assert(saved!.seats.some(s=>s.currentUnits<s.initialUnits+s.reloadUnits));

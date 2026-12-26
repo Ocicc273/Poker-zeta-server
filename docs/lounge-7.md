@@ -138,3 +138,9 @@ Funzione facoltativa per la sala di allenamento. Non richiede chiavi nuove, migr
 5. Il controllo delle 41 scene all'ingresso resta legato a `PZ_VIAGGIO_7=livelli` e alla soglia dell'host. Il salvataggio e il caricamento accettano qualsiasi tappa del registro già assegnata alla partita, anche se il catalogo dei nuovi tavoli torna a 25. Prima di tornare a un eseguibile precedente far concludere tutte le partite che richiedono funzioni nuove. Mantenere una copia chiusa del volume e la relativa configurazione.
 
 Verifiche in locale con processo isolato, doppio browser touch e due profili sintetici. Il distacco del file durante Omaha a Gold Coast ha oscurato entrambe le mani. Il processo ha mantenuto la sonda generale disponibile. Alla ripartenza entrambi i client hanno ritrovato il proprio posto, le quattro carte private, il Time Bank e il piatto. Call e Check nuovamente disponibili. Nessun movimento di valuta.
+
+## Piatti conclusi e somme non chiamate
+
+Il messaggio del tavolo può includere `settledPots` a mano conclusa. Ogni voce contiene soltanto l'indice, l'importo e l'indicatore `uncalled`. Il campo è omesso quando la somma dei piatti non coincide con quella degli accrediti, ad esempio dopo una trattenuta. Il client può sempre mostrare gli accrediti originali. Nei club i dettagli seguono la stessa conversione delle altre quantità in chip. Il server continua a fornire gli identificativi dei vincitori in `winnerIds` e la provenienza di ogni importo complessivo in `payouts.fromPots`.
+
+Il dettaglio non trasmette carte, partecipanti a un piatto o stato di gioco interno. Nessuna modifica al motore, ai saldi o alla ripartizione. Verifiche su Omaha a tre, pareggi, bui decimali, fold e trattenuta. I test del client in strumenti/pz7/collaudo/sala.test.mjs esercitano anche la registrazione di una mano a tre su PostgreSQL temporaneo con la copia locale di questo ramo.

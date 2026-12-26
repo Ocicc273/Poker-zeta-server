@@ -43,6 +43,7 @@ export function chipView(view: TableView): TableView {
   return { ...view, pot: n(view.pot), currentBet: n(view.currentBet),
     players: view.players.map(p => ({ ...p, stack: n(p.stack), committedThisStreet: n(p.committedThisStreet) })),
     payouts: view.payouts.map(p => ({ ...p, amount: n(p.amount) })),
+    ...(view.settledPots && { settledPots: view.settledPots.map(p => ({ ...p, amount: n(p.amount) })) }),
     blinds: { smallBlind: n(view.blinds.smallBlind), bigBlind: n(view.blinds.bigBlind), ante: 0 },
     availableActions: view.availableActions.map(a => ({ ...a,
       ...(a.minAmount === undefined ? {} : { minAmount: n(a.minAmount) }),

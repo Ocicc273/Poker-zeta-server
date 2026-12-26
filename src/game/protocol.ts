@@ -86,9 +86,16 @@ export interface ShowdownHandView {
   usedCommunityCards: readonly Card[];
 }
 
+export interface SettledPotView {
+  index: number;
+  amount: number;
+  uncalled: boolean;
+}
+
 export interface PayoutView {
   playerId: PlayerId;
   amount: number;
+  fromPots?: readonly number[];
 }
 
 /**
@@ -121,6 +128,8 @@ export interface TableView {
   /** Risultato e cinque carte scelte dal Match Server; assenti sui server precedenti. */
   showdown?: readonly ShowdownHandView[];
   winnerIds?: readonly PlayerId[];
+  /** Solo piatti finali riconciliati con gli accrediti, mai gli aventi diritto. */
+  settledPots?: readonly SettledPotView[];
   handId: string | null;
   street: Street | null;
   communityCards: readonly Card[];
