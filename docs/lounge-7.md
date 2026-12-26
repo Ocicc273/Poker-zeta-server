@@ -81,3 +81,7 @@ Solo una Poker Lounge di allenamento espone `catalogo.circuito`. Il valore è `s
 - Il volume SQLite privato crea la tabella additiva `risultati` con indici. La scrittura avviene insieme alla partita nella stessa transazione. Sono ammessi al massimo 12 piazzamenti per utente, 4096 totali. Le righe di almeno 30 giorni sono escluse dalla lettura e rimosse all'avvio o alla successiva scrittura. Senza volume i limiti sono identici e i risultati scadono anche al riavvio. Per tornare alla build precedente conservare il volume, senza cancellare tabelle.
 
 Verifiche locali in `src/tests/lounge-circuito.test.ts` e `src/tests/lounge-socket.test.ts` su privacy tra utenti, parità, esclusione dei tavoli riservati, conteggio dopo il fold, iscrizione e uscita dalla bacheca, capienza, scadenze e riavvio dopo un all-in. Suite completa di 180 prove superata, inclusa la compilazione. Nessuna migrazione remota.
+
+### Uscita dopo lo showdown
+
+La vista della mano conclusiva conserva soltanto nome al tavolo, posto, identificativo e stack dei finalisti per ricostruire il risultato finché la sala esiste. Dopo un'uscita cambia il numero di posti occupati, ma l'ordine di uscita non cancella il nome del vincitore dal resoconto. Il criterio per mostrare le carte è invariato. Questi dati aggiuntivi non finiscono nella classifica pubblica o nello storico privato. TypeScript e sette verifiche mirate della Lounge superati. Riscontro anche con due browser, uscendo prima con il vincitore e poi, in un'altra partita, con il secondo classificato.

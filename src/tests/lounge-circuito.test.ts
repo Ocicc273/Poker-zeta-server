@@ -135,7 +135,15 @@ test(
       }
       const vincitore = v(0).vincitore!;
       assert(vincitore);
-      for (const i of [0, 1]) await invia(i, { tipo: 'esci', id });
+      const primo = persone[0]!.id === vincitore ? 0 : 1;
+      const primaUscita = v(1 - primo).mano!.players;
+      await invia(primo, { tipo: 'esci', id });
+      const rimasto = v(1 - primo);
+      assert.equal(rimasto.presenti, 1);
+      assert.equal(rimasto.posti.length, 1);
+      assert.deepEqual(rimasto.mano!.players, primaUscita);
+      assert.equal(rimasto.mano!.players.find((p) => p.playerId === vincitore)?.name, persone[primo]!.nome);
+      await invia(1 - primo, { tipo: 'esci', id });
       await sala.ferma();
       secondo = new Lounge({ ora: () => 300000, archivio: allenamento(file, () => 300000) });
       await secondo.avvia();

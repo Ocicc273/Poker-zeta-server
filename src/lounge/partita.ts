@@ -41,6 +41,7 @@ export type Stato = {
   prossimo: number | null;
   scadenza: number | null;
   vincitore?: string;
+  finalisti?: Pick<Posto, 'id' | 'nome' | 'posto' | 'stack'>[];
   mano: SavedHand | null;
   versione: number;
   revisione: number;
@@ -139,7 +140,9 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
     payouts: completo ? h.payouts : [],
     blinds: h.config.blinds,
     log: s.log,
-    players: posti.map((p) => {
+    // L'ultima mano rimane leggibile anche dopo l'uscita del vincitore.
+    // L'occupazione reale e i conteggi restano sempre su s.posti.
+    players: (s.vincitore && completo && s.finalisti ? s.finalisti : posti).map((p) => {
       const a = h.players.find((v) => v.playerId === p.id);
       return {
         playerId: p.id,
@@ -213,7 +216,12 @@ function registrazione(s: Stato, h: HandState, ora: number) {
   for (const a of h.players) s.posti.find((p) => p.id === a.playerId)!.stack = a.stack;
   s.bottone = (h.dealerSeat + 1) % s.regole.posti;
   const attivi = s.posti.filter((p) => p.stack > 0);
-  if (s.regole.modo !== 'ring' && attivi.length === 1) s.vincitore = attivi[0]!.id;
+  if (s.regole.modo !== 'ring' && attivi.length === 1) {
+    s.vincitore = attivi[0]!.id;
+    s.finalisti = s.posti
+      .filter((p) => h.players.some((a) => a.playerId === p.id))
+      .map(({ id, nome, posto, stack }) => ({ id, nome, posto, stack }));
+  }
   if (!s.vincitore) s.prossimo = ora + attesa(s);
 }
 function distribuisci(s: Stato, ora: number) {
