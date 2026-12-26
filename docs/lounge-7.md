@@ -70,3 +70,14 @@ L’identità autorizzata può entrare anche se il messaggio privato non è arri
 La suite in `src/tests/lounge-inviti.test.ts` copre anche due ingressi simultanei sull’ultimo posto, con importi diversi e controllo della somma degli stack.
 
 Quando la consultazione privata ha successo, il server conserva sul socket soltanto l’ultimo riferimento della consultazione e il riepilogo già inviato. L’evento `lounge:admission` aggiorna i posti disponibili o comunica la perdita dell’accesso prima della conferma. Non contiene carte, nomi, codici o riferimenti di altri inviti. Dopo una disconnessione occorre ricontrollare il codice. Il comando di ingresso verifica il permesso anche se l’evento non è stato consegnato.
+
+## Bacheca e piazzamenti dei tornei di allenamento
+
+Solo una Poker Lounge di allenamento espone `catalogo.circuito`. Il valore è `sessione` nel processo senza disco e `volume` con `PZ_LOUNGE_DB`. Non occorrono nuove variabili. I client precedenti continuano a usare i quattro tavoli. Il percorso Z-Coins di collaudo resta separato.
+
+- Un socket autenticato libero può richiedere `lounge:standings` con `true`. La risposta comprende Sit & Go e tornei pubblici aperti o in gioco e solo i risultati dell'account autenticato. Per chiudere la sottoscrizione si usa `false`. Chi prende posto viene scollegato dalla bacheca, senza intaccare il canale di gioco.
+- `lounge:events` invia agli iscritti le variazioni della lista pubblica. Prima della partenza si vedono posti e condizioni. Durante la gara gli stack in classifica sono quelli di inizio mano, consolidati dopo il conteggio. Le parità condividono la posizione e sono ordinate per posto. Nessuna carta coperta, codice privato o UUID degli iscritti. Restano obbligatori i normali controlli su ingresso e osservazione.
+- Gli eliminati nella stessa mano sono ordinati per stack di inizio mano, condividendo la posizione a parità di stack. Al vincitore spetta il primo posto. La riga personale riporta modalità, arena, ora, posizione, pari merito e numero di partecipanti. Non conserva il nome del tavolo o degli avversari e non attribuisce ricompense.
+- Il volume SQLite privato crea la tabella additiva `risultati` con indici. La scrittura avviene insieme alla partita nella stessa transazione. Sono ammessi al massimo 12 piazzamenti per utente, 4096 totali. Le righe di almeno 30 giorni sono escluse dalla lettura e rimosse all'avvio o alla successiva scrittura. Senza volume i limiti sono identici e i risultati scadono anche al riavvio. Per tornare alla build precedente conservare il volume, senza cancellare tabelle.
+
+Verifiche locali in `src/tests/lounge-circuito.test.ts` e `src/tests/lounge-socket.test.ts` su privacy tra utenti, parità, esclusione dei tavoli riservati, conteggio dopo il fold, iscrizione e uscita dalla bacheca, capienza, scadenze e riavvio dopo un all-in. Suite completa di 180 prove superata, inclusa la compilazione. Nessuna migrazione remota.

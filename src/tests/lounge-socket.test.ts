@@ -7,6 +7,7 @@ import { CanaleLounge } from '../lounge/socket.js';
 import { Lounge } from '../lounge/servizio.js';
 import { comandi as c, type Quadro, type Ricevuta } from '../lounge/protocol.js';
 import { base } from './lounge.test.js';
+import { catalogo } from '../lounge/regole.js';
 
 test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e fold', async () => {
   const http = createServer(),
@@ -30,7 +31,8 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     async function connetti(uid: string, soloElenco = false) {
       const ws = new WebSocket(uri);
       let bacheca = '';
-      const ingressi: unknown[] = [];
+      const ingressi: unknown[] = [],
+        gare: unknown[] = [];
       aperti.push(ws);
       let i = 0,
         aperto = false,
@@ -47,6 +49,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
           if (k === c.elenco) bacheca = JSON.stringify(v.tavoli);
           if (k === c.partita) vista = v;
           if (k === c.accesso) ingressi.push(v);
+          if (k === c.gare) gare.push(v);
           if (k === c.emote) gesto = v.gesto;
         }
         if (msg.startsWith('43')) {
@@ -74,6 +77,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
         invia,
         fai,
         ingressi,
+        gare,
         bacheca: () => bacheca,
         v: (): Quadro => vista!,
         gesto: () => gesto,
@@ -115,6 +119,40 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     assert.deepEqual(giaSeduto.ingressi, []);
     assert((await giaSeduto.fai({ tipo: 'esci', id: riservato })).ok);
     assert((await solo.fai({ tipo: 'esci', id: riservato })).ok);
+    const direttore = await connetti(randomUUID()),
+      visitatore = await connetti(randomUUID());
+    assert(!(await visitatore.invia(c.circuito, { utente: ospite })).ok);
+    assert.deepEqual(await visitatore.invia(c.circuito, true), {
+      ok: true,
+      valore: { gare: [], personali: [] },
+    });
+    const t = catalogo(false).torneo;
+    const torneo = {
+      ...base,
+      numero: 2,
+      modo: 'torneo',
+      minimo: t.stack,
+      massimo: t.stack,
+      ante: 0,
+      banca: false,
+      rientro: false,
+      secondi: t.secondi,
+    };
+    assert((await direttore.fai({ tipo: 'crea', regole: torneo, importo: t.stack })).ok);
+    await attendi(() => visitatore.gare.length === 1);
+    assert(!(await direttore.invia(c.circuito, true)).ok);
+    assert.deepEqual(passanteSenzaPermesso.gare, []);
+    const idEvento = direttore.v().id;
+    const evento = JSON.stringify(visitatore.gare[0]);
+    assert(evento.includes(idEvento));
+    assert(!evento.includes(direttore.v().codice!));
+    assert((await visitatore.invia(c.circuito, false)).ok);
+    assert((await direttore.fai({ tipo: 'esci', id: idEvento })).ok);
+    assert.deepEqual(await visitatore.invia(c.circuito, true), {
+      ok: true,
+      valore: { gare: [], personali: [] },
+    });
+    assert.equal(visitatore.gare.length, 1);
     const uid = randomUUID(),
       x = await connetti(uid),
       y = await connetti(randomUUID()),

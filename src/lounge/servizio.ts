@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
 import { autorizzato } from './inviti.js';
 import { SeatGate } from '../game/seat-gate.js';
 import { catalogo, numeri, regole, verifica, Avviso, campi } from './regole.js';
@@ -25,10 +26,12 @@ export type Scrittura = {
   impronta: string;
   stato: Stato;
   movimenti: Movimento[];
+  arrivi?: Riga[];
 };
 export type RicevutaSalvata = Esito & { operazione: string };
 export interface Archivio {
   monete: boolean;
+  risultati?: Registro;
   apri(): Promise<Stato[]>;
   conferme?(): RicevutaSalvata[];
   chiudi?(): void;
@@ -36,12 +39,16 @@ export interface Archivio {
   salva(v: Scrittura): Promise<void>;
 }
 export function memoria(): Archivio {
+  const registro = registriVolatili();
   return {
+    risultati: registro.archivio,
     monete: false,
     async apri() {
       return [];
     },
-    async salva() {},
+    async salva(v) {
+      if (v.arrivi) registro.scrivi(v.arrivi);
+    },
   };
 }
 const chiave = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -139,9 +146,23 @@ export class Lounge {
   partita(io: string) {
     return this.mio(io)?.id ?? '';
   }
+  gare() {
+    verifica(this.archivio.risultati && !this.archivio.monete);
+    return pubbliche(this.banchi.values(), this.ora());
+  }
+  circuito(io: string) {
+    const elenco = this.archivio.risultati;
+    verifica(elenco && !this.archivio.monete);
+    return { gare: this.gare(), personali: elenco.recenti(io, this.ora()) };
+  }
   elenco(io: string): Board {
     return {
-      catalogo: catalogo(this.archivio.monete),
+      catalogo: {
+        ...catalogo(this.archivio.monete),
+        ...(this.archivio.risultati && !this.archivio.monete
+          ? { circuito: this.archivio.risultati.memoria }
+          : {}),
+      },
       tavoli: numeri.map((numero) => {
         const gruppi = this.gruppi(numero);
         if (!gruppi.length) return { numero };
@@ -208,6 +229,8 @@ export class Lounge {
   }
   private async salva(v: Scrittura) {
     const n = v.stato.regole.numero;
+    if (this.archivio.risultati && !this.archivio.monete && !v.arrivi)
+      v.arrivi = arrivi(this.perId(v.stato.id), v.stato, this.ora());
     this.codiciInScrittura.add(v.stato.codice);
     try {
       await this.archivio.salva(v);

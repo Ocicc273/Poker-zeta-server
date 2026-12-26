@@ -1,3 +1,5 @@
+import { durata, massimo, capacita } from './circuito.js';
+import type { Risultato } from './protocol.js';
 import { closeSync, constants, fstatSync, openSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
@@ -87,6 +89,18 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
   };
   return {
     monete: false,
+    risultati: {
+      memoria: 'volume',
+      recenti(io, adesso) {
+        if (!db) throw Error('Archivio non aperto.');
+        const righe = db
+          .prepare(
+            'SELECT dati FROM risultati WHERE utente=? AND istante>? ORDER BY istante DESC, rowid DESC LIMIT ?',
+          )
+          .all(io, adesso - durata, massimo);
+        return righe.map((r) => JSON.parse(String(r.dati)) as Risultato);
+      },
+    },
     chiudi,
     async apri() {
       if (db) throw Error('Archivio già in uso.');
@@ -103,6 +117,14 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
           revisione INTEGER NOT NULL CHECK(revisione >= 1),
           istante INTEGER NOT NULL, stato TEXT NOT NULL
         ) STRICT`);
+        db.exec(`CREATE TABLE IF NOT EXISTS risultati (
+           utente TEXT NOT NULL, partita TEXT NOT NULL,
+           istante INTEGER NOT NULL, dati TEXT NOT NULL,
+           PRIMARY KEY(utente,partita)
+         ) STRICT;
+         CREATE INDEX IF NOT EXISTS ultimi_risultati ON risultati(utente,istante DESC);
+         CREATE INDEX IF NOT EXISTS scadenza_risultati ON risultati(istante)`);
+        db.prepare('DELETE FROM risultati WHERE istante <= ?').run(ora() - durata);
         db.prepare('DELETE FROM conferme WHERE istante < ?').run(ora() - giorno);
         return db
           .prepare('SELECT * FROM tavoli UNION ALL SELECT * FROM parallele ORDER BY numero')
@@ -202,6 +224,20 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
             'DELETE FROM conferme WHERE rowid <= (SELECT rowid FROM conferme ORDER BY rowid DESC LIMIT 1 OFFSET ?)',
           ).run(limite);
         }
+        if (v.arrivi?.length) {
+          const aggiungi = d.prepare('INSERT INTO risultati VALUES(?,?,?,?)');
+          const pulisci = d.prepare(
+            'DELETE FROM risultati WHERE utente=? AND rowid NOT IN (SELECT rowid FROM risultati WHERE utente=? ORDER BY istante DESC,rowid DESC LIMIT ?)',
+          );
+          for (const r of v.arrivi) {
+            aggiungi.run(r.io, r.partita, r.risultato.quando, JSON.stringify(r.risultato));
+            pulisci.run(r.io, r.io, massimo);
+          }
+          d.prepare(
+            'DELETE FROM risultati WHERE rowid <= (SELECT rowid FROM risultati ORDER BY rowid DESC LIMIT 1 OFFSET ?)',
+          ).run(capacita);
+        }
+        d.prepare('DELETE FROM risultati WHERE istante<=?').run(tempo - durata);
         d.prepare('DELETE FROM conferme WHERE istante < ?').run(tempo - giorno);
       });
     },

@@ -7,6 +7,8 @@ export const comandi = {
   segui: 'lounge:watch',
   elenco: 'lounge:board',
   dettaglio: 'lounge:inspect',
+  circuito: 'lounge:standings',
+  gare: 'lounge:events',
   accesso: 'lounge:admission',
   richiesta: 'lounge:request',
   partita: 'lounge:table',
@@ -45,6 +47,7 @@ export type Catalogo = {
   }[];
   monete: boolean;
   secondiInvito?: number;
+  circuito?: 'sessione' | 'volume';
   arene: readonly string[];
   tempi: readonly number[];
   riserva: number;
@@ -60,6 +63,20 @@ export type Sintesi = {
   livello: number;
   pronti: number;
 };
+export type Gara = {
+  sala: Sintesi;
+  iscritti: number;
+  classifica: { nome: string; posto: number; stack: number; posizione: number }[];
+};
+export type Risultato = {
+  quando: number;
+  modo: 'sng' | 'torneo';
+  arena: string;
+  partecipanti: number;
+  posizione: number;
+  pari: boolean;
+};
+export type Circuito = { gare: Gara[]; personali: Risultato[] };
 export type Banco = {
   numero: Postazione;
   sala?: Sintesi;

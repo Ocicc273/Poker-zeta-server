@@ -10,6 +10,7 @@ type Utente = {
   io: Persona;
   osserva?: string;
   proposta?: { id: string; firma: string };
+  circuito?: string;
   partita?: string;
   elenco?: string;
 };
@@ -34,7 +35,22 @@ export class CanaleLounge {
           for (const s of this.passanti) s.emit(comandi.elenco, b);
         }
       }
-      for (const utente of this.utenti.values()) this.aggiorna(utente, id, quadri);
+      let gare: ReturnType<Lounge['gare']> | undefined;
+      let firma: string | undefined;
+      for (const utente of this.utenti.values()) {
+        this.aggiorna(utente, id, quadri);
+        if (utente.circuito === undefined) continue;
+        if (utente.partita) {
+          utente.circuito = undefined;
+          continue;
+        }
+        gare ??= this.sala.gare();
+        firma ??= JSON.stringify(gare);
+        if (firma !== utente.circuito) {
+          utente.circuito = firma;
+          utente.socket.emit(comandi.gare, gare);
+        }
+      }
     });
   }
   async avvia() {
@@ -161,6 +177,17 @@ export class CanaleLounge {
       true,
     );
     registra(comandi.chiudi, chiudi);
+    registra(comandi.circuito, (attivo) => {
+      verifica(typeof attivo === 'boolean');
+      if (!attivo) {
+        u.circuito = undefined;
+        return;
+      }
+      verifica(!u.partita && !this.sala.ha(io.id), 'Termina la partita prima di aprire la bacheca.');
+      const dati = this.sala.circuito(io.id);
+      u.circuito = JSON.stringify(dati.gare);
+      return dati;
+    });
     registra(comandi.dettaglio, (q, l) => {
       verifica(++l.codici <= 8, 'Troppi tentativi. Attendi qualche secondo.');
       const s = this.sala.dettaglio(io.id, q);
