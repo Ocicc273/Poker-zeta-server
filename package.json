@@ -11,6 +11,7 @@
     "test": "tsx src/tests/index.test.ts",
     "build": "tsc --noEmit && tsx src/tests/index.test.ts",
     "start": "node --import tsx src/index.ts",
+    "start:lounge": "node --import tsx src/prova-lounge.ts",
     "dev": "tsx watch src/index.ts"
   },
   "dependencies": {

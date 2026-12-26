@@ -10,7 +10,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
-import { env } from '../config/env.js';
+import { lettura as env } from '../config/lettura.js';
 
 const authOptions = {
   auth: {
@@ -32,6 +32,7 @@ export interface AuthenticatedPlayer {
 
 export async function verifyAccessToken(
   token: string,
+  nomePubblico?: 'solo-profilo',
 ): Promise<AuthenticatedPlayer> {
   const { data, error } = await anon.auth.getUser(token);
 
@@ -70,6 +71,11 @@ export async function verifyAccessToken(
 
   if (!profile.error && profile.data) {
     username = (profile.data as { username: string | null }).username ?? null;
+  }
+
+  // L'allenamento separato non mostra mai l'indirizzo o il suo prefisso.
+  if (nomePubblico === 'solo-profilo') {
+    return { userId, username: username?.trim() && !username.includes('@') ? username.trim() : null };
   }
 
   // Se il profilo non ha ancora un nome, meglio la parte iniziale

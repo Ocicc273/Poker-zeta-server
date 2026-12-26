@@ -152,3 +152,26 @@ Richiede il controllo per livelli e un client che segnala `ripresaViaggio: true`
 La conferma ha una finestra di 3,2 secondi, richiede lo stesso account e viene cancellata alla perdita del canale originale. Il collegamento breve termina prima dell’accoglienza, senza posto, abbonamenti o movimenti. La lettura riprende una sola volta con le normali regole del giocatore. Rifiuto 403, soglia insufficiente, risposta malformata o interruzione non danno accesso. Le conferme non modificano il livello, non estendono una mano e non riguardano chi entra con un invito. Le versioni precedenti conservano il rifiuto se la sessione è scaduta.
 
 La prova in `src/tests/lounge-viaggio.test.ts` usa il processo Match, un servizio d’identità locale e quattro account. Verifica sia la nuova verifica positiva sia account diverso, codice già consumato, client precedente e permesso negato.
+
+## Processo separato di allenamento
+
+Per una prova multiplayer isolata si può avviare soltanto la Lounge con `npm run start:lounge` (Node 24, dipendenze del progetto). Il normale `npm start` continua ad avviare il Match Server completo. L'allenamento usa lo stesso motore, i limiti e il protocollo della Lounge, con fiches senza valore. Non carica il gestore economico, la riconciliazione dei tavoli ordinari o gli scheduler. Non conosce i posti degli altri servizi, quindi non certifica l’esclusività di un posto tra processi diversi. Usare account di collaudo e tenere separati i volumi.
+
+| Impostazione del processo | Condizione |
+| --- | --- |
+| `PZ_LOUNGE_7` | `practice` obbligatorio |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Origine HTTPS dell'ambiente di collaudo del client, sola chiave pubblicabile o anon. Le autorizzazioni della sessione rimangono in vigore |
+| `PZ_LOUNGE_ORIGINI` | Elenco delle origini HTTPS esatte dei browser, separate da virgola, senza percorsi, slash finale o jolly |
+| `PZ_LOUNGE_DB`, `PZ_LOUNGE_VOLUME` | Percorso SQLite assoluto su volume persistente riservato e identificatore stabile del volume. Un solo processo scrittore |
+| `PZ_LOUNGE_RIPRESA` | `0` solo all'inizializzazione, poi `1`. Non azzerare in caso di errore di montaggio |
+| `PZ_LOUNGE_ISTANZE` | Da 1 a 8 per postazione, 1 di base |
+| `PZ_VIAGGIO_7` | Facoltativo, `livelli` per la verifica del prestigio dell'host |
+| `PZ_MATCH_HOST`, `PORT` | Ascolto 0.0.0.0 porta 3001 di base. HTTP solo su localhost o 127.0.0.1 se l'ascolto è locale |
+
+Creare un ambiente minimo separato. Il processo rifiuta i segreti del Match Server, le variabili economiche della Lounge di test e le chiavi Supabase di servizio. Convalida l'identità come il Match Server e visualizza solo il nickname del profilo o «Giocatore». Non usa il prefisso dell'email. Il controllo dei livelli è una lettura dell'XP sotto la sessione dell'host. Non servono migrazioni Supabase. Il file SQLite, inclusi i dati di recupero delle partite, deve restare privato.
+
+Esporre solo tramite TLS con upgrade WebSocket e intestazione Origin preservata su `/allenamento-7/socket.io/`. Le sonde GET o HEAD `/health`, `/readyz` e `/readyz/lounge` espongono solo servizio, unità e disponibilità. Un 503 nelle ultime due esclude il processo dagli ingressi. Al primo avvio isolato verificare la creazione del volume, abilitare la ripresa, riavviare e verificare le sonde prima di aprire l'accesso ai collaudatori. Per la prova mobile usare un'origine di servizio diversa dal Match Server con `VITE_PZ_LOUNGE_7=practice` e `VITE_PZ_LOUNGE_URL`. I collegamenti di cassa, Club e Twister continuano a usare il loro indirizzo consueto.
+
+Per tornare indietro chiudere gli ingressi, attendere la fine delle partite, rimuovere entrambe le variabili client e rigenerare il client. Arrestare con SIGTERM e conservare il volume. Non copiare le partite della prova in ambienti con saldi. Nessun servizio esterno è stato avviato.
+
+`src/tests/lounge-isolata.test.ts` avvia un processo su loopback con archivio temporaneo, identità sintetiche e WebSocket reali. Controlla rifiuto delle origini non autorizzate, separazione delle valute, identità senza nome, due stack diversi, ripresa dopo arresto, sole letture del profilo e del livello. Una sessione browser con due telefoni emulati ha verificato anche la riconferma di un livello scaduto.

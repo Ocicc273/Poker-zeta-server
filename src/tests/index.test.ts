@@ -39,3 +39,4 @@ import './lounge-inviti.test.js';
 import './lounge-circuito.test.js';
 import './server-rientro.test.js';
 import './lounge-viaggio.test.js';
+import './lounge-isolata.test.js';

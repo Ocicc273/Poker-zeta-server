@@ -1,4 +1,4 @@
-import { env } from '../config/env.js';
+import { lettura as env } from '../config/lettura.js';
 
 // Solo creazione di una sala con accesso per livello. L'ID e il token
 // vengono dalla connessione già verificata. La richiesta è di sola lettura

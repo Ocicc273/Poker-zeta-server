@@ -26,13 +26,15 @@ export async function attendi(condizione: () => boolean, motivo: string, tempo =
 
 export async function banco(
   prestigio?: (id: string) => number | null,
-  volume?: { percorso: string; etichetta: string },
+  volume?: { percorso: string; etichetta: string; soloAllenamento?: string },
 ) {
+  const solo = volume?.soloAllenamento;
+  const chiamate: { path:string; metodo?:string; privilegiata:boolean }[]=[];
   let ripresa = false;
   const consultazioni: string[] = [];
   const identita = new Map<string, string>();
-  const nomi = new Map<string, string>();
-  function apri(id: string = randomUUID(), nome = 'Sara') {
+  const nomi = new Map<string, string | null>();
+  function apri(id: string = randomUUID(), nome: string | null = 'Sara') {
     nomi.set(id, nome);
     const token = randomUUID();
     identita.set(token, id);
@@ -45,6 +47,7 @@ export async function banco(
   const segreto = randomUUID();
   const srv = createServer(async (req, res) => {
     const path = req.url?.split('?')[0];
+    if (solo) chiamate.push({path:path??'', metodo:req.method, privilegiata:!!req.headers['x-match-server-secret']});
     const chiudi = (value: unknown, status = 200) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(value));
@@ -119,15 +122,16 @@ export async function banco(
   let figlio: ReturnType<typeof spawn> | undefined;
   const url = 'http://' + qui + ':' + port;
   async function avvia() {
-    const p = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+    const p = spawn(process.execPath, ['--import', 'tsx', solo ? 'src/prova-lounge.ts' : 'src/index.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         PATH: process.env.PATH,
         PZ_MATCH_HOST: qui,
         PORT: String(port),
         SUPABASE_URL: 'http://' + qui + ':' + porta,
-        SUPABASE_PUBLISHABLE_KEY: randomUUID(),
-        MATCH_SERVER_SECRET: segreto,
+        SUPABASE_PUBLISHABLE_KEY: solo ? 'sb_publishable_' + randomUUID() : randomUUID(),
+        MATCH_SERVER_SECRET: solo ? undefined : segreto,
+        PZ_LOUNGE_ORIGINI: solo,
         PZ_LOUNGE_7: 'practice',
         PZ_LOUNGE_DB: volume?.percorso,
         PZ_LOUNGE_VOLUME: volume?.etichetta,
@@ -139,7 +143,7 @@ export async function banco(
     figlio = p;
     let pronto = false;
     p.stdout.on('data', (d) => {
-      if (String(d).includes('Match Server in ascolto')) pronto = true;
+      if (String(d).includes(solo ? 'Poker Lounge pronta' : 'Match Server in ascolto')) pronto = true;
     });
     p.stderr.resume();
     await attendi(() => pronto || p.exitCode !== null, 'Non è partito il Match Server locale', 13000);
@@ -174,6 +178,7 @@ export async function banco(
     ferma,
     fine,
     apri,
+    chiamate,
     scadi: (token: string) => identita.delete(token),
     incassi,
     consultazioni,
