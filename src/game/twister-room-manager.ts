@@ -325,3 +325,10 @@ export async function closeAllTwisterRooms(): Promise<void> {
     }),
   );
 }
+
+// I bot non ricevono emote e non cambiano strategia.
+export function gestiTwister(id: string, socket: string) {
+  const entry = games.get(id);
+  if (!entry || entry.socketId !== socket) return;
+  return { tavolo: entry.room.roomId, collegati: [socket] };
+}

@@ -357,3 +357,10 @@ export async function closeAllRooms(): Promise<void> {
   const players = [...rooms.keys()];
   await Promise.allSettled(players.map((playerId) => closeRoom(playerId)));
 }
+
+// I bot non ricevono emote e non cambiano strategia.
+export function gestiCash(id: string, socket: string) {
+  const entry = rooms.get(id);
+  if (!entry || entry.socketId !== socket) return;
+  return { tavolo: entry.room.roomId, collegati: [socket] };
+}

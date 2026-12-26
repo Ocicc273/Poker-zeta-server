@@ -24,3 +24,13 @@ Il catalogo consente le 25 ambientazioni del renderer multiplayer già aperte ne
 ## Bacheca del piano L1
 
 La sottoscrizione `lounge:directory` invia ai passanti la sola disponibilità pubblica, senza prendere il posto di un giocatore collegato da un secondo dispositivo. Nessun aggiornamento per le azioni che non modificano la sintesi. La sessione del titolare resta collegata anche alla chiusura della bacheca. Verifica inclusa nel test Socket.IO. Il registro delle azioni usa le diciture riconosciute dal renderer seduto.
+
+## Reazioni al tavolo
+
+Il client 7 con `VITE_PZ_EMOTE_7=1` usa il socket di gioco già autenticato. Per i tavoli classici il server deve avere `PZ_EMOTE_7=1`. Senza questa conferma il menu rimane nascosto. Per i quattro tavoli del Lounge resta in uso il canale nativo `lounge:emote` con i propri limiti. Nessuna tabella aggiuntiva.
+
+- `client:gesti-7` con valore nullo conferma la disponibilità. Un oggetto con `tavolo` e `gesto` richiede una delle dodici reazioni codificate in `src/lounge/protocol.ts`.
+- Il server determina l'identità dal socket e verifica il posto attuale. Accetta al massimo una reazione ogni quattro secondi per account nel processo, anche dopo aver cambiato socket. Nessun campo libero è ritrasmesso.
+- `server:gesti-7` invia tavolo, ID del mittente e nome del gesto ai soli socket presenti. Nei tornei a più tavoli si usa il tavolo attuale del partecipante. Gli osservatori del torneo non ricevono gesti. Per le stanze contro bot il solo destinatario è l'utente connesso.
+- L'invio è volatile. La coda della partita, le carte, il tempo del turno, i premi e le scritture sul wallet non vengono coinvolti. In caso di congestione è preferibile perdere un gesto.
+- Collaudo eseguito con `npm run build` e dipendenze di test locali. `src/tests/gesti.test.ts` verifica il cambio di connessione e la separazione fra due tavoli reali di un torneo con dodici iscritti. Non è stato eseguito alcun rilascio o intervento sul database di produzione.

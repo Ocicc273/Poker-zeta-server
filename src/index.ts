@@ -19,6 +19,11 @@ import { authorizeClubMember } from './wallet/table-session.js';
  * schermo, e un tavolo non guardato va in timeout da sé.
  */
 
+import { canaleGesti } from './game/gesti.js';
+import { gestiClub } from './game/club-room-manager.js';
+import { gestiPrivati } from './game/private-room-manager.js';
+import { gestiTwister } from './game/twister-room-manager.js';
+import { gestiCash } from './game/room-manager.js';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { actClub, startClub, leaveClub, reloadClub, assignClub, closeClub,
@@ -233,12 +238,19 @@ io.use(async (socket, next) => {
   }
 });
 
+const reazioni = process.env.PZ_EMOTE_7 === '1' ? canaleGesti(
+  (id, sid) => gestiClub(id, sid) ?? gestiPrivati(id, sid) ?? gestiCash(id, sid)
+    ?? gestiTwister(id, sid) ?? tournaments.gesti(id, sid) ?? mtt.gesti(id, sid),
+  (sid, segnale) => io.sockets.sockets.get(sid)?.volatile.emit('server:gesti-7', segnale),
+) : null;
+
 io.on('connection', (socket) => {
   const player = socket.data.player as ConnectedPlayer;
   const label = player.username ?? '(senza nome)';
 
   console.log(`Giocatore autenticato: ${label} [${player.userId}]`);
   socket.emit(ServerEvent.Welcome, player);
+  reazioni?.(socket, player.userId);
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
   socket.emit('server:lounge-capabilities', { attiva: !!lounge });
   lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' });

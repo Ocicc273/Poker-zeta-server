@@ -315,3 +315,14 @@ export async function stopClubRooms() {
   // Lo spegnimento non liquida una mano incompleta: il riavvio riprende l'ultimo checkpoint.
   for (const entry of tables.values()) entry.room.close();
 }
+
+// Il riferimento al socket si consulta soltanto nel registro che possiede il posto.
+export function gestiClub(id: string, socket: string) {
+  const room = clubRoomByPlayer(id);
+  if (!room || !room.eSeduto(id) || sockets.get(id) !== socket) return;
+  const collegati = room.playerIds().flatMap(user => {
+    const target = sockets.get(user);
+    return target && clubRoomByPlayer(user) === room ? [target] : [];
+  });
+  return { tavolo: room.code, collegati };
+}
