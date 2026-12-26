@@ -49,6 +49,8 @@ export type Catalogo = {
   secondiInvito?: number;
   circuito?: 'sessione' | 'volume';
   arene: readonly string[];
+  // Presente solo se il server richiede all'host lo sblocco Journey.
+  tappe?: Readonly<Record<string, { livello: number; xp: number }>>;
   tempi: readonly number[];
   riserva: number;
   torneo: { stack: number; bui: readonly number[]; secondi: number; cambio: number };

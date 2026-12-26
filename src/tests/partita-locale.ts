@@ -24,9 +24,12 @@ export async function attendi(condizione: () => boolean, motivo: string, tempo =
   }
 }
 
-export async function banco() {
+export async function banco(prestigio?: (id: string) => number | null) {
+  const consultazioni: string[] = [];
   const identita = new Map<string, string>();
-  function apri(id: string = randomUUID()) {
+  const nomi = new Map<string, string>();
+  function apri(id: string = randomUUID(), nome = 'Sara') {
+    nomi.set(id, nome);
     const token = randomUUID();
     identita.set(token, id);
     return { id, token };
@@ -54,7 +57,21 @@ export async function banco() {
             user_metadata: {},
           })
         : chiudi({ message: 'Sessione scaduta' }, 401);
-    if (path === '/rest/v1/profiles' && id) return chiudi([{ username: 'Sara' }]);
+    if (path === '/rest/v1/wallets' && id && prestigio) {
+      const q = new URL(req.url!, 'http://127.0.0.1').searchParams;
+      if (
+        req.method !== 'GET' ||
+        q.size !== 2 ||
+        q.get('select') !== 'zeta_prestige' ||
+        q.get('user_id') !== 'eq.' + id ||
+        req.headers['x-match-server-secret']
+      )
+        return chiudi({}, 403);
+      consultazioni.push(id);
+      const xp = prestigio(id);
+      return xp === null ? chiudi([], 403) : chiudi([{ zeta_prestige: xp }]);
+    }
+    if (path === '/rest/v1/profiles' && id) return chiudi([{ username: nomi.get(id) }]);
     if (req.headers['x-match-server-secret'] !== segreto) return chiudi({}, 403);
     let body = '';
     for await (const b of req) body += b;
@@ -108,6 +125,7 @@ export async function banco() {
         MATCH_SERVER_SECRET: segreto,
         PZ_LOUNGE_7: 'practice',
         PZ_EMOTE_7: '1',
+        PZ_VIAGGIO_7: prestigio ? 'livelli' : '',
       },
     });
     figlio = p;
@@ -148,6 +166,7 @@ export async function banco() {
     fine,
     apri,
     incassi,
+    consultazioni,
     rientri,
     rallenta() {
       ritardo = new Promise<void>((r) => (sblocca = r));

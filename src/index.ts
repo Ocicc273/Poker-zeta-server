@@ -1,3 +1,4 @@
+import { progressoOspitante } from './journey/accesso.js';
 import { authorizeClubMember } from './wallet/table-session.js';
 /**
  * Poker Zeta — Match Server
@@ -193,10 +194,13 @@ const seatGate = new SeatGate();
 // Lo stesso blocco copre l'ingresso da più dispositivi e da modalità diverse.
 const provaLounge = process.env.PZ_LOUNGE_7 === 'economia-test';
 const fileLounge = process.env.PZ_LOUNGE_DB;
+const livelliLounge = process.env.PZ_VIAGGIO_7 === 'livelli';
+if (process.env.PZ_VIAGGIO_7 && !livelliLounge) throw Error('Configurazione Journey non valida.');
 if (provaLounge && fileLounge) throw Error('Separare le fiches di allenamento dal collaudo economico.');
 const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
   ? new CanaleLounge(new Lounge({
     contemporanee: Number(process.env.PZ_LOUNGE_ISTANZE ?? 1),
+    viaggio: livelliLounge,
     archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '')
       : fileLounge ? allenamento(fileLounge) : undefined,
     ingresso: (id,job) => seatGate.run(id, async () => {
@@ -264,7 +268,8 @@ io.on('connection', (socket) => {
   reazioni?.(socket, player.userId);
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
   socket.emit('server:lounge-capabilities', { attiva: !!lounge });
-  lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' });
+  lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' },
+    livelliLounge ? progressoOspitante(player.userId, socket.handshake.auth.token) : undefined);
   attachMtt(socket, player, mtt, job => seatGate.run(player.userId, async () => {
     if (shuttingDown || lounge?.sala.ha(player.userId) || tournaments.hasPlayer(player.userId) || getRoomByPlayer(player.userId) ||
       getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) throw new Error('Chiudi il tavolo attuale prima di iscriverti.');

@@ -38,3 +38,4 @@ import './lounge-parallele.test.js';
 import './lounge-inviti.test.js';
 import './lounge-circuito.test.js';
 import './server-rientro.test.js';
+import './lounge-viaggio.test.js';

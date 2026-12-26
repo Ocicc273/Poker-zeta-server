@@ -1,3 +1,4 @@
+import { soglie } from '../journey/tappe.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
 import { autorizzato } from './inviti.js';
@@ -59,6 +60,7 @@ type Esito = { autore: string | null; impronta: string; id: string };
 type Opzioni = {
   archivio?: Archivio;
   contemporanee?: number;
+  viaggio?: boolean;
   ora?: () => number;
   ingresso?: (id: string, job: () => Promise<string>) => Promise<string>;
 };
@@ -78,6 +80,7 @@ export class Lounge {
   constructor(private opzioni: Opzioni = {}) {
     this.archivio = opzioni.archivio ?? memoria();
     this.ora = opzioni.ora ?? Date.now;
+    verifica(!opzioni.viaggio || !this.archivio.monete, 'Il test Journey richiede fiches di allenamento.');
     this.contemporanee = opzioni.contemporanee ?? 1;
     verifica(
       Number.isInteger(this.contemporanee) &&
@@ -103,7 +106,9 @@ export class Lounge {
   private ripristina(salvati: Stato[]) {
     const ora = this.ora();
     for (const s of salvati) {
-      regole(s.regole, this.archivio.monete);
+      // Le scelte già ammesse restano valide per la durata di quella partita
+      // anche se il banco riapre senza la sperimentazione per i nuovi tavoli.
+      regole(s.regole, this.archivio.monete, !this.archivio.monete);
       controlla(s, totale(s), []);
       verifica(
         chiave.test(s.id) &&
@@ -158,7 +163,7 @@ export class Lounge {
   elenco(io: string): Board {
     return {
       catalogo: {
-        ...catalogo(this.archivio.monete),
+        ...catalogo(this.archivio.monete, this.opzioni.viaggio),
         ...(this.archivio.risultati && !this.archivio.monete
           ? { circuito: this.archivio.risultati.memoria }
           : {}),
@@ -267,7 +272,12 @@ export class Lounge {
     );
     return c;
   }
-  async invia(io: Persona, q: Richiesta, attivo = () => true): Promise<string> {
+  async invia(
+    io: Persona,
+    q: Richiesta,
+    attivo = () => true,
+    progresso?: () => Promise<number | null>,
+  ): Promise<string> {
     verifica(
       !this.inPausa &&
         q &&
@@ -288,7 +298,9 @@ export class Lounge {
     const vecchia = ricevuta();
     if (vecchia) return vecchia;
     const nuovo = q.tipo === 'crea';
-    const numero = nuovo ? regole(q.regole, this.archivio.monete).numero : this.perId(q.id)?.regole.numero;
+    const numero = nuovo
+      ? regole(q.regole, this.archivio.monete, this.opzioni.viaggio).numero
+      : this.perId(q.id)?.regole.numero;
     verifica(numero, 'Il tavolo non è più attivo.');
     const ingresso = nuovo || q.tipo === 'siedi';
     const esegui = () =>
@@ -302,13 +314,34 @@ export class Lounge {
           nuovo ? this.gruppi(numero).length < this.contemporanee : base?.regole.numero === numero,
           'Disponibilità cambiata. Controlla la sala.',
         );
-        const s = nuovo ? tavolo(io, q.regole, this.codice(), this.archivio.monete) : structuredClone(base!);
+        const s = nuovo
+          ? tavolo(io, q.regole, this.codice(), this.archivio.monete, this.opzioni.viaggio)
+          : structuredClone(base!);
         const movimenti = transizione(s, io, q, this.ora());
         s.revisione++;
         return this.salva({ stato: s, autore: io.id, impronta, movimenti, operazione: q.richiesta });
       });
     if (!ingresso) return esegui();
-    return this.opzioni.ingresso ? this.opzioni.ingresso(io.id, esegui) : this.posti.run(io.id, esegui);
+    const entra = async () => {
+      // La verifica non occupa la coda del banco e non ferma una mano altrui.
+      // Solo un nuovo host deve aver raggiunto la tappa. Un invito non promuove.
+      if (nuovo && this.opzioni.viaggio) {
+        const fatta = ricevuta();
+        if (fatta) return fatta;
+        verifica(attivo() && !this.inPausa && !this.ha(io.id), 'Controlla il tuo posto prima di creare.');
+        const diritto = soglie[q.regole.arena as keyof typeof soglie];
+        if (diritto.xp > 0) {
+          const xp = await progresso?.();
+          verifica(
+            typeof xp === 'number' && Number.isSafeInteger(xp) && xp >= 0,
+            'Progresso non verificabile. Riprova o scegli Zeta Nexus.',
+          );
+          verifica(xp >= diritto.xp, 'Per creare qui raggiungi il livello ' + diritto.livello + '.');
+        }
+      }
+      return esegui();
+    };
+    return this.opzioni.ingresso ? this.opzioni.ingresso(io.id, entra) : this.posti.run(io.id, entra);
   }
   async aggiorna() {
     if (this.inPausa) return;

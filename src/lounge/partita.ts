@@ -55,12 +55,12 @@ export function nuovoCodice() {
 }
 export const durataPosto = 120_000;
 const pausa = 6000;
-export function tavolo(io: Persona, r: Regole, codice: string, monete: boolean): Stato {
+export function tavolo(io: Persona, r: Regole, codice: string, monete: boolean, livelli = false): Stato {
   return {
     id: randomUUID(),
     codice,
     host: io.id,
-    regole: regole(r, monete),
+    regole: regole(r, monete, livelli),
     posti: [],
     eliminati: [],
     inizio: null,

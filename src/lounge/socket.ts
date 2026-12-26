@@ -118,7 +118,7 @@ export class CanaleLounge {
       u.socket.emit(comandi.partita, this.sala.vista(u.io.id, u.osserva));
     }
   }
-  collega(socket: Socket, io: Persona) {
+  collega(socket: Socket, io: Persona, progresso?: () => Promise<number | null>) {
     const u: Utente = { socket, io };
     const attivo = () => socket.connected && this.utenti.get(io.id) === u;
     const chiudi = () => {
@@ -207,7 +207,7 @@ export class CanaleLounge {
     registra(comandi.richiesta, (q, l) => {
       if (q?.tipo === 'siedi' && q?.codice !== undefined)
         verifica(++l.codici <= 8, 'Troppi tentativi. Attendi qualche secondo.');
-      return this.sala.invia(io, q, attivo);
+      return this.sala.invia(io, q, attivo, progresso);
     });
     registra(comandi.emote, (gesto, l) => {
       const s = this.sala.vista(io.id);
