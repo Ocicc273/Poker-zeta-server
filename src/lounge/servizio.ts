@@ -18,7 +18,7 @@ import {
   controlla,
   totale,
 } from './partita.js';
-import type { Board, Postazione, Richiesta } from './protocol.js';
+import type { Board, MioPosto, Postazione, Richiesta } from './protocol.js';
 
 /** La persistenza non si affida a importi o identità provenienti dal browser. */
 export type Scrittura = {
@@ -150,6 +150,31 @@ export class Lounge {
   }
   partita(io: string) {
     return this.mio(io)?.id ?? '';
+  }
+  /** Proiezioni per le sole persone già sedute. Evita di leggere le mani al passaggio nella rubrica. */
+  promemoria(partita: string) {
+    const elenco = new Map<string, MioPosto>();
+    const s = this.perId(partita);
+    if (!s) return elenco;
+    const { stato, presenti } = sintesi(s, this.ora());
+    const { numero, nome, arena, privata, modo, variante, posti } = s.regole;
+    for (const p of s.posti) {
+      elenco.set(p.id, {
+        numero,
+        nome,
+        arena,
+        privata,
+        modo,
+        variante,
+        posti,
+        stato,
+        presenti,
+        ospito: s.host === p.id,
+        collegato: p.assente === null,
+        inUscita: p.uscita,
+      });
+    }
+    return elenco;
   }
   gare() {
     verifica(this.archivio.risultati && !this.archivio.monete);

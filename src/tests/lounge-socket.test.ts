@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Server } from 'socket.io';
 import { CanaleLounge } from '../lounge/socket.js';
 import { Lounge } from '../lounge/servizio.js';
-import { comandi as c, type Quadro, type Ricevuta } from '../lounge/protocol.js';
+import { comandi as c, type Quadro, type Ricevuta, type MioPosto } from '../lounge/protocol.js';
 import { base } from './lounge.test.js';
 import { catalogo } from '../lounge/regole.js';
 
@@ -31,6 +31,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     async function connetti(uid: string, soloElenco = false) {
       const ws = new WebSocket(uri);
       let bacheca = '';
+      const posti: (MioPosto | null)[] = [];
       const ingressi: unknown[] = [],
         gare: unknown[] = [];
       aperti.push(ws);
@@ -48,6 +49,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
           const [k, v] = JSON.parse(msg.slice(2));
           if (k === c.elenco) bacheca = JSON.stringify(v.tavoli);
           if (k === c.partita) vista = v;
+          if (k === c.posto) posti.push(v);
           if (k === c.accesso) ingressi.push(v);
           if (k === c.gare) gare.push(v);
           if (k === c.emote) gesto = v.gesto;
@@ -77,6 +79,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
         invia,
         fai,
         ingressi,
+        posti,
         gare,
         bacheca: () => bacheca,
         v: (): Quadro => vista!,
@@ -171,7 +174,8 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     await attendi(() => passante.bacheca().includes('"stato":"partita"'));
     assert.equal(passante.v(), null);
     assert(!passante.bacheca().includes(x.v().codice!));
-    const privata = await connetti(randomUUID()),
+    const idHost = randomUUID();
+    const privata = await connetti(idHost),
       altra = await connetti(randomUUID()),
       osservaAltra = await connetti(randomUUID());
     assert(
@@ -183,6 +187,39 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
         })
       ).ok,
     );
+    const amici = await connetti(idHost, true);
+    const estraneo = await connetti(randomUUID(), true);
+    assert(!(await estraneo.invia(c.promemoria, { io: idHost })).ok);
+    assert((await estraneo.invia(c.promemoria, null)).ok);
+    assert.deepEqual(estraneo.posti, [null]);
+    assert((await amici.invia(c.promemoria, null)).ok);
+    const { numero, arena, modo, variante, posti } = base;
+    assert.deepEqual(amici.posti, [
+      {
+        numero,
+        nome: 'Riservato',
+        arena,
+        privata: true,
+        modo,
+        variante,
+        posti,
+        stato: 'preparazione',
+        presenti: 1,
+        ospito: true,
+        collegato: true,
+        inUscita: false,
+      },
+    ]);
+    assert.equal(amici.v(), null);
+    assert(!amici.bacheca().includes('Riservato'));
+    assert(!(await amici.invia(c.segui, { schermo: 'x', trasferisci: true })).ok);
+    assert(!(await amici.invia(c.segui, { schermo: randomUUID(), trasferisci: false, uid })).ok);
+    assert.deepEqual(await amici.invia(c.segui, { schermo: randomUUID(), trasferisci: false }), {
+      ok: true,
+      valore: 'conferma',
+    });
+    assert.equal(amici.v(), null);
+    assert(!(await amici.fai({ tipo: 'esci', id: privata.v().id })).ok);
     assert((await altra.fai({ tipo: 'crea', regole: { ...base, nome: 'Pubblico B' }, importo: 3300 })).ok);
     assert((await osservaAltra.invia(c.guarda, altra.v().id)).ok);
     assert.equal(osservaAltra.v().id, altra.v().id);
@@ -200,8 +237,24 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     assert.equal(privata.gesto(), '');
     assert.equal(altra.gesto(), 'Risata');
     assert.equal(osservaAltra.gesto(), 'Risata');
+    assert((await privata.fai({ tipo: 'esci', id: privata.v().id })).ok);
+    await attendi(() => amici.posti.length === 2);
+    assert.equal(amici.posti[1], null);
+    assert.deepEqual(estraneo.posti, [null]);
     const h = x.v().mano!;
-    const b = await connetti(uid);
+    const b = await connetti(uid, true);
+    const schermo = randomUUID();
+    assert.deepEqual(await b.invia(c.segui, { schermo, trasferisci: false }), {
+      ok: true,
+      valore: 'conferma',
+    });
+    assert.equal(b.v(), null);
+    assert((await b.invia(c.segui, { schermo, trasferisci: true })).ok);
+    assert(!(await x.invia(c.segui, null)).ok);
+    assert((await passante.invia(c.promemoria, null)).ok);
+    assert.equal(passante.posti[0]?.stato, 'partita');
+    assert.equal(passante.posti[0]?.collegato, true);
+    assert.equal(passante.v(), null);
     assert.deepEqual(b.v().mano!.players[0]!.holeCards, h.players[0]!.holeCards);
     const comando = {
       tipo: 'azione',
@@ -218,8 +271,14 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     assert.equal(b.v().mano!.isHandComplete, true);
     assert.equal(b.v().posti[0]!.connesso, true);
     assert.equal(b.v().posti[0]!.stack, 2840);
+    const stesso = await connetti(uid, true);
+    assert((await stesso.invia(c.segui, { schermo, trasferisci: false })).ok);
+    assert.equal(stesso.v().posti[0]!.stack, 2840);
+    assert.equal(stesso.v().mano!.handId, h.handId);
     b.ws.close();
+    stesso.ws.close();
     await attendi(() => y.v()?.posti[0]?.connesso === false);
+    await attendi(() => passante.posti.at(-1)?.collegato === false);
     const r = await connetti(uid);
     assert.equal(r.v().posti[0]!.stack, 2840);
   } finally {

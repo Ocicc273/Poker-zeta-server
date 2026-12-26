@@ -267,7 +267,7 @@ io.on('connection', (socket) => {
   socket.emit(ServerEvent.Welcome, { ...player, resumeSeat: true });
   reazioni?.(socket, player.userId);
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
-  socket.emit('server:lounge-capabilities', { attiva: !!lounge });
+  socket.emit('server:lounge-capabilities', { attiva: !!lounge, promemoria: !!lounge });
   lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' },
     livelliLounge ? progressoOspitante(player.userId, socket.handshake.auth.token) : undefined);
   attachMtt(socket, player, mtt, job => seatGate.run(player.userId, async () => {

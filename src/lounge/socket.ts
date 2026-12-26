@@ -1,12 +1,14 @@
 import type { Socket } from 'socket.io';
 import type { Persona } from './partita.js';
 import { comandi, gesti, type Ricevuta, type Board } from './protocol.js';
-import { Avviso, verifica } from './regole.js';
+import { Avviso, campi, verifica } from './regole.js';
 import { Lounge } from './servizio.js';
 
 type Quadri = Map<string, { elenco: Board; firma: string }>;
 type Utente = {
   socket: Socket;
+  schermo?: string;
+  sostituito?: boolean;
   io: Persona;
   osserva?: string;
   proposta?: { id: string; firma: string };
@@ -20,6 +22,7 @@ type Risposta = (r: Ricevuta<unknown>) => void;
 export class CanaleLounge {
   private utenti = new Map<string, Utente>();
   private passanti = new Set<Socket>();
+  private lettori = new Map<Socket, { utente: string; partita: string; firma: string }>();
   private pubblicata = '';
   private limiti = new Map<string, Limiti>();
   private timer?: ReturnType<typeof setInterval>;
@@ -33,6 +36,20 @@ export class CanaleLounge {
         if (nuova !== this.pubblicata) {
           this.pubblicata = nuova;
           for (const s of this.passanti) s.emit(comandi.elenco, b);
+        }
+      }
+      // Il rientro è un flusso personale, distinto dalla bacheca collettiva.
+      if (this.lettori.size) {
+        const aggiornamenti = this.sala.promemoria(id);
+        for (const [socket, lettore] of this.lettori) {
+          const posto = aggiornamenti.get(lettore.utente) ?? null;
+          if (!posto && lettore.partita !== id) continue;
+          lettore.partita = posto ? id : '';
+          const firma = JSON.stringify(posto);
+          if (lettore.firma !== firma) {
+            lettore.firma = firma;
+            socket.emit(comandi.posto, posto);
+          }
         }
       }
       let gare: ReturnType<Lounge['gare']> | undefined;
@@ -123,6 +140,7 @@ export class CanaleLounge {
     const attivo = () => socket.connected && this.utenti.get(io.id) === u;
     const chiudi = () => {
       this.passanti.delete(socket);
+      this.lettori.delete(socket);
       if (this.utenti.get(io.id) !== u) return;
       this.utenti.delete(io.id);
       this.sala.presenza(io.id, false);
@@ -150,6 +168,17 @@ export class CanaleLounge {
         }
       });
     };
+    registra(
+      comandi.promemoria,
+      (richiesta) => {
+        verifica(richiesta === null && !attivo());
+        const partita = this.sala.partita(io.id);
+        const posto = this.sala.promemoria(partita).get(io.id) ?? null;
+        this.lettori.set(socket, { utente: io.id, partita, firma: JSON.stringify(posto) });
+        socket.emit(comandi.posto, posto);
+      },
+      true,
+    );
     // La bacheca dentro il mondo 3D non sottrae il posto a un secondo dispositivo.
     registra(
       comandi.bacheca,
@@ -164,11 +193,33 @@ export class CanaleLounge {
     );
     registra(
       comandi.segui,
-      () => {
-        this.passanti.delete(socket);
+      (apertura) => {
         const vecchio = this.utenti.get(io.id);
-        if (vecchio && vecchio !== u)
+        verifica(!u.sostituito, 'La sala è aperta in un’altra sessione.');
+        // Il valore nullo conserva il contratto dei client precedenti. Il
+        // codice dello schermo non sostituisce mai l'identità autenticata.
+        if (apertura !== null) {
+          campi(apertura, 'schermo trasferisci');
+          verifica(typeof apertura.schermo === 'string' && /^[a-f0-9-]{36}$/.test(apertura.schermo));
+          verifica(typeof apertura.trasferisci === 'boolean');
+          if (
+            vecchio &&
+            vecchio !== u &&
+            vecchio.socket.connected &&
+            vecchio.schermo !== apertura.schermo &&
+            this.sala.ha(io.id) &&
+            !apertura.trasferisci
+          ) {
+            return 'conferma';
+          }
+          u.schermo = apertura.schermo;
+        }
+        this.passanti.delete(socket);
+        this.lettori.delete(socket);
+        if (vecchio && vecchio !== u) {
+          vecchio.sostituito = true;
           vecchio.socket.emit(comandi.attesa, 'La sala è aperta su un altro dispositivo.');
+        }
         this.utenti.set(io.id, u);
         u.elenco = undefined;
         this.sala.presenza(io.id, true);

@@ -3,6 +3,8 @@ import type { TableView } from '../game/protocol.js';
 import type { ActionType } from '../engine/index.js';
 
 export const comandi = {
+  promemoria: 'lounge:my-seat',
+  posto: 'lounge:my-seat-update',
   bacheca: 'lounge:directory',
   segui: 'lounge:watch',
   elenco: 'lounge:board',
@@ -88,6 +90,13 @@ export type Banco = {
   altre?: Sintesi[];
   nuova?: boolean;
 };
+/** Riepilogo personale per Amici e Plaza. Mai codici, carte, identificativi o saldi. */
+export type MioPosto = Pick<Regole, 'numero' | 'nome' | 'arena' | 'privata' | 'modo' | 'variante' | 'posti'> &
+  Pick<Sintesi, 'stato' | 'presenti'> & {
+    ospito: boolean;
+    collegato: boolean;
+    inUscita: boolean;
+  };
 export type Board = { tavoli: Banco[]; catalogo: Catalogo };
 export type Quadro = Sintesi & {
   codice?: string;
