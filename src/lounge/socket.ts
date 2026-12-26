@@ -24,11 +24,13 @@ export class CanaleLounge {
   private passanti = new Set<Socket>();
   private lettori = new Map<Socket, { utente: string; partita: string; firma: string }>();
   private pubblicata = '';
+  private avvisati = new WeakSet<Socket>();
   private limiti = new Map<string, Limiti>();
   private timer?: ReturnType<typeof setInterval>;
   private ripulisci: () => boolean;
   constructor(readonly sala: Lounge) {
     this.ripulisci = sala.ascolta((id) => {
+      if (!this.sala.pronta()) return;
       // Una sola proiezione per tutti i visitatori e una per ciascun gruppo.
       const quadri: Quadri = new Map();
       if (this.passanti.size) {
@@ -70,12 +72,29 @@ export class CanaleLounge {
       }
     });
   }
+  private pausa(s: Socket) {
+    if (!this.avvisati.has(s)) {
+      this.avvisati.add(s);
+      // Mai trasmettere il percorso, la causa SQL, le carte o i codici.
+      s.emit(comandi.pausa);
+    }
+  }
   async avvia() {
     await this.sala.avvia();
     let attivo = false,
       prova = 0;
     this.timer = setInterval(() => {
       if (attivo || Date.now() < prova) return;
+      if (!this.sala.pronta()) {
+        // Il servizio ripartirà dalla copia confermata dopo il ripristino.
+        // Conservare i posti e non far avanzare il gioco in memoria.
+        clearInterval(this.timer);
+        for (const u of this.utenti.values()) this.pausa(u.socket);
+        for (const s of this.lettori.keys()) this.pausa(s);
+        for (const s of this.passanti) this.pausa(s);
+        console.warn('Lounge in pausa. Controllare il volume prima della ripresa.');
+        return;
+      }
       attivo = true;
       void this.sala
         .aggiorna()
@@ -157,6 +176,10 @@ export class CanaleLounge {
             this.limiti.set(io.id, l);
           }
           verifica(++l.pacchetti <= 45, 'Attendi qualche secondo.');
+          if (evento !== comandi.chiudi && !this.sala.pronta()) {
+            this.pausa(socket);
+            throw new Avviso('La Lounge è in pausa.');
+          }
           verifica(iniziale || attivo(), 'La sala è aperta in un’altra sessione.');
           const valore = await job(v, l);
           rispondi({ ok: true, valore });

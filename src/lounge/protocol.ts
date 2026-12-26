@@ -3,6 +3,7 @@ import type { TableView } from '../game/protocol.js';
 import type { ActionType } from '../engine/index.js';
 
 export const comandi = {
+  pausa: 'lounge:paused',
   riscontro: 'lounge:sync',
   promemoria: 'lounge:my-seat',
   posto: 'lounge:my-seat-update',

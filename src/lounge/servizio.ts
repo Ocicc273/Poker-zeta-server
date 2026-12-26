@@ -36,6 +36,7 @@ export interface Archivio {
   apri(): Promise<Stato[]>;
   conferme?(): RicevutaSalvata[];
   chiudi?(): void;
+  disponibile?(): boolean;
   // Ripetere la stessa scrittura è sicuro, anche dopo un timeout di rete.
   salva(v: Scrittura): Promise<void>;
 }
@@ -89,6 +90,9 @@ export class Lounge {
         (this.contemporanee === 1 || !this.archivio.monete),
       'Numero di partite non consentito.',
     );
+  }
+  pronta() {
+    return !this.inPausa && (this.archivio.disponibile?.() ?? true);
   }
   async avvia() {
     const salvati = await this.archivio.apri();
@@ -323,6 +327,7 @@ export class Lounge {
         chiave.test(q.richiesta),
       'Richiesta non valida.',
     );
+    verifica(this.pronta(), 'La Lounge è in pausa.');
     const dati = JSON.stringify(q);
     verifica(dati.length < 1536);
     const impronta = createHash('sha256').update(dati).digest('hex');
@@ -344,7 +349,7 @@ export class Lounge {
       this.fila(numero, async () => {
         const registrata = ricevuta();
         if (registrata) return registrata;
-        verifica(!this.inPausa && attivo() && !this.sospese.has(numero), 'Riconnessione al tavolo in corso.');
+        verifica(this.pronta() && attivo() && !this.sospese.has(numero), 'Riconnessione al tavolo in corso.');
         if (ingresso) verifica(!this.ha(io.id), 'Chiudi il tavolo attuale prima di entrare.');
         const base = nuovo ? undefined : this.perId(q.id);
         verifica(
@@ -381,7 +386,7 @@ export class Lounge {
     return this.opzioni.ingresso ? this.opzioni.ingresso(io.id, entra) : this.posti.run(io.id, entra);
   }
   async aggiorna() {
-    if (this.inPausa) return;
+    if (!this.pronta()) return;
     const operazioni = numeri
       .filter((n) => {
         return (

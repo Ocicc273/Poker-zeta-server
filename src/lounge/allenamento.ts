@@ -1,7 +1,6 @@
 import { durata, massimo, capacita } from './circuito.js';
 import type { Risultato } from './protocol.js';
-import { closeSync, constants, fstatSync, openSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { sorveglia, type IdentitaVolume } from './volume.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { type Stato, controlla, totale } from './partita.js';
 import { regole, verifica } from './regole.js';
@@ -12,19 +11,6 @@ import type { Archivio, RicevutaSalvata } from './servizio.js';
 const applicazione = 0x505a4c37;
 const giorno = 86_400_000;
 const limite = 4096;
-function prepara(percorso: string) {
-  if (!isAbsolute(percorso) || !percorso.endsWith('.sqlite'))
-    throw Error('Specifica il percorso assoluto del file .sqlite della Lounge.');
-  const fd = openSync(percorso, constants.O_RDWR | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
-  try {
-    const s = fstatSync(fd);
-    if (!s.isFile() || s.nlink !== 1 || (process.platform !== 'win32' && (s.mode & 0o077) !== 0))
-      throw Error('File Lounge non privato. Verifica proprietario, accessi e volume.');
-    return s.size === 0;
-  } finally {
-    closeSync(fd);
-  }
-}
 function transazione<T>(db: DatabaseSync, job: () => T) {
   db.exec('BEGIN EXCLUSIVE');
   try {
@@ -81,18 +67,34 @@ function configura(db: DatabaseSync, vuoto: boolean) {
   if (modo !== 'delete' || db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok')
     throw Error('Il file della Lounge non rispetta i requisiti di integrità.');
 }
-export function allenamento(percorso: string, ora: () => number = Date.now): Archivio {
-  let db: DatabaseSync | undefined;
+export function allenamento(
+  percorso: string,
+  ora: () => number = Date.now,
+  identita: IdentitaVolume = {},
+): Archivio {
+  let db: DatabaseSync | undefined, volume: ReturnType<typeof sorveglia> | undefined;
+  const disponibile = () => !!db && !!volume?.disponibile();
+  function scrivi(d: DatabaseSync, job: () => void) {
+    if (!disponibile()) throw Error('Volume della Lounge non disponibile.');
+    try {
+      transazione(d, job);
+    } catch (e) {
+      volume?.problema(e);
+      throw e;
+    }
+  }
   const chiudi = () => {
     db?.close();
     db = undefined;
+    volume = undefined;
   };
   return {
     monete: false,
+    disponibile,
     risultati: {
       memoria: 'volume',
       recenti(io, adesso) {
-        if (!db) throw Error('Archivio non aperto.');
+        if (!db || !disponibile()) throw Error('Archivio non aperto.');
         const righe = db
           .prepare(
             'SELECT dati FROM risultati WHERE utente=? AND istante>? ORDER BY istante DESC, rowid DESC LIMIT ?',
@@ -105,10 +107,15 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
     async apri() {
       if (db) throw Error('Archivio già in uso.');
       const { DatabaseSync } = await import('node:sqlite');
-      const vuoto = prepara(percorso);
+      volume = sorveglia(percorso, identita);
       db = new DatabaseSync(percorso);
       try {
-        configura(db, vuoto);
+        if (!volume.disponibile(true)) throw Error('Volume della Lounge non disponibile.');
+        configura(db, volume.vuoto);
+        const riferimento = volume,
+          connessione = db;
+        transazione(db, () => riferimento.verificaArchivio(connessione));
+        if (!disponibile()) throw Error('Volume della Lounge non disponibile.');
         // I salvataggi già presenti restano leggibili con gli stessi ID.
         // La postazione principale può liberarsi prima delle sue repliche.
         db.exec(`CREATE TABLE IF NOT EXISTS parallele (
@@ -131,7 +138,9 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
           .all()
           .map((row) => {
             const s = JSON.parse(String(row.stato)) as Stato;
-            regole(s.regole, false);
+            // L'host viene verificato alla creazione in Lounge.invia. Una mano già
+            // ammessa rimane valida anche se il catalogo dei nuovi tavoli si riduce.
+            regole(s.regole, false, true);
             verifica(
               s.id === row.partita &&
                 s.revisione === row.revisione &&
@@ -167,8 +176,8 @@ export function allenamento(percorso: string, ora: () => number = Date.now): Arc
       const s = v.stato,
         n = s.regole.numero,
         tempo = ora();
-      regole(s.regole, false);
-      transazione(d, () => {
+      regole(s.regole, false, true);
+      scrivi(d, () => {
         const principale = d.prepare('SELECT * FROM tavoli WHERE numero=?').get(n);
         const replica = d.prepare('SELECT * FROM parallele WHERE partita=?').get(s.id);
         const tabella = replica || (principale && principale.partita !== s.id) ? 'parallele' : 'tavoli';

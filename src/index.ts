@@ -131,6 +131,13 @@ const httpServer = createServer((req, res) => {
       });
     return;
   }
+  // La verifica del volume facoltativo non toglie dalla rete gli altri giochi.
+  if (req.url === '/readyz/lounge') {
+    const pronto = !shuttingDown && !!lounge?.sala.pronta();
+    res.writeHead(pronto ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ pronto }));
+    return;
+  }
   if (req.url === '/readyz') {
     res.writeHead(shuttingDown ? 503 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ pronto: !shuttingDown }));
@@ -194,6 +201,11 @@ const seatGate = new SeatGate();
 // Lo stesso blocco copre l'ingresso da più dispositivi e da modalità diverse.
 const provaLounge = process.env.PZ_LOUNGE_7 === 'economia-test';
 const fileLounge = process.env.PZ_LOUNGE_DB;
+const ripresa = process.env.PZ_LOUNGE_RIPRESA;
+const etichetta = process.env.PZ_LOUNGE_VOLUME;
+if (ripresa && !['0', '1'].includes(ripresa)) throw Error('Ripresa Lounge non valida.');
+if ((ripresa === '1' || etichetta) && (!fileLounge || process.env.PZ_LOUNGE_7 !== 'practice'))
+  throw Error('Per recuperare il volume occorre la Lounge di allenamento su file.');
 const livelliLounge = process.env.PZ_VIAGGIO_7 === 'livelli';
 if (process.env.PZ_VIAGGIO_7 && !livelliLounge) throw Error('Configurazione Journey non valida.');
 if (provaLounge && fileLounge) throw Error('Separare le fiches di allenamento dal collaudo economico.');
@@ -202,7 +214,7 @@ const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
     contemporanee: Number(process.env.PZ_LOUNGE_ISTANZE ?? 1),
     viaggio: livelliLounge,
     archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '')
-      : fileLounge ? allenamento(fileLounge) : undefined,
+      : fileLounge ? allenamento(fileLounge, Date.now, { ripresa: ripresa === '1', etichetta }) : undefined,
     ingresso: (id,job) => seatGate.run(id, async () => {
       if (shuttingDown || tournaments.hasPlayer(id) || mtt.hasPlayer(id) || getRoomByPlayer(id)
         || getTwisterByPlayer(id) || getPrivateTableByPlayer(id) || clubRoomByPlayer(id))
