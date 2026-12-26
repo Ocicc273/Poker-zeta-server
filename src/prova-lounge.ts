@@ -11,10 +11,13 @@ import { comandi } from './lounge/protocol.js';
 import { progressoOspitante } from './journey/accesso.js';
 import { ConfermeViaggio } from './journey/rinnovo.js';
 
+import { cartellaProva, copia } from './config/archivi7.js';
+const simulazioni = process.env.PZ7_VAULT === 'simulazione' && !!process.env.PZ7_COLLAUDO;
 const config = allenamentoSeparato(process.env);
-const mondo = process.env.PZ7_COLLAUDO === 'temporaneo'
-  ? (await import('../staging/plaza-7.mjs')).collaudo(config.origini)
-  : undefined;
+const mondo =
+  process.env.PZ7_COLLAUDO === 'temporaneo' || cartellaProva
+    ? (await import('../staging/plaza-7.mjs')).collaudo(config.origini, cartellaProva, simulazioni)
+    : undefined;
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
 const sala = new Lounge({
   viaggio: config.viaggio,
@@ -24,7 +27,8 @@ const sala = new Lounge({
 });
 const canale = new CanaleLounge(sala);
 let chiusura = false;
-const pronto = () => !chiusura && sala.pronta() && (!mondo || mondo.pronto());
+const pronto = () =>
+  (!copia || copia.disponibile()) && !chiusura && sala.pronta() && (!mondo || mondo.pronto());
 const http = createServer((req, res) => {
   if (mondo && req.url?.startsWith('/permesso/')) {
     void mondo.permesso(req, res).catch(() => res.destroy());
@@ -43,7 +47,15 @@ const http = createServer((req, res) => {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
     });
-    res.end(JSON.stringify({ servizio: mondo ? 'plaza-lounge-7' : 'lounge', valuta: 'fiches', pronto: disponibile }));
+    res.end(
+      JSON.stringify({
+        servizio: mondo ? 'plaza-lounge-7' : 'lounge',
+        valuta: 'fiches',
+        pronto: disponibile,
+        ...(cartellaProva && { archivio: true }),
+        ...(simulazioni && mondo && { vault: true }),
+      }),
+    );
     return;
   }
   res.writeHead(404);
@@ -98,14 +110,15 @@ io.on('connection', (socket) => {
 });
 
 await canale.avvia();
+await copia?.avvia();
 // I due motori Socket.IO ricevono soltanto i propri upgrade, così nessuno
 // dei due può chiudere per errore una connessione in corso sull’altro.
 const porta = mondo ? createServer((req, res) => http.emit('request', req, res)) : http;
 if (mondo) {
   porta.on('upgrade', (req, socket, head) => {
     const path = req.url?.split('?')[0];
-    const gestore = path === '/socket.io/' ? mondo.canale :
-      path === '/allenamento-7/socket.io/' ? http : null;
+    const gestore =
+      path === '/socket.io/' ? mondo.canale : path === '/allenamento-7/socket.io/' ? http : null;
     if (!gestore || !pronto()) socket.destroy();
     else gestore.emit('upgrade', req, socket, head);
   });
@@ -122,7 +135,11 @@ async function ferma() {
     await canale.ferma();
   } finally {
     io.disconnectSockets(true);
-    await Promise.all([io.close(), mondo?.chiudi()]);
+    try {
+      await Promise.all([io.close(), mondo?.chiudi()]);
+    } finally {
+      await copia?.chiudi();
+    }
   }
 }
 process.once('SIGINT', () => void ferma());

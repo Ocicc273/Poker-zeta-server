@@ -26,7 +26,7 @@ export async function attendi(condizione: () => boolean, motivo: string, tempo =
 
 export async function banco(
   prestigio?: (id: string) => number | null,
-  volume?: { percorso: string; etichetta: string; soloAllenamento?: string; automatici?:boolean; integrata?: boolean },
+  volume?: { percorso: string; etichetta: string; soloAllenamento?: string; automatici?:boolean; integrata?: boolean; cartella?:string; deposito?:string; vault?:boolean },
 ) {
   const solo = volume?.soloAllenamento;
   const integrata = solo && volume?.integrata;
@@ -144,6 +144,10 @@ export async function banco(
         PZ_LOUNGE_ORIGINI: solo,
         PZ_LOUNGE_7: 'practice',
         PZ_LOUNGE_BOT_7: volume?.automatici ? 'practice' : undefined,
+        PZ7_DATABASE_URL: integrata ? volume?.deposito : undefined,
+        PZ7_DATI: integrata ? volume?.cartella : undefined,
+        PZ7_INIZIALIZZA: volume?.cartella&&!ripresa?'1':undefined,
+        PZ7_VAULT: integrata&&volume?.vault?'simulazione':undefined,
         PZ_LOUNGE_DB: integrata ? undefined : volume?.percorso,
         PZ_LOUNGE_VOLUME: integrata ? undefined : volume?.etichetta,
         PZ_LOUNGE_RIPRESA: integrata ? undefined : volume ? (ripresa ? '1' : '0') : undefined,

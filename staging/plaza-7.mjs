@@ -1,235 +1,3 @@
-// servizi/plaza/prova-integrata.ts
-import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
-
-// src/features/plaza/conferma.ts
-function codiceConferma(v) {
-  if (v === void 0) return;
-  if (typeof v !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v))
-    throw Error("Richiesta di presenza non valida");
-  return v;
-}
-var CONFERMA = "presenza:verifica";
-
-// src/features/residence/pianta.ts
-var salone = { sinistra: 12.22, destra: 27.74, fondo: 6.62, vetri: 20.48, y: -3.78 };
-var scala = { x: 13.42, r: 1.064, da: 1.17, a: 8.73, n: 21 };
-var ingressoCasa = { x: 20.48, z: 15.26, yaw: Math.PI + 0.073 };
-var discesa = (z) => Math.min(1, Math.max(0, (z - scala.da) / (scala.a - scala.da)));
-function quota(x, z) {
-  if (x >= salone.sinistra && x <= scala.x + scala.r + 0.14 && z > scala.da)
-    return discesa(z) * salone.y;
-  return x >= salone.sinistra && z > salone.fondo - 0.15 ? salone.y : 0;
-}
-function interno(x, z, r2) {
-  if (Math.abs(x - scala.x) < scala.r - r2 && z > -0.1 && z < scala.a + 1.5) return true;
-  return x > salone.sinistra + r2 && x < salone.destra - r2 && z < salone.vetri - r2 && z > salone.fondo + r2 && (x > scala.x + scala.r + 0.13 + r2 || z > scala.a + r2);
-}
-var iniziali = {
-  surface: 0,
-  plan: 0,
-  accent: 0,
-  lamps: true,
-  foliage: 0,
-  ambience: 0
-};
-var catalogo = {
-  giada: {
-    nome: "Giada",
-    categoria: "Verde",
-    asset: "giada-2.glb",
-    r: 0.5,
-    h: 1.55,
-    uso: "Fioriera",
-    zona: "vetri",
-    prezzo: null
-  },
-  meridiana: {
-    nome: "Meridiana",
-    categoria: "Luci",
-    asset: "meridiana-2.glb",
-    r: 0.36,
-    h: 1.66,
-    uso: "Luce da lettura",
-    zona: "salotto",
-    prezzo: null
-  },
-  selene: {
-    nome: "Selene",
-    categoria: "Tavolini",
-    asset: "selene-2.glb",
-    r: 0.6,
-    h: 0.51,
-    uso: "Tavolino da salotto",
-    zona: "salotto",
-    prezzo: null
-  },
-  lapis: {
-    nome: "Lapis",
-    categoria: "Sedute",
-    asset: "lapis-2.glb",
-    r: 0.47,
-    h: 0.48,
-    uso: "Siediti",
-    zona: "salotto",
-    prezzo: null
-  }
-};
-var dotazione = Object.keys(catalogo);
-function originale() {
-  return {
-    finiture: { ...iniziali },
-    arredi: [
-      { id: "giada", x: 13.5, z: 19.5, giro: 0, variante: 0 },
-      { id: "meridiana", x: 18.75, z: 19.25, giro: 4, variante: 0 },
-      { id: "selene", x: 16.5, z: 18.5, giro: 1, variante: 0 },
-      { id: "lapis", x: 15, z: 18, giro: 4, variante: 0 }
-    ]
-  };
-}
-function materiali(d) {
-  if (!d || typeof d !== "object") return;
-  const { surface, plan, accent, lamps, foliage, ambience } = d;
-  if (typeof lamps !== "boolean" || [surface, plan, accent, foliage, ambience].some(
-    (n, i) => !Number.isInteger(n) || n < 0 || n >= [3, 3, 4, 3, 4][i]
-  ))
-    return;
-  return { surface, plan, accent, lamps, foliage, ambience };
-}
-function inZona(p) {
-  const ing = catalogo[p.id];
-  if (!ing) return false;
-  const m = ing.r + 0.08;
-  return p.z <= salone.vetri - m && p.z >= (ing.zona === "vetri" ? 17.5 : 15.42) + m && p.x >= salone.sinistra + m && (p.x <= 19.91 - m || p.x >= 21.12 + m && p.x <= 24.28 - m && p.z >= 18 + m);
-}
-function convalida(d, posseduti = dotazione) {
-  if (!d || typeof d !== "object") return;
-  const { arredi, finiture } = d;
-  const f = materiali(finiture);
-  if (!f || !Array.isArray(arredi) || arredi.length !== posseduti.length) return;
-  const lista = [];
-  for (const a of arredi) {
-    if (!a || !Object.hasOwn(catalogo, a.id) || !posseduti.includes(a.id)) return;
-    const { id: id2, x, z, giro, variante } = a;
-    if (!Number.isInteger(x * 4) || !Number.isInteger(z * 4) || typeof x !== "number" || typeof z !== "number" || !Number.isInteger(giro) || giro < 0 || giro > 7 || !Number.isInteger(variante) || variante < 0 || variante > 2)
-      return;
-    const p = { id: id2, x, z, giro, variante };
-    if (!inZona(p) || lista.some(
-      (m) => m.id === id2 || Math.hypot(x - m.x, z - m.z) < catalogo[id2].r + catalogo[m.id].r + 0.15
-    ))
-      return;
-    lista.push(p);
-  }
-  const seduta = lista.find((m) => m.id === "lapis");
-  if (seduta) {
-    const angolo = seduta.giro * Math.PI / 4;
-    const x = seduta.x + Math.sin(angolo) * 1.13, z = seduta.z + Math.cos(angolo) * 1.13;
-    if (!interno(x, z, 0.49) || lista.some((a) => a !== seduta && Math.hypot(a.x - x, a.z - z) < catalogo[a.id].r + 0.48) || x > 24.4 && z < 18.9 || z < 15.2)
-      return;
-  }
-  return { arredi: lista, finiture: f };
-}
-function occupato(casa, x, z) {
-  return casa.arredi.some((m) => Math.hypot(m.x - x, m.z - z) < catalogo[m.id].r + 0.395);
-}
-
-// src/features/plaza/piani.ts
-var ingresso = { x: -1.04, z: 6.62, yaw: Math.PI - 0.094 };
-var ascensore = { x: 5.61, z: -4.46 };
-var piano = {
-  accesso: "pubblico",
-  carico: "su ingresso",
-  ingresso: ascensore,
-  spawn: ingresso,
-  permessi: ["presenza", "gruppo"]
-};
-var piani = [
-  {
-    ...piano,
-    id: "plaza",
-    name: "Zeta Plaza",
-    icon: "orbit",
-    activity: "The Journey · Reception · Lounge",
-    mete: ["journey", "map", "radio", "arcade"],
-    audio: "plaza",
-    istanza: "atrio"
-  },
-  {
-    ...piano,
-    id: "club",
-    name: "Poker Lounge",
-    icon: "club",
-    activity: "Quattro tavoli · Academy · Amici",
-    spawn: { x: 0, z: 7.64, yaw: Math.PI },
-    mete: ["games", "academy", "amici"],
-    audio: "club",
-    istanza: "poker"
-  },
-  {
-    ...piano,
-    id: "future",
-    name: "The Vault",
-    icon: "vault",
-    activity: "Sports Zone · Slot Gallery · Table Games",
-    mete: ["sports", "slots", "tables"],
-    audio: "future",
-    istanza: "vault"
-  },
-  {
-    ...piano,
-    id: "fashion",
-    name: "Zeta Atelier",
-    icon: "shirt",
-    activity: "Boutique · The Mirror",
-    spawn: { x: -1.62, z: 6.98, yaw: Math.PI - 0.042 },
-    mete: ["atelier", "fit"],
-    audio: "fashion",
-    istanza: "atelier"
-  },
-  {
-    ...piano,
-    id: "prestige",
-    name: "Zeta Residence",
-    icon: "home",
-    activity: "Salone privato · Camera · Museo",
-    spawn: ingressoCasa,
-    mete: ["home", "salone", "museum", "studio"],
-    accesso: "proprietario",
-    permessi: ["proprietario", "invitati", "amici", "gruppo"],
-    audio: "residence",
-    istanza: "casa"
-  }
-];
-function areaPubblica(id2) {
-  return piani.some((p) => p.id === id2 && p.accesso === "pubblico");
-}
-function pianoPer(id2) {
-  return piani.find((p) => p.id === id2);
-}
-
-// src/features/plaza/domande.ts
-var id = (v) => typeof v === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
-var ingressoPubblico = (v) => {
-  const { area, gruppo, vicini, conferma } = v ?? {};
-  if (!areaPubblica(area) || typeof gruppo !== "string" || !/^[a-f0-9]{64}$/.test(gruppo))
-    throw Error("Destinazione non disponibile");
-  return { area, gruppo, vicini: vicini === true, conferma: codiceConferma(conferma) };
-};
-var ingressoResidence = (data) => {
-  if (!data || data.gruppo !== void 0 && !id(data.gruppo) || data.visita && (!id(data.visita.da) || !id(data.visita.codice)))
-    throw Error("Visita non valida");
-  return { gruppo: data.gruppo, visita: data.visita, conferma: codiceConferma(data.conferma) };
-};
-var autorizzaOspite = (v) => {
-  if (!id(v)) throw Error("Amico non selezionato");
-  return v;
-};
-var visitaArcade = (pagina) => {
-  if (!Number.isSafeInteger(pagina) || pagina < 0 || pagina > 500) throw Error("Pagina non valida");
-  return pagina;
-};
-
 // src/lib/journey.ts
 var JOURNEY_STOPS = [
   // --- Il mondo PZ ---------------------------------------------------
@@ -1060,6 +828,7 @@ var roster = {
   onyx: { name: "Onyx", stop: null }
 };
 var models = Object.keys(roster);
+var isModel = (s) => typeof s === "string" && Object.hasOwn(roster, s);
 var grantKey = (id2) => "pz_journey_owned_" + id2;
 var isSpecial = (id2) => id2 === "eclipse" || id2 === "onyx";
 var pending = /* @__PURE__ */ new Set(["grinz", "slayz"]);
@@ -1094,13 +863,246 @@ async function verificaProfilo(context) {
   const username = profilo.data.username?.trim() || void 0;
   const nome = (profilo.data.display_name?.trim() || username || "").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "").slice(0, 32);
   if (!nome) throw Error("Completa il profilo");
-  const owned = inventory(
+  const inventario = inventory(
     livello.data.zeta_prestige,
     account.data.user.app_metadata,
     modelli.data.map((m) => m.model_id)
-  ).owned.filter((m) => !isSpecial(m));
-  return { nome, username, owned, amici, userId };
+  ).owned;
+  const owned = inventario.filter((m) => !isSpecial(m));
+  return { nome, username, owned, amici, userId, inventario };
 }
+
+// servizi/plaza/prova-integrata.ts
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+
+// src/features/plaza/conferma.ts
+function codiceConferma(v) {
+  if (v === void 0) return;
+  if (typeof v !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v))
+    throw Error("Richiesta di presenza non valida");
+  return v;
+}
+var CONFERMA = "presenza:verifica";
+
+// src/features/residence/pianta.ts
+var salone = { sinistra: 12.22, destra: 27.74, fondo: 6.62, vetri: 20.48, y: -3.78 };
+var scala = { x: 13.42, r: 1.064, da: 1.17, a: 8.73, n: 21 };
+var ingressoCasa = { x: 20.48, z: 15.26, yaw: Math.PI + 0.073 };
+var discesa = (z) => Math.min(1, Math.max(0, (z - scala.da) / (scala.a - scala.da)));
+function quota(x, z) {
+  if (x >= salone.sinistra && x <= scala.x + scala.r + 0.14 && z > scala.da)
+    return discesa(z) * salone.y;
+  return x >= salone.sinistra && z > salone.fondo - 0.15 ? salone.y : 0;
+}
+function interno(x, z, r2) {
+  if (Math.abs(x - scala.x) < scala.r - r2 && z > -0.1 && z < scala.a + 1.5) return true;
+  return x > salone.sinistra + r2 && x < salone.destra - r2 && z < salone.vetri - r2 && z > salone.fondo + r2 && (x > scala.x + scala.r + 0.13 + r2 || z > scala.a + r2);
+}
+var iniziali = {
+  surface: 0,
+  plan: 0,
+  accent: 0,
+  lamps: true,
+  foliage: 0,
+  ambience: 0
+};
+var catalogo = {
+  giada: {
+    nome: "Giada",
+    categoria: "Verde",
+    asset: "giada-2.glb",
+    r: 0.5,
+    h: 1.55,
+    uso: "Fioriera",
+    zona: "vetri",
+    prezzo: null
+  },
+  meridiana: {
+    nome: "Meridiana",
+    categoria: "Luci",
+    asset: "meridiana-2.glb",
+    r: 0.36,
+    h: 1.66,
+    uso: "Luce da lettura",
+    zona: "salotto",
+    prezzo: null
+  },
+  selene: {
+    nome: "Selene",
+    categoria: "Tavolini",
+    asset: "selene-2.glb",
+    r: 0.6,
+    h: 0.51,
+    uso: "Tavolino da salotto",
+    zona: "salotto",
+    prezzo: null
+  },
+  lapis: {
+    nome: "Lapis",
+    categoria: "Sedute",
+    asset: "lapis-2.glb",
+    r: 0.47,
+    h: 0.48,
+    uso: "Siediti",
+    zona: "salotto",
+    prezzo: null
+  }
+};
+var dotazione = Object.keys(catalogo);
+function originale() {
+  return {
+    finiture: { ...iniziali },
+    arredi: [
+      { id: "giada", x: 13.5, z: 19.5, giro: 0, variante: 0 },
+      { id: "meridiana", x: 18.75, z: 19.25, giro: 4, variante: 0 },
+      { id: "selene", x: 16.5, z: 18.5, giro: 1, variante: 0 },
+      { id: "lapis", x: 15, z: 18, giro: 4, variante: 0 }
+    ]
+  };
+}
+function materiali(d) {
+  if (!d || typeof d !== "object") return;
+  const { surface, plan, accent, lamps, foliage, ambience } = d;
+  if (typeof lamps !== "boolean" || [surface, plan, accent, foliage, ambience].some(
+    (n, i) => !Number.isInteger(n) || n < 0 || n >= [3, 3, 4, 3, 4][i]
+  ))
+    return;
+  return { surface, plan, accent, lamps, foliage, ambience };
+}
+function inZona(p) {
+  const ing = catalogo[p.id];
+  if (!ing) return false;
+  const m = ing.r + 0.08;
+  return p.z <= salone.vetri - m && p.z >= (ing.zona === "vetri" ? 17.5 : 15.42) + m && p.x >= salone.sinistra + m && (p.x <= 19.91 - m || p.x >= 21.12 + m && p.x <= 24.28 - m && p.z >= 18 + m);
+}
+function convalida(d, posseduti = dotazione) {
+  if (!d || typeof d !== "object") return;
+  const { arredi, finiture } = d;
+  const f = materiali(finiture);
+  if (!f || !Array.isArray(arredi) || arredi.length !== posseduti.length) return;
+  const lista = [];
+  for (const a of arredi) {
+    if (!a || !Object.hasOwn(catalogo, a.id) || !posseduti.includes(a.id)) return;
+    const { id: id2, x, z, giro, variante } = a;
+    if (!Number.isInteger(x * 4) || !Number.isInteger(z * 4) || typeof x !== "number" || typeof z !== "number" || !Number.isInteger(giro) || giro < 0 || giro > 7 || !Number.isInteger(variante) || variante < 0 || variante > 2)
+      return;
+    const p = { id: id2, x, z, giro, variante };
+    if (!inZona(p) || lista.some(
+      (m) => m.id === id2 || Math.hypot(x - m.x, z - m.z) < catalogo[id2].r + catalogo[m.id].r + 0.15
+    ))
+      return;
+    lista.push(p);
+  }
+  const seduta = lista.find((m) => m.id === "lapis");
+  if (seduta) {
+    const angolo = seduta.giro * Math.PI / 4;
+    const x = seduta.x + Math.sin(angolo) * 1.13, z = seduta.z + Math.cos(angolo) * 1.13;
+    if (!interno(x, z, 0.49) || lista.some((a) => a !== seduta && Math.hypot(a.x - x, a.z - z) < catalogo[a.id].r + 0.48) || x > 24.4 && z < 18.9 || z < 15.2)
+      return;
+  }
+  return { arredi: lista, finiture: f };
+}
+function occupato(casa, x, z) {
+  return casa.arredi.some((m) => Math.hypot(m.x - x, m.z - z) < catalogo[m.id].r + 0.395);
+}
+
+// src/features/plaza/piani.ts
+var ingresso = { x: -1.04, z: 6.62, yaw: Math.PI - 0.094 };
+var ascensore = { x: 5.61, z: -4.46 };
+var piano = {
+  accesso: "pubblico",
+  carico: "su ingresso",
+  ingresso: ascensore,
+  spawn: ingresso,
+  permessi: ["presenza", "gruppo"]
+};
+var piani = [
+  {
+    ...piano,
+    id: "plaza",
+    name: "Zeta Plaza",
+    icon: "orbit",
+    activity: "The Journey · Reception · Lounge",
+    mete: ["journey", "map", "radio", "arcade"],
+    audio: "plaza",
+    istanza: "atrio"
+  },
+  {
+    ...piano,
+    id: "club",
+    name: "Poker Lounge",
+    icon: "club",
+    activity: "Quattro tavoli · Academy · Amici",
+    spawn: { x: 0, z: 7.64, yaw: Math.PI },
+    mete: ["games", "academy", "amici"],
+    audio: "club",
+    istanza: "poker"
+  },
+  {
+    ...piano,
+    id: "future",
+    name: "The Vault",
+    icon: "vault",
+    activity: "Sports Zone · Slot Gallery · Table Games",
+    mete: ["sports", "slots", "tables"],
+    audio: "future",
+    istanza: "vault"
+  },
+  {
+    ...piano,
+    id: "fashion",
+    name: "Zeta Atelier",
+    icon: "shirt",
+    activity: "Boutique · The Mirror",
+    spawn: { x: -1.62, z: 6.98, yaw: Math.PI - 0.042 },
+    mete: ["atelier", "fit"],
+    audio: "fashion",
+    istanza: "atelier"
+  },
+  {
+    ...piano,
+    id: "prestige",
+    name: "Zeta Residence",
+    icon: "home",
+    activity: "Salone privato · Camera · Museo",
+    spawn: ingressoCasa,
+    mete: ["home", "salone", "museum", "studio"],
+    accesso: "proprietario",
+    permessi: ["proprietario", "invitati", "amici", "gruppo"],
+    audio: "residence",
+    istanza: "casa"
+  }
+];
+function areaPubblica(id2) {
+  return piani.some((p) => p.id === id2 && p.accesso === "pubblico");
+}
+function pianoPer(id2) {
+  return piani.find((p) => p.id === id2);
+}
+
+// src/features/plaza/domande.ts
+var id = (v) => typeof v === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+var ingressoPubblico = (v) => {
+  const { area, gruppo, vicini: vicini2, conferma } = v ?? {};
+  if (!areaPubblica(area) || typeof gruppo !== "string" || !/^[a-f0-9]{64}$/.test(gruppo))
+    throw Error("Destinazione non disponibile");
+  return { area, gruppo, vicini: vicini2 === true, conferma: codiceConferma(conferma) };
+};
+var ingressoResidence = (data) => {
+  if (!data || data.gruppo !== void 0 && !id(data.gruppo) || data.visita && (!id(data.visita.da) || !id(data.visita.codice)))
+    throw Error("Visita non valida");
+  return { gruppo: data.gruppo, visita: data.visita, conferma: codiceConferma(data.conferma) };
+};
+var autorizzaOspite = (v) => {
+  if (!id(v)) throw Error("Amico non selezionato");
+  return v;
+};
+var visitaArcade = (pagina) => {
+  if (!Number.isSafeInteger(pagina) || pagina < 0 || pagina > 500) throw Error("Pagina non valida");
+  return pagina;
+};
 
 // src/features/plaza/pass.server.ts
 function firmatario(segreto, ambito, valido2) {
@@ -1267,6 +1269,42 @@ async function visitaArcade2(context, data, chiave) {
     amici: await Promise.all(rubrica.slice(80 * data, 80 * (data + 1)).map(alias))
   });
   return { ticket, altra: rubrica.length > 80 * (data + 1) };
+}
+
+// src/features/progresso/scope.ts
+async function keyFor(id2) {
+  const input = new TextEncoder().encode("pz6.local:" + id2);
+  const bits = await crypto.subtle.digest("SHA-256", input);
+  return Array.from(new Uint8Array(bits), (n) => n.toString(16).padStart(2, "0")).join("");
+}
+
+// servizi/plaza/guardaroba.ts
+function guardaroba(db) {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS equipaggiato (alias TEXT PRIMARY KEY, modello TEXT NOT NULL, versione INTEGER NOT NULL CHECK(versione>0)) STRICT"
+  );
+  const leggi = db.prepare("SELECT modello,versione FROM equipaggiato WHERE alias=?");
+  const inserisci = db.prepare("INSERT OR IGNORE INTO equipaggiato VALUES(?,?,1)");
+  const cambia = db.prepare(
+    "UPDATE equipaggiato SET modello=?, versione=versione+1 WHERE alias=? AND versione=?"
+  );
+  return (alias, disponibili, richiesta2) => {
+    const attuale = leggi.get(alias);
+    const versione2 = Number(attuale?.versione ?? 0);
+    const codice = attuale?.modello;
+    const modello = isModel(codice) && disponibili.includes(codice) ? codice : null;
+    if (richiesta2 === null) return { versione: versione2, modello };
+    if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
+    const r2 = richiesta2;
+    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.modello !== null && (!isModel(r2.modello) || !disponibili.includes(r2.modello)))
+      throw Error();
+    if (r2.modello === modello && attuale) return { versione: versione2, modello };
+    if (r2.versione !== versione2) return { versione: versione2, modello, conflitto: true };
+    const v = r2.modello ?? "";
+    const esito = versione2 ? cambia.run(v, alias, versione2) : inserisci.run(alias, v);
+    if (!esito.changes) throw Error();
+    return { versione: versione2 + 1, modello: r2.modello };
+  };
 }
 
 // servizi/plaza/conferma.ts
@@ -2161,14 +2199,201 @@ function limiteGesti() {
 // servizi/plaza/arcade.ts
 import { randomInt as randomInt2, randomUUID as randomUUID3 } from "node:crypto";
 
+// src/features/arcade/percorsi.ts
+var delta = [-1, 1, -11, 11];
+var casella = (i) => ({ x: 30 + 30 * (i % 11), y: 54 + 30 * Math.floor(i / 11) });
+function pedina(i) {
+  return { ...casella(i), da: i, a: i, passo: 0 };
+}
+var vicini = (i) => delta.map((d) => i + d);
+var Labirinto = class {
+  libere = /* @__PURE__ */ new Set();
+  gemme = /* @__PURE__ */ new Set();
+  cariche = /* @__PURE__ */ new Set();
+  io = pedina(71);
+  guardie = [pedina(12), pedina(130)];
+  direzione = 0;
+  richiesta = 0;
+  constructor(random) {
+    const pila = [12];
+    this.libere.add(12);
+    while (pila.length) {
+      const i = pila[pila.length - 1];
+      const scelte = delta.map((d) => i + 2 * d).filter(
+        (q2) => q2 > 10 && q2 < 132 && q2 % 11 > 0 && q2 % 11 < 10 && Math.abs(q2 % 11 - i % 11) <= 2 && !this.libere.has(q2)
+      );
+      if (!scelte.length) {
+        pila.pop();
+        continue;
+      }
+      const q = scelte[Math.floor(random() * scelte.length)];
+      this.libere.add((i + q) / 2);
+      this.libere.add(q);
+      pila.push(q);
+    }
+    for (let i = 12; i <= 130; i++) {
+      const x = i % 11, y = Math.floor(i / 11);
+      if (x > 0 && x < 10 && (x + y) % 2 && random() < 0.45) this.libere.add(i);
+    }
+    this.libere.add(71);
+    this.gemme = new Set(this.libere);
+    this.gemme.delete(71);
+    this.cariche = /* @__PURE__ */ new Set([20, 122]);
+  }
+  muovi(p, durata4, scegli) {
+    if (p.passo === 0) {
+      const a2 = scegli(p.a);
+      p.da = p.a;
+      p.a = a2;
+    }
+    if (p.da === p.a) return;
+    const a = casella(p.da), b2 = casella(p.a);
+    const t = ++p.passo / durata4;
+    p.x = a.x + (b2.x - a.x) * t;
+    p.y = a.y + (b2.y - a.y) * t;
+    if (t >= 1) p.passo = 0;
+  }
+  passo(m, azione2) {
+    if (azione2 < 4) this.richiesta = delta[azione2];
+    this.muovi(this.io, 9, (i) => {
+      if (this.libere.has(i + this.richiesta)) this.direzione = this.richiesta;
+      return this.libere.has(i + this.direzione) ? i + this.direzione : i;
+    });
+    m.x = this.io.x;
+    if (!this.io.passo && this.gemme.delete(this.io.a)) {
+      m.punti += 40;
+      if (this.cariche.delete(this.io.a)) {
+        m.spinta = 342;
+        m.evento("premio", this.io);
+      } else m.evento("colpo", this.io);
+    }
+    if (m.t < 100) return;
+    const distanza = /* @__PURE__ */ new Map([[this.io.a, 0]]);
+    if (this.guardie.some((g) => !g.passo)) {
+      for (const [i, d] of distanza)
+        for (const v of vicini(i))
+          if (this.libere.has(v) && !distanza.has(v)) distanza.set(v, d + 1);
+    }
+    for (const [n, g] of this.guardie.entries()) {
+      this.muovi(g, Math.max(11, 17 + n * 2 - m.livello), (i) => {
+        const strade = vicini(i).filter((q) => this.libere.has(q));
+        if (strade.length > 1 && strade.includes(g.da)) strade.splice(strade.indexOf(g.da), 1);
+        if (n) strade.reverse();
+        return strade.sort(
+          (a, b2) => (m.spinta ? -1 : 1) * (distanza.get(a) - distanza.get(b2))
+        )[0];
+      });
+      if (Math.hypot(g.x - this.io.x, g.y - this.io.y) < 18) {
+        if (m.spinta) {
+          Object.assign(g, pedina(this.io.y > 230 ? 12 : 130));
+          m.punti += 260;
+          m.evento("urto", this.io);
+        } else {
+          m.perdita();
+          this.io = pedina(71);
+          this.guardie = [pedina(12), pedina(130)];
+          this.richiesta = this.direzione = 0;
+          break;
+        }
+      }
+    }
+  }
+};
+var Pista = class {
+  constructor(corsa, fase) {
+    this.corsa = corsa;
+    this.fase = fase;
+  }
+  corsa;
+  fase;
+  distanza = 0;
+  traffico = [];
+  prossima = 0;
+  accelerazione = 0;
+  salto = 0;
+  curva(z) {
+    const angolo = this.fase + this.distanza / 570;
+    return this.corsa ? Math.sin(angolo + z * 2.7) * 88 * z : 0;
+  }
+  proietta(x, z) {
+    const s = 1 / (1 + 5 * z);
+    return { x: 180 + this.curva(z) + x * s, y: 84 + 318 * s, s };
+  }
+  passo(m, byte, random) {
+    const bersaglio = (byte / 255 - 0.5) * 270;
+    if (this.corsa) {
+      const vento = Math.cos(this.fase + this.distanza / 570) * 1.24;
+      this.accelerazione = (this.accelerazione + (bersaglio - (m.x - 180)) * 0.065) * 0.72;
+      m.x = Math.max(
+        42,
+        Math.min(318, m.x + Math.max(-7, Math.min(7, this.accelerazione)) - vento)
+      );
+    } else {
+      const meta = byte === 255 ? m.x : 180 + Math.max(-1, Math.min(1, Math.round(bersaglio / 90))) * 90;
+      m.x += Math.max(-10, Math.min(10, meta - m.x));
+      if (byte === 255 && !this.salto) this.salto = 43;
+      else if (this.salto) this.salto--;
+    }
+    const passo3 = (this.corsa ? 2.45 : 2) + m.t / 4500;
+    this.distanza += passo3;
+    m.livello = 1 + Math.floor(this.distanza / 2900);
+    if (!(m.t % 12)) m.punti += 5;
+    if (this.distanza >= this.prossima) {
+      const corsia = Math.floor(random() * 3) - 1;
+      const bonus = m.t > 100 && random() < 0.11;
+      for (let i = -1; i <= 1; i++) {
+        if (i !== corsia && random() < 0.33) continue;
+        this.traffico.push({
+          x: i * 90,
+          z: 1,
+          tipo: i === corsia ? bonus ? "scudo" : "cristallo" : this.corsa ? "auto" : "ostacolo",
+          superata: false
+        });
+      }
+      this.prossima = this.distanza + Math.max(125, 200 - 10 * m.livello);
+    }
+    for (const a of this.traffico) {
+      a.z -= passo3 / 286;
+      if (a.z <= 0.013 && !a.superata) {
+        a.superata = true;
+        const vicino = Math.abs(a.x - (m.x - 180)) < (this.corsa ? 44 : 38);
+        if (a.tipo === "auto" || a.tipo === "ostacolo") {
+          if (vicino && !(this.salto > 5 && this.salto < 38)) {
+            m.perdita();
+            m.combo = 0;
+          } else if (this.corsa || vicino) {
+            m.punti += 35;
+            m.evento("parata", m, 0);
+          }
+        } else if (vicino) {
+          m.combo = Math.min(8, m.combo + 1);
+          m.punti += 50 * m.combo;
+          if (a.tipo === "scudo") m.scudo = 1;
+          m.evento("premio", m, 2);
+        } else m.combo = 0;
+      }
+    }
+    while (this.traffico.length && this.traffico[0].z < -0.054) this.traffico.shift();
+  }
+};
+
 // src/features/arcade/motore.ts
-var valido = (g) => g === "orbita" || g === "prisma";
+var titoli = {
+  orbita: "Pixel Invasion",
+  prisma: "Neon Breaker",
+  maze: "Zeta Maze",
+  rush: "Zeta Rush",
+  racer: "Retro Racer"
+};
+var valido = (g) => typeof g === "string" && Object.hasOwn(titoli, g);
 var larghezza = 360;
 var limite = 90 * 60;
 var secondo = 60;
 var stringi = (n, s, d) => Math.min(d, Math.max(s, n));
 var sfera = (x, y, dx, dy) => ({ x, y, dx, dy });
 var Partita = class {
+  lab;
+  pista;
   gioco;
   t = 0;
   punti = 0;
@@ -2219,7 +2444,7 @@ var Partita = class {
     return this.gioco === "orbita" ? 14 : this.spinta ? 55 : 36;
   }
   get y() {
-    return this.gioco === "orbita" ? 407 : 424;
+    return this.lab ? this.lab.io.y : this.pista ? 402 : this.gioco === "orbita" ? 407 : 424;
   }
   servi() {
     const dx = (this.random() > 0.5 ? 1 : -1) * (1.36 + 1.24 * this.random());
@@ -2229,6 +2454,14 @@ var Partita = class {
   ondata() {
     this.livello++;
     this.evento("livello", { x: 180, y: 200 });
+    if (this.gioco === "maze") {
+      this.lab = new Labirinto(() => this.random());
+      return;
+    }
+    if (this.gioco === "rush" || this.gioco === "racer") {
+      this.pista = new Pista(this.gioco === "racer", this.random() * 6.28);
+      return;
+    }
     if (this.gioco === "orbita") {
       this.riserva = 10 + Math.min(this.livello * 3, 24);
       this.nord = this.t + 20;
@@ -2381,8 +2614,19 @@ var Partita = class {
     if (this.fine) return;
     this.t++;
     this.eventi.length = 0;
-    if (this.t - this.contatto >= 135) this.combo = 0;
+    if (!this.pista && this.t - this.contatto >= 135) this.combo = 0;
     this.spinta = Math.max(0, this.spinta - 1);
+    if (this.lab || this.pista) {
+      if (this.lab) {
+        this.lab.passo(this, mira);
+        if (!this.lab.gemme.size) {
+          this.punti += 1100;
+          this.ondata();
+        }
+      } else this.pista.passo(this, mira, () => this.random());
+      this.fine = this.t >= limite || this.vite <= 0;
+      return;
+    }
     const r2 = this.raggio + 7;
     const dove = stringi(mira * larghezza / 255, r2, larghezza - r2);
     this.x += stringi(dove - this.x, -8.5, 8.5);
@@ -3206,6 +3450,7 @@ import { closeSync, constants, fstatSync, openSync, lstatSync } from "node:fs";
 var formato = 1348096055;
 var noti = /* @__PURE__ */ new Set([
   "pass_consumato",
+  "equipaggiato",
   "album_personale",
   "blocco",
   "segnalazione",
@@ -3337,6 +3582,7 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   let io;
   let blocchi, pass;
   let sportello;
+  const vesti = album ? guardaroba(db) : void 0;
   let pronto = true;
   const disponibile = () => pronto && volume.disponibile();
   try {
@@ -3602,7 +3848,8 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
     }
   }
   return Object.assign(() => fermata ??= chiudi2(), {
-    pronto: disponibile
+    pronto: disponibile,
+    vesti
   });
 }
 
@@ -3618,6 +3865,15 @@ function richiesta(url, corpo) {
       return { tipo: "ospite", dati: autorizzaOspite(v) };
     case "/permesso/arcade":
       return { tipo: "arcade", dati: visitaArcade(v) };
+    case "/permesso/guardaroba":
+      return { tipo: "guardaroba", dati: v };
+    case "/permesso/album":
+      if (typeof v !== "string" || !/^[a-f0-9]{64}$/.test(v)) throw Error();
+      return { tipo: "album", dati: v };
+    case "/permesso/vault":
+    case "/permesso/supporto":
+      if (v !== null) throw Error();
+      return { tipo: url === "/permesso/vault" ? "vault" : "supporto" };
     default:
       throw Error();
   }
@@ -3650,14 +3906,18 @@ async function utente(authorization) {
   if (error || !data.user) throw Error();
   return { supabase, userId: data.user.id };
 }
-function collaudo(origini) {
-  const chiave = randomBytes(48).toString("base64url");
+function collaudo(origini, volume, simulazioni = false) {
+  const chiave = volume?.chiave ?? randomBytes(48).toString("base64url");
   const canale = createServer();
   const chiudi2 = istanze(canale, {
     chiave,
     origini,
     limite: 12,
-    archivio: ":memory:",
+    archivio: volume?.file ?? ":memory:",
+    ripresa: volume?.ripresa,
+    vault: simulazioni,
+    album: !!volume,
+    supporto: !!volume,
     residenze: true,
     arcade: true
   });
@@ -3695,6 +3955,23 @@ function collaudo(origini) {
       const t = richiesta(req.url, corpo);
       const ctx = await utente(token);
       switch (t.tipo) {
+        case "guardaroba": {
+          if (!volume || !chiudi2.vesti) throw Error();
+          const utente2 = await verificaProfilo(ctx);
+          const alias = await firmaAlbum(chiave).alias("guardaroba/" + ctx.userId);
+          return fine(200, chiudi2.vesti(alias, utente2.inventario, t.dati));
+        }
+        case "album":
+        case "supporto":
+        case "vault": {
+          if (t.tipo === "vault" ? !simulazioni : !volume) throw Error();
+          if (t.tipo === "album" && t.dati !== await keyFor(ctx.userId)) throw Error();
+          const f = { album: firmaAlbum, supporto: firmaSupporto, vault: firmaVault }[t.tipo](
+            chiave
+          );
+          const id2 = await f.alias((t.tipo === "supporto" ? "" : t.tipo + "/") + ctx.userId);
+          return fine(200, { ticket: await f.emetti({ id: id2 }) });
+        }
         case "plaza":
           return fine(200, await ingressoPubblico2(ctx, t.dati, chiave));
         case "casa":
