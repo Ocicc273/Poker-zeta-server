@@ -53,6 +53,7 @@ export type Catalogo = {
   monete: boolean;
   secondiInvito?: number;
   massimoBot?: number;
+  banchi?: Readonly<Record<Postazione, string>>;
   circuito?: 'sessione' | 'volume';
   arene: readonly string[];
   // Presente solo se il server richiede all'host lo sblocco Journey.

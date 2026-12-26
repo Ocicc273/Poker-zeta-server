@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
 import { autorizzato } from './inviti.js';
 import { SeatGate } from '../game/seat-gate.js';
-import { catalogo, numeri, regole, verifica, Avviso, campi } from './regole.js';
+import { banchi, catalogo, numeri, regole, verifica, Avviso, campi } from './regole.js';
 import {
   type Movimento,
   type Persona,
@@ -384,7 +384,7 @@ export class Lounge {
     const entra = async () => {
       // La verifica non occupa la coda del banco e non ferma una mano altrui.
       // Solo un nuovo host deve aver raggiunto la tappa. Un invito non promuove.
-      if (nuovo && this.opzioni.viaggio) {
+      if (nuovo && this.opzioni.viaggio && q.regole.arena !== banchi[q.regole.numero]) {
         const fatta = ricevuta();
         if (fatta) return fatta;
         verifica(attivo() && !this.inPausa && !this.ha(io.id), 'Controlla il tuo posto prima di creare.');

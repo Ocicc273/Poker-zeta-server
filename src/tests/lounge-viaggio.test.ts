@@ -189,3 +189,50 @@ test('Processo Match · la lettura del livello scaduta si riprende solo per la s
     await b.fine();
   }
 });
+
+test('Lounge · ogni banco L1 appartiene alla sede scelta, nessuna consultazione XP o tappa aggiuntiva', async () => {
+  const sala = new Lounge({ viaggio: true });
+  const c = sala.elenco('host').catalogo;
+  assert(c.banchi && c.tappe);
+  assert.equal(c.arene.length, 41);
+  assert.equal(Object.keys(c.tappe).length, 41);
+  assert.equal(catalogo(false).banchi, undefined);
+  assert.equal(catalogo(true, true).banchi, undefined);
+  const tavoli = new Set<string>();
+  for (const numero of [1, 2, 3, 4] as const) {
+    const p = giocatore(),
+      ospite = giocatore();
+    for (const io of [p, ospite]) sala.presenza(io.id, true);
+    const r = { ...base, numero, arena: c.banchi[numero], privata: numero === 4 };
+    if (numero === 3) r.variante = 'omaha';
+    if (numero === 2)
+      Object.assign(r, {
+        modo: 'sng',
+        ante: 0,
+        banca: false,
+        rientro: false,
+        secondi: c.torneo.secondi,
+        minimo: c.torneo.stack,
+        massimo: c.torneo.stack,
+      });
+    const crea = { tipo: 'crea' as const, regole: r, importo: r.minimo, richiesta: richiesta() };
+    const spenta = new Lounge();
+    spenta.presenza(p.id, true);
+    await assert.rejects(spenta.invia(p, crea));
+    await assert.rejects(sala.invia(p, { ...crea, regole: { ...r, arena: c.banchi[numero === 1 ? 2 : 1] } }));
+    const id = await sala.invia(p, crea, undefined, async () => {
+      throw Error('Nessuna lettura XP per L1');
+    });
+    tavoli.add(id);
+    await sala.invia(ospite, {
+      tipo: 'siedi',
+      id,
+      codice: sala.vista(p.id)!.codice,
+      richiesta: richiesta(),
+      importo: r.massimo,
+    });
+    assert.equal(sala.vista(ospite.id)!.regole.arena, 'poker-lounge-' + numero);
+  }
+  assert.equal(tavoli.size, 4);
+  await sala.ferma();
+});

@@ -37,11 +37,19 @@ export const arene = [
 ] as const;
 export const numeri: readonly Postazione[] = [1, 2, 3, 4];
 export const durataInvito = 120_000;
+// Un ambiente per banco fisico, fuori dalle destinazioni e dalle soglie XP.
+export const banchi = Object.freeze({
+  1: 'poker-lounge-1',
+  2: 'poker-lounge-2',
+  3: 'poker-lounge-3',
+  4: 'poker-lounge-4',
+});
 const viaggio = Object.keys(soglie);
 export const catalogo = (monete: boolean, livelli = false, automatici = false): Catalogo => ({
   monete,
   ...(!monete && automatici ? { massimoBot: BOTS.length } : {}),
   ...(!monete ? { secondiInvito: durataInvito / 1000 } : {}),
+  ...(livelli && !monete ? { banchi } : {}),
   arene: livelli ? viaggio : arene,
   ...(livelli ? { tappe: soglie } : {}),
   livelli: HOLDEM_STAKES,
@@ -87,7 +95,11 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
       !/[\p{Cc}\p{Cf}]/u.test(x.nome),
     'Scegli un nome da 3 a 40 caratteri.',
   );
-  verifica(numeri.includes(x.numero) && intero(x.posti, 2, MAX_SEATS_PRIVATE) && c.arene.includes(x.arena));
+  verifica(
+    numeri.includes(x.numero) &&
+      intero(x.posti, 2, MAX_SEATS_PRIVATE) &&
+      (c.arene.includes(x.arena) || (!!c.banchi && x.arena === c.banchi[x.numero])),
+  );
   verifica([x.privata, x.rientro, x.banca].every((v) => typeof v === 'boolean'));
   verifica(['holdem', 'omaha'].includes(x.variante) && ['ring', 'sng', 'torneo'].includes(x.modo));
   verifica(

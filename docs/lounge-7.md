@@ -185,3 +185,13 @@ Solo con `PZ_LOUNGE_7=practice` si può configurare anche `PZ_LOUNGE_BOT_7=pract
 - Gli ID sono riservati alla singola partita. Il gestore dei turni usa le strategie già presenti nel gioco e attende 900 ms. Non passa alla strategia carte altrui né il mazzo. I bot non usano il Time Bank e non possono ricevere la gestione del tavolo. I posti eliminati restano visibili fino alla fine della pausa per lo showdown.
 - Se tutti si scollegano, il server termina la mano corrente e non ne distribuisce un’altra senza almeno una persona pronta. All’uscita dell’ultima persona il tavolo si chiude. Dopo un riavvio su volume, anche con la capacità ritirata dal catalogo, si completa la partita salvata alle regole iniziali.
 - Verificato con `src/tests/lounge-bot.test.ts` e la build completa su Node 24, compreso il recupero dei turni in SQLite e la separazione fra due partite private parallele. Nessuna modifica al motore.
+
+## Giocare nel punto di ingresso di L1
+
+Il processo di allenamento con `PZ_LOUNGE_7=practice` e `PZ_VIAGGIO_7=livelli` espone al client anche `catalogo.banchi`. I quattro ID `poker-lounge-1` … `poker-lounge-4` appartengono rispettivamente ai banchi Hold’em, tornei, Omaha e privato. Non sono destinazioni del Journey. Restano 41 soglie e 41 ID con un diritto di creazione verificato sul prestigio dell’host.
+
+Il comando di creazione usa il campo `regole.arena` già esistente. `regole` verifica la corrispondenza esatta fra postazione e sede prima di saltare la lettura del prestigio per il solo banco di origine. La stanza continua ad avere ID, codice, capienza, regole di accesso e posti propri. Non si può entrare in una partita riservata tramite il solo ID della scena, né cambiare le regole del banco, né trasformare la visita in uno sblocco. L’archivio SQLite degli allenamenti conserva la sede come le altre proprietà della stanza. Nessuna modifica di schema, di portafoglio o di regole di gioco.
+
+Distribuire prima il client compatibile con le WebP di L1 e `VITE_PZ_VIAGGIO_7=1`. Per disattivare la creazione in sala togliere il flag server dei livelli. Come per le 41 destinazioni, permettere ai tavoli già aperti di terminare prima di tornare a un binario che non conosce gli ID. Non cancellare l’archivio.
+
+Prove in `src/tests/lounge-viaggio.test.ts` su tutti e quattro i banchi, disattivazione e tentativi con numeri scambiati. Al banco 4 un client in vista leggera e uno WebGL hanno condiviso la stessa mano Omaha con ingressi da 3.050 e 4.950 fiches e due posti automatici. Nessun accesso al prestigio e nessuna chiamata economica.
