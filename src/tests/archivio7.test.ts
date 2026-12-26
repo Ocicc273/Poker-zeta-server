@@ -8,15 +8,23 @@ import { banco, attendi } from './partita-locale.js';
 import { configurazione } from '../config/postgres7.js';
 
 test('Archivio 7 · solo server PostgreSQL dedicato', () => {
-  assert.throws(() => configurazione('postgres://pz:abc@127.0.0.1/pz7_archivio_prove', false));
-  assert.throws(() => configurazione('postgres://pz:abc@127.0.0.1/ufficiale', true));
-  assert.throws(() => configurazione('postgres://pz:abc@localhost/pz7_archivio_prove', false));
+  assert.throws(() =>
+    configurazione('postgres://pz:abc@127.0.0.1/pz7_archivio_prove', false),
+  );
+  assert.throws(() =>
+    configurazione('postgres://pz:abc@127.0.0.1/ufficiale', true),
+  );
+  assert.throws(() =>
+    configurazione('postgres://pz:abc@localhost/pz7_archivio_prove', false),
+  );
 });
 test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulazione', async () => {
   const origin = 'https://prova.pz.invalid';
   const dir = mkdtempSync(join(tmpdir(), 'test7-'));
   const deposito = process.env.TEST_PG7;
-  if (deposito && new URL(deposito).hostname !== '127.0.0.1') throw Error('Solo PostgreSQL locale.');
+  if (deposito && new URL(deposito).hostname !== '127.0.0.1')
+    throw Error('Solo PostgreSQL locale.');
+  const tester = randomUUID();
   const b = await banco(() => 0, {
     percorso: '',
     etichetta: '',
@@ -24,6 +32,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     integrata: true,
     cartella: deposito ? undefined : dir,
     deposito,
+    tester,
     vault: true,
   });
   const a = b.apri(),
@@ -32,7 +41,12 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     createHash('sha256')
       .update('pz6.local:' + id)
       .digest('hex');
-  async function invia(utente: typeof a, canale: string, azione: unknown, id?: string) {
+  async function invia(
+    utente: typeof a,
+    canale: string,
+    azione: unknown,
+    id?: string,
+  ) {
     const res = await fetch(b.url + '/permesso/' + canale, {
       method: 'POST',
       headers: {
@@ -51,16 +65,21 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     const Nodo = WebSocket as typeof WebSocket & {
       new (url: string, opt: { headers: { origin: string } }): WebSocket;
     };
-    const ws = new Nodo(b.url.replace('http:', 'ws:') + '/socket.io/?EIO=4&transport=websocket', {
-      headers: { origin },
-    });
+    const ws = new Nodo(
+      b.url.replace('http:', 'ws:') + '/socket.io/?EIO=4&transport=websocket',
+      {
+        headers: { origin },
+      },
+    );
     const p = '/' + canale + ',';
     let esito: any;
     ws.onmessage = (e) => {
       const x = String(e.data);
       if (x[0] === '0') ws.send('40' + p + JSON.stringify(payload));
-      if (x.startsWith('40' + p)) ws.send('42' + p + '1' + JSON.stringify(['richiesta', azione]));
-      if (x.startsWith('43' + p)) esito = JSON.parse(x.slice(x.indexOf('[')))[0];
+      if (x.startsWith('40' + p))
+        ws.send('42' + p + '1' + JSON.stringify(['richiesta', azione]));
+      if (x.startsWith('43' + p))
+        esito = JSON.parse(x.slice(x.indexOf('[')))[0];
     };
     try {
       await attendi(() => !!esito, canale);
@@ -72,9 +91,17 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
   }
   try {
     await b.avvia();
-    const servizi = (await (await fetch(b.url + '/readyz')).json()) as Record<string, boolean>;
+    const servizi = (await (await fetch(b.url + '/readyz')).json()) as Record<
+      string,
+      boolean
+    >;
     assert.ok(servizi.archivio && servizi.vault);
-    async function abito(persona: typeof a, richiesta: unknown, status = 200, reparto = 'guardaroba') {
+    async function abito(
+      persona: typeof a,
+      richiesta: unknown,
+      status = 200,
+      reparto = 'guardaroba',
+    ) {
       const res = await fetch(b.url + '/permesso/' + reparto, {
         method: 'POST',
         headers: {
@@ -87,6 +114,17 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       assert.equal(res.status, status);
       return res.ok ? res.json() : null;
     }
+    const riservato = b.apri(tester);
+    const speciale = await abito(riservato, {
+      modello: 'bouncer',
+      versione: 0,
+    });
+    assert.ok(
+      speciale.provaModelli.includes('onyx') &&
+        speciale.provaModelli.length > 30,
+    );
+    assert.equal(speciale.modello, 'bouncer');
+    assert.equal((await abito(a, null)).provaModelli, undefined);
     await abito(a, { modello: 'bouncer', versione: 0 }, 403);
     await abito(a, { modello: 'onyx', versione: 0 }, 403);
     assert.deepEqual(await abito(a, { modello: 'ocicc', versione: 0 }), {
@@ -119,13 +157,15 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     };
     async function twister(prima: boolean) {
       const ws = new SocketTest(
-        b.url.replace('http:', 'ws:') + '/allenamento-7/socket.io/?EIO=4&transport=websocket',
+        b.url.replace('http:', 'ws:') +
+          '/allenamento-7/socket.io/?EIO=4&transport=websocket',
         { headers: { origin } },
       );
       let esito: any;
       ws.onmessage = (e) => {
         const m = String(e.data);
-        if (m.startsWith('0')) ws.send('40' + JSON.stringify({ token: a.token, twister: 2000 }));
+        if (m.startsWith('0'))
+          ws.send('40' + JSON.stringify({ token: a.token, twister: 2000 }));
         if (m.startsWith('42')) {
           const [k, v] = JSON.parse(m.slice(2));
           if (k === 'tw:stato' && Boolean(v.view.handId) !== prima) esito = v;
@@ -137,6 +177,144 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       } finally {
         ws.close();
       }
+    }
+    const wsList: WebSocket[] = [];
+    const canale = (utente: typeof a, canale: string, opts: object) => {
+      const prefix = canale ? '/' + canale + ',' : '';
+      const dati: any[] = [];
+      const s = new SocketTest(
+        b.url.replace('http:', 'ws:') +
+          (canale ? '' : '/allenamento-7') +
+          '/socket.io/?EIO=4&transport=websocket',
+        { headers: { origin } },
+      );
+      wsList.push(s);
+      s.onmessage = (e) => {
+        const m = String(e.data);
+        if (m.startsWith('0'))
+          s.send(
+            '40' +
+              prefix +
+              JSON.stringify({
+                ...opts,
+                ...(!canale && { token: utente.token }),
+              }),
+          );
+        if (m.startsWith('42' + prefix))
+          dati.push(JSON.parse(m.slice(2 + prefix.length)));
+      };
+      return {
+        s,
+        dati,
+        ultimo: () => dati.at(-1)?.[1],
+        azione: (nome: string, d: object) =>
+          s.send('42' + prefix + JSON.stringify([nome, d])),
+      };
+    };
+    const amici = [a, d, riservato];
+    try {
+      const invito = { modo: 'invita', ingresso: 2000 };
+      const h = canale(a, '', { tris: invito });
+      await attendi(() => !!h.ultimo()?.codice, 'codice tris');
+      const entra = { ...invito, modo: 'entra', codice: h.ultimo().codice };
+      const gioco = [
+        h,
+        ...amici.slice(1).map((u) => canale(u, '', { tris: entra })),
+      ];
+      await attendi(
+        () => gioco.every((g) => !!g.ultimo()?.scala),
+        'Tre giocatori',
+      );
+      assert.equal(new Set(gioco.map((g) => g.ultimo().quota)).size, 1);
+      const round = h.ultimo().round;
+      gioco[1].s.close();
+      gioco[1] = canale(d, '', { tris: entra });
+      await attendi(
+        () => gioco.every((g) => !!g.ultimo()?.view?.handId),
+        'Prima mano comune',
+        7200,
+      );
+      assert.equal(
+        new Set(gioco.map((g) => g.ultimo().view.yourPlayerId)).size,
+        3,
+      );
+      for (const g of gioco) {
+        const { view, round: r } = g.ultimo();
+        assert.equal(round, r);
+        assert.equal(view.players.filter((p: any) => p.isBot).length, 0);
+        assert.equal(view.players.filter((p: any) => p.holeCards).length, 1);
+      }
+      const attivo = gioco.find((g) => g.ultimo().view.isYourTurn)!;
+      const prima = attivo.ultimo().revisione;
+      const fold = attivo
+        .ultimo()
+        .view.availableActions.find(
+          (a: any) => a.type.toLowerCase() === 'fold',
+        );
+      assert.ok(fold);
+      attivo.azione('tw:azione', { tipo: fold.type, round, revisione: prima });
+      await attendi(
+        () => attivo.ultimo().revisione > prima,
+        'Turno sincronizzato',
+      );
+      for (const tavolo of ['roulette1', 'blackjack2']) {
+        const sedi = await Promise.all(
+          amici.map(async (u) =>
+            canale(u, 'tavoli-l2', {
+              ...(await abito(u, null, 200, 'vault')),
+              tavolo,
+            }),
+          ),
+        );
+        await attendi(
+          () => sedi.every((v) => v.ultimo()?.posti?.length === 3),
+          'Postazioni condivise',
+        );
+        const prima = sedi[0].ultimo(),
+          m = { tipo: 'Punta', rev: prima.rev, zona: 'rosso', posta: 2 };
+        sedi[0].azione('mossa', m);
+        sedi[0].azione('mossa', m);
+        await attendi(
+          () => sedi[1].ultimo()?.fase === 'puntate',
+          'Avvio tavolo',
+        );
+        assert.equal(
+          sedi[1].ultimo().posti.find((p: any) => p.posto === prima.io).punti,
+          prima.posti.find((p: any) => p.posto === prima.io).punti - 2,
+        );
+        sedi[0].s.close();
+        sedi[0] = canale(a, 'tavoli-l2', {
+          ...(await abito(a, null, 200, 'vault')),
+          tavolo,
+        });
+        await attendi(
+          () => sedi[0].ultimo()?.io === prima.io,
+          'Recupero posto',
+        );
+        await attendi(
+          () =>
+            sedi.every((v) =>
+              ['turno', 'risultati'].includes(v.ultimo()?.fase),
+            ),
+          'Scadenza tavolo',
+          16000,
+        );
+        if (
+          tavolo.startsWith('blackjack') &&
+          sedi[0].ultimo().fase === 'turno'
+        ) {
+          sedi[0].azione('mossa', { tipo: 'Stai', rev: sedi[0].ultimo().rev });
+          await attendi(
+            () => sedi.every((v) => v.ultimo().fase === 'risultati'),
+            'Esito blackjack',
+          );
+        }
+        assert.deepEqual(sedi[0].ultimo().storico, sedi[2].ultimo().storico);
+        assert.ok(sedi[1].ultimo().storico.length);
+        for (const g of sedi) g.s.close();
+      }
+    } finally {
+      for (const s of wsList) s.close();
     }
     const intro = await twister(true),
       gioco = await twister(false);
@@ -163,15 +341,25 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     });
     assert.equal(installati.saldo, saldo - 10000);
     assert.deepEqual(installati.posti, { maze: 2 });
+    assert.deepEqual(
+      (await abito(a, null, 200, 'interno')).scaffale,
+      installati,
+    );
     await b.ferma();
     await b.avvia();
     assert.deepEqual(await shop(null), installati);
     assert.deepEqual((await abito(d, null, 200, 'emporio')).posti, {});
     assert.deepEqual(await abito(a, null), { versione: 1, modello: 'ocicc' });
     assert.deepEqual(await abito(d, null), { versione: 0, modello: null });
-    assert.deepEqual((await invia(a, 'album', { azione: 'collega' })).voci, voci);
+    assert.deepEqual(
+      (await invia(a, 'album', { azione: 'collega' })).voci,
+      voci,
+    );
     assert.deepEqual((await invia(d, 'album', { azione: 'collega' })).voci, []);
-    assert.equal((await invia(a, 'vault', { tipo: 'leggi' })).stato.versione, sim.stato.versione);
+    assert.equal(
+      (await invia(a, 'vault', { tipo: 'leggi' })).stato.versione,
+      sim.stato.versione,
+    );
     assert.equal(b.incassi.length + b.rientri.length, 0);
   } finally {
     await b.fine();

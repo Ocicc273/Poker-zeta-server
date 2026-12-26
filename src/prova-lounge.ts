@@ -31,7 +31,9 @@ const sala = new Lounge({
   archivio: allenamento(config.db, Date.now, { ripresa: config.ripresa, etichetta: config.etichetta }),
 });
 import { twisterProva } from './twister-prova.js';
+import {trisProva} from './tris-prova.js';
 const twister = twisterProva();
+const tris=mondo&&cartellaProva?trisProva(cartellaProva.file,copia?.conferma):undefined;
 const canale = new CanaleLounge(sala);
 let chiusura = false;
 const pronto = () =>
@@ -92,6 +94,11 @@ io.use(async (socket, next) => {
 io.on('connection', (socket) => {
   const p = socket.data.player as AuthenticatedPlayer;
   const apertura = socket.handshake.auth;
+  if (apertura.tris!==undefined){
+    if(tris)tris.collega(socket,p.userId,p.username??'Giocatore',apertura.tris);
+    else socket.disconnect(true);
+    return;
+  }
   if (mondo && apertura.twister !== undefined) {
     twister.collega(socket, p.userId, p.username ?? 'Giocatore', apertura.twister);
     return;
@@ -146,6 +153,7 @@ async function ferma() {
     await canale.ferma();
   } finally {
     io.disconnectSockets(true);
+    tris?.ferma();
     twister.ferma();
     try {
       await Promise.all([io.close(), mondo?.chiudi()]);

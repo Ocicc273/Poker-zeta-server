@@ -123,6 +123,13 @@ export async function remoto7(url: string, locale: boolean) {
       },
       async avvia() {
         await salva();
+        // Verifica il contenuto effettivo della revisione appena scritta, sotto il lock di istanza.
+        const verifica = await pg.query(
+          'SELECT revisione=$1 AND plaza=$2 AND lounge=$3 AS uguali FROM sala_prova_7.archivi WHERE singolo',
+          [versione,readFileSync(volume.file),readFileSync(volume.lounge)]
+        );
+        if(verifica.rows[0]?.uguali!==true) throw Error('Rilettura archivio fallita');
+        console.log('PZ7 verifica scrittura e rilettura PostgreSQL OK');
         attivo = true;
         timer = setInterval(() => {
           if (inCorso || guasto || termina) return;
