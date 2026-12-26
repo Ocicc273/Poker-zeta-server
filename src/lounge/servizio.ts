@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { autorizzato } from './inviti.js';
 import { SeatGate } from '../game/seat-gate.js';
 import { catalogo, numeri, regole, verifica, Avviso, campi } from './regole.js';
 import {
@@ -163,6 +164,12 @@ export class Lounge {
       }),
     };
   }
+  // Solo per una connessione che ha già verificato il codice e il permesso.
+  accesso(io: string, id: string) {
+    const s = this.perId(id),
+      ora = this.ora();
+    return s?.regole.soloInvitati && autorizzato(s, io, ora) ? sintesi(s, ora) : null;
+  }
   dettaglio(io: string, q: Cerca) {
     campi(q, 'codice id');
     verifica(
@@ -174,8 +181,9 @@ export class Lounge {
       (s) =>
         s.codice === q.codice || (s.id === q.id && (!s.regole.privata || s.posti.some((p) => p.id === io))),
     );
-    verifica(s, 'Tavolo non disponibile.');
-    return sintesi(s, this.ora());
+    const tempo = this.ora();
+    verifica(s && autorizzato(s, io, tempo), 'Tavolo non disponibile.');
+    return sintesi(s, tempo);
   }
   vista(io: string, osserva?: string) {
     const s = this.mio(io) ?? (osserva && this.perId(osserva));

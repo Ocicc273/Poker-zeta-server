@@ -1,3 +1,4 @@
+import { autorizzato, gestisciInvito, pulisciInviti, verificaInviti, type Invito } from './inviti.js';
 import { randomUUID, randomInt } from 'node:crypto';
 import {
   startHand,
@@ -35,6 +36,7 @@ export type Stato = {
   regole: Regole;
   posti: Posto[];
   eliminati: string[];
+  inviti?: Invito[];
   inizio: number | null;
   prossimo: number | null;
   scadenza: number | null;
@@ -156,7 +158,15 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
   return {
     ...sintesi(s, ora),
     spettatore,
-    ...(spettatore ? {} : { io, codice: s.codice }),
+    ...(spettatore ? {} : { io }),
+    ...(!spettatore && (!s.regole.soloInvitati || io === s.host) ? { codice: s.codice } : {}),
+    ...(!spettatore && s.regole.soloInvitati && io === s.host
+      ? {
+          inviti: (s.inviti ?? [])
+            .filter((i) => i.scade > ora)
+            .map(({ per, riferimento }) => ({ per, riferimento })),
+        }
+      : {}),
     host: s.host,
     posti,
     versione: s.versione,
@@ -169,6 +179,7 @@ export function totale(s: Stato) {
   return s.posti.reduce((n, p) => n + p.stack, 0);
 }
 export function controlla(s: Stato, prima: number, movimenti: Movimento[]) {
+  verificaInviti(s);
   const seduti = new Set(s.posti.map((p) => p.id));
   verifica(
     seduti.size === s.posti.length &&
@@ -260,8 +271,10 @@ function libera(s: Stato, movimenti: Movimento[], ora: number) {
     s.posti.splice(s.posti.indexOf(p), 1);
   }
   // Nessun potere economico passa al nuovo referente.
-  if (s.posti.length && !s.posti.some((p) => p.id === s.host))
+  if (s.posti.length && !s.posti.some((p) => p.id === s.host)) {
+    delete s.inviti;
     s.host = (s.posti.find((p) => p.assente === null) ?? s.posti[0]!).id;
+  }
   if (s.regole.modo === 'ring' && s.inizio !== null && pronti(s).length >= 2 && !s.prossimo)
     s.prossimo = ora + attesa(s);
   if (s.posti.length === 0) s.prossimo = null;
@@ -285,6 +298,7 @@ export function presente(s: Stato, id: string, connesso: boolean, ora: number) {
     s.prossimo = ora + attesa(s);
 }
 export function scaduto(s: Stato, ora: number) {
+  if (s.inviti?.some((i) => i.scade <= ora)) return true;
   if ((s.scadenza !== null && ora >= s.scadenza) || (s.prossimo !== null && ora >= s.prossimo)) return true;
   return (
     !inGioco(s) &&
@@ -320,6 +334,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
         !p && s.posti.length < r.posti && !s.vincitore && (r.modo === 'ring' || s.inizio === null),
         'Tavolo chiuso o completo.',
       );
+      verifica(q.tipo === 'crea' || autorizzato(s, io.id, ora), 'Invito personale assente o scaduto.');
       verifica(!s.eliminati.includes(io.id), 'Questo tavolo non consente il riacquisto.');
       verifica(intero(q.importo, r.minimo, r.massimo), 'Scegli un ingresso consentito.');
       const posto = Array.from({ length: r.posti }, (_, i) => i).find(
@@ -338,6 +353,10 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
     } else {
       verifica(p && (!p.uscita || q.tipo === 'azione' || q.tipo === 'tempo'), 'Non hai un posto attivo.');
       switch (q.tipo) {
+        case 'autorizza':
+        case 'revoca':
+          gestisciInvito(s, io.id, q, ora);
+          break;
         case 'pronto':
           campi(q, 'tipo richiesta id');
           p.pronto = true;
@@ -399,6 +418,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
     }
   }
   libera(s, movimenti, ora);
+  pulisciInviti(s, ora);
   controlla(s, prima, movimenti);
   return movimenti;
 }

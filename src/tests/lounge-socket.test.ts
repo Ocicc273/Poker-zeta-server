@@ -30,6 +30,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
     async function connetti(uid: string, soloElenco = false) {
       const ws = new WebSocket(uri);
       let bacheca = '';
+      const ingressi: unknown[] = [];
       aperti.push(ws);
       let i = 0,
         aperto = false,
@@ -45,6 +46,7 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
           const [k, v] = JSON.parse(msg.slice(2));
           if (k === c.elenco) bacheca = JSON.stringify(v.tavoli);
           if (k === c.partita) vista = v;
+          if (k === c.accesso) ingressi.push(v);
           if (k === c.emote) gesto = v.gesto;
         }
         if (msg.startsWith('43')) {
@@ -67,8 +69,52 @@ test('Lounge · più gruppi Socket.IO, privacy, emote, sostituzione del socket e
         });
       const fai = (d: object) => invia(c.richiesta, { richiesta: randomUUID(), ...d });
       assert((await invia(soloElenco ? c.bacheca : c.segui, null)).ok);
-      return { ws, invia, fai, bacheca: () => bacheca, v: (): Quadro => vista!, gesto: () => gesto };
+      return {
+        ws,
+        invia,
+        fai,
+        ingressi,
+        bacheca: () => bacheca,
+        v: (): Quadro => vista!,
+        gesto: () => gesto,
+      };
     }
+    const solo = await connetti(randomUUID()),
+      ospite = randomUUID(),
+      altro = randomUUID(),
+      autorizzato = await connetti(ospite),
+      giaSeduto = await connetti(altro),
+      passanteSenzaPermesso = await connetti(randomUUID());
+    assert(
+      (
+        await solo.fai({
+          tipo: 'crea',
+          regole: { ...base, numero: 4, privata: true, soloInvitati: true },
+          importo: 3400,
+        })
+      ).ok,
+    );
+    const riservato = solo.v().id,
+      chiave = { codice: solo.v().codice };
+    const riferimento = randomUUID();
+    assert((await solo.fai({ tipo: 'autorizza', id: riservato, per: ospite, richiesta: riferimento })).ok);
+    assert(!(await passanteSenzaPermesso.invia(c.dettaglio, chiave)).ok);
+    const s = await autorizzato.invia(c.dettaglio, chiave);
+    assert(s.ok);
+    assert((await solo.fai({ tipo: 'autorizza', id: riservato, per: altro })).ok);
+    assert((await giaSeduto.fai({ tipo: 'siedi', id: riservato, ...chiave, importo: 4050 })).ok);
+    await attendi(() => autorizzato.ingressi.length === 1);
+    assert.deepEqual(autorizzato.ingressi[0], {
+      id: riservato,
+      s: { ...(s.valore as object), presenti: 2, stato: 'attesa' },
+    });
+    assert((await solo.fai({ tipo: 'revoca', id: riservato, riferimento })).ok);
+    await attendi(() => autorizzato.ingressi.length === 2);
+    assert.deepEqual(autorizzato.ingressi[1], { id: riservato, s: null });
+    assert.deepEqual(passanteSenzaPermesso.ingressi, []);
+    assert.deepEqual(giaSeduto.ingressi, []);
+    assert((await giaSeduto.fai({ tipo: 'esci', id: riservato })).ok);
+    assert((await solo.fai({ tipo: 'esci', id: riservato })).ok);
     const uid = randomUUID(),
       x = await connetti(uid),
       y = await connetti(randomUUID()),

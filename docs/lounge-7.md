@@ -55,3 +55,18 @@ La bacheca conserva i quattro ingressi, sceglie in ordine il proprio tavolo, una
 Per l'allenamento con volume, il primo avvio aggiunge la tabella `parallele`. Le sessioni esistenti in `tavoli` mantengono dati e chiavi. In presenza di repliche attive la revisione SQLite passa a 2 nella stessa transazione. Questo impedisce al server precedente di ignorare una partita attiva. Ritorna a 1 alla chiusura dell'ultima replica. Prima di ridurre il limite o ripristinare il codice precedente, terminare le sessioni e fermare l'unico processo. Non modificare la revisione manualmente.
 
 Verifiche locali con 24 identità divise fra otto partite, due gruppi privati, scadenze dei turni, riavvio e riduzione della capienza. Controllati anche invio selettivo dei gesti, spettatore sulla seconda partita e riepiloghi tramite Socket.IO. La prova logica non stabilisce un limite di utenti per Railway.
+
+## Tavoli con invito personale
+
+In allenamento la bacheca espone `catalogo.secondiInvito`. Il titolare può scegliere `privata: true, soloInvitati: true` alla creazione. La modalità è facoltativa, solo in fiches e assente dal catalogo con contabilità abilitata. I tavoli precedenti restano pubblici o privati con codice.
+
+1. Il client verifica l’amicizia tramite il canale abituale. L’host invia `autorizza` con ID partita, destinatario e UUID della richiesta. Il server accetta dal solo titolare e non riceve importi. Il permesso dura al massimo 120 secondi e non prenota il posto. La lista è limitata a 12 destinatari distinti per tavolo.
+2. Il codice passa nel canale privato tra i due amici. Il server non trasmette rubrica, permessi o codice agli altri partecipanti. Verifica sia la consultazione che la richiesta di sedersi, usando l’identità della connessione e l’orologio del processo. La semplice conoscenza del codice è insufficiente.
+3. Il destinatario sceglie il proprio ingresso. L’autorizzazione si consuma con il posto. L’host può fare `revoca` sul riferimento preciso, anche dopo aver ricevuto la risposta dell’amico, finché l’amico non si è seduto. Una revoca per un riferimento vecchio non annulla un invito più recente.
+4. Le autorizzazioni decadono anche al cambio di host e all’avvio di tornei e Sit & Go. L’eventuale copia locale in SQLite è soggetta alla stessa scadenza. Nessun aggiornamento dello schema. Per tornare a un server che non conosce questa regola chiudere prima i tavoli su invito. Evitare versioni miste o la modifica manuale dei salvataggi.
+
+L’identità autorizzata può entrare anche se il messaggio privato non è arrivato, purché conosca il codice e il permesso sia valido. Il servizio non importa il grafo degli amici. Il client tenta il ritiro se il messaggio fallisce o l’invito è rifiutato. Se il collegamento è interrotto rimangono la verifica dei permessi pendenti e la scadenza lato server. Nessun permesso è trasferibile. Il codice non è una credenziale dell’account.
+
+La suite in `src/tests/lounge-inviti.test.ts` copre anche due ingressi simultanei sull’ultimo posto, con importi diversi e controllo della somma degli stack.
+
+Quando la consultazione privata ha successo, il server conserva sul socket soltanto l’ultimo riferimento della consultazione e il riepilogo già inviato. L’evento `lounge:admission` aggiorna i posti disponibili o comunica la perdita dell’accesso prima della conferma. Non contiene carte, nomi, codici o riferimenti di altri inviti. Dopo una disconnessione occorre ricontrollare il codice. Il comando di ingresso verifica il permesso anche se l’evento non è stato consegnato.

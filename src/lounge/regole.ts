@@ -34,8 +34,10 @@ export const arene = [
   'tokyo',
 ] as const;
 export const numeri: readonly Postazione[] = [1, 2, 3, 4];
+export const durataInvito = 120_000;
 export const catalogo = (monete: boolean): Catalogo => ({
   monete,
+  ...(!monete ? { secondiInvito: durataInvito / 1000 } : {}),
   arene,
   livelli: HOLDEM_STAKES,
   tempi: [10, 15, 20, 25],
@@ -65,9 +67,14 @@ export function campi(x: unknown, nomi: string) {
 export function regole(x: Regole, monete: boolean): Regole {
   campi(
     x,
-    'numero nome privata posti variante modo valuta livello minimo massimo ante secondi banca rientro arena',
+    'numero nome privata soloInvitati posti variante modo valuta livello minimo massimo ante secondi banca rientro arena',
   );
   const c = catalogo(monete);
+  verifica(
+    x.soloInvitati === undefined ||
+      (x.soloInvitati === true && x.privata === true && x.valuta === 'fiches' && !!c.secondiInvito),
+    'Accesso riservato non disponibile.',
+  );
   verifica(
     typeof x.nome === 'string' &&
       x.nome.trim().length >= 3 &&

@@ -9,6 +9,7 @@ type Utente = {
   socket: Socket;
   io: Persona;
   osserva?: string;
+  proposta?: { id: string; firma: string };
   partita?: string;
   elenco?: string;
 };
@@ -85,6 +86,16 @@ export class CanaleLounge {
       !elenco.tavoli.some((t) => t.sala?.id === u.osserva || t.altre?.some((a) => a.id === u.osserva))
     )
       u.osserva = undefined;
+    if (mio || u.osserva) u.proposta = undefined;
+    if (u.proposta && (!cambiata || cambiata === u.proposta.id)) {
+      const { id } = u.proposta;
+      const s = this.sala.accesso(u.io.id, id);
+      const firma = JSON.stringify(s);
+      if (firma !== u.proposta.firma) {
+        u.socket.emit(comandi.accesso, { id, s });
+        u.proposta = s ? { id, firma } : undefined;
+      }
+    }
     const partita = mio?.id ?? u.osserva;
     if (cambiata === undefined || partita !== u.partita || partita === cambiata) {
       u.partita = partita;
@@ -152,7 +163,10 @@ export class CanaleLounge {
     registra(comandi.chiudi, chiudi);
     registra(comandi.dettaglio, (q, l) => {
       verifica(++l.codici <= 8, 'Troppi tentativi. Attendi qualche secondo.');
-      return this.sala.dettaglio(io.id, q);
+      const s = this.sala.dettaglio(io.id, q);
+      u.proposta =
+        s.regole.soloInvitati && !this.sala.ha(io.id) ? { id: s.id, firma: JSON.stringify(s) } : undefined;
+      return s;
     });
     registra(comandi.guarda, (id) => {
       if (id !== null) {

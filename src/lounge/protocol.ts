@@ -7,6 +7,7 @@ export const comandi = {
   segui: 'lounge:watch',
   elenco: 'lounge:board',
   dettaglio: 'lounge:inspect',
+  accesso: 'lounge:admission',
   richiesta: 'lounge:request',
   partita: 'lounge:table',
   attesa: 'lounge:notice',
@@ -20,6 +21,7 @@ export type Regole = {
   numero: Postazione;
   nome: string;
   privata: boolean;
+  soloInvitati?: true;
   posti: number;
   variante: 'holdem' | 'omaha';
   modo: Modalita;
@@ -42,6 +44,7 @@ export type Catalogo = {
     maxBuyIn: number;
   }[];
   monete: boolean;
+  secondiInvito?: number;
   arene: readonly string[];
   tempi: readonly number[];
   riserva: number;
@@ -69,6 +72,7 @@ export type Banco = {
 export type Board = { tavoli: Banco[]; catalogo: Catalogo };
 export type Quadro = Sintesi & {
   codice?: string;
+  inviti?: { per: string; riferimento: string }[];
   io?: string;
   host: string;
   versione: number;
@@ -92,6 +96,8 @@ export type Richiesta = { richiesta: string } & (
   | { tipo: 'crea'; regole: Regole; importo: number }
   | ({ id: string } & (
       | { tipo: 'siedi'; codice?: string; importo: number }
+      | { tipo: 'autorizza'; per: string }
+      | { tipo: 'revoca'; riferimento: string }
       | { tipo: 'pronto' | 'inizia' | 'esci' }
       | { tipo: 'tempo'; mano: string; versione: number }
       | { tipo: 'ricarica'; importo: number }
