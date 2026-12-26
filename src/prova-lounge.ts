@@ -12,6 +12,9 @@ import { progressoOspitante } from './journey/accesso.js';
 import { ConfermeViaggio } from './journey/rinnovo.js';
 
 const config = allenamentoSeparato(process.env);
+const mondo = process.env.PZ7_COLLAUDO === 'temporaneo'
+  ? (await import('../staging/plaza-7.mjs')).collaudo(config.origini)
+  : undefined;
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
 const sala = new Lounge({
   viaggio: config.viaggio,
@@ -21,18 +24,26 @@ const sala = new Lounge({
 });
 const canale = new CanaleLounge(sala);
 let chiusura = false;
-const pronto = () => !chiusura && sala.pronta();
+const pronto = () => !chiusura && sala.pronta() && (!mondo || mondo.pronto());
 const http = createServer((req, res) => {
+  if (mondo && req.url?.startsWith('/permesso/')) {
+    void mondo.permesso(req, res).catch(() => res.destroy());
+    return;
+  }
   if (
     (req.method === 'GET' || req.method === 'HEAD') &&
     ['/health', '/readyz', '/readyz/lounge'].includes(req.url ?? '')
   ) {
     const disponibile = pronto();
+    if (mondo && req.headers.origin && config.origini.includes(req.headers.origin)) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.writeHead(req.url === '/health' || disponibile ? 200 : 503, {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
     });
-    res.end(JSON.stringify({ servizio: 'lounge', valuta: 'fiches', pronto: disponibile }));
+    res.end(JSON.stringify({ servizio: mondo ? 'plaza-lounge-7' : 'lounge', valuta: 'fiches', pronto: disponibile }));
     return;
   }
   res.writeHead(404);
@@ -87,18 +98,31 @@ io.on('connection', (socket) => {
 });
 
 await canale.avvia();
-http.listen({ host: config.host, port: config.port }, () =>
+// I due motori Socket.IO ricevono soltanto i propri upgrade, così nessuno
+// dei due può chiudere per errore una connessione in corso sull’altro.
+const porta = mondo ? createServer((req, res) => http.emit('request', req, res)) : http;
+if (mondo) {
+  porta.on('upgrade', (req, socket, head) => {
+    const path = req.url?.split('?')[0];
+    const gestore = path === '/socket.io/' ? mondo.canale :
+      path === '/allenamento-7/socket.io/' ? http : null;
+    if (!gestore || !pronto()) socket.destroy();
+    else gestore.emit('upgrade', req, socket, head);
+  });
+}
+porta.listen({ host: config.host, port: config.port }, () =>
   console.log('Poker Lounge pronta · sole fiches di allenamento.'),
 );
 async function ferma() {
   if (chiusura) return;
   chiusura = true;
+  if (mondo) porta.close();
   io.emit(comandi.pausa);
   try {
     await canale.ferma();
   } finally {
     io.disconnectSockets(true);
-    await io.close();
+    await Promise.all([io.close(), mondo?.chiudi()]);
   }
 }
 process.once('SIGINT', () => void ferma());

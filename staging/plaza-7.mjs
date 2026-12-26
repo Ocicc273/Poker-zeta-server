@@ -1,0 +1,3713 @@
+// servizi/plaza/prova-integrata.ts
+import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+
+// src/features/plaza/conferma.ts
+function codiceConferma(v) {
+  if (v === void 0) return;
+  if (typeof v !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v))
+    throw Error("Richiesta di presenza non valida");
+  return v;
+}
+var CONFERMA = "presenza:verifica";
+
+// src/features/residence/pianta.ts
+var salone = { sinistra: 12.22, destra: 27.74, fondo: 6.62, vetri: 20.48, y: -3.78 };
+var scala = { x: 13.42, r: 1.064, da: 1.17, a: 8.73, n: 21 };
+var ingressoCasa = { x: 20.48, z: 15.26, yaw: Math.PI + 0.073 };
+var discesa = (z) => Math.min(1, Math.max(0, (z - scala.da) / (scala.a - scala.da)));
+function quota(x, z) {
+  if (x >= salone.sinistra && x <= scala.x + scala.r + 0.14 && z > scala.da)
+    return discesa(z) * salone.y;
+  return x >= salone.sinistra && z > salone.fondo - 0.15 ? salone.y : 0;
+}
+function interno(x, z, r2) {
+  if (Math.abs(x - scala.x) < scala.r - r2 && z > -0.1 && z < scala.a + 1.5) return true;
+  return x > salone.sinistra + r2 && x < salone.destra - r2 && z < salone.vetri - r2 && z > salone.fondo + r2 && (x > scala.x + scala.r + 0.13 + r2 || z > scala.a + r2);
+}
+var iniziali = {
+  surface: 0,
+  plan: 0,
+  accent: 0,
+  lamps: true,
+  foliage: 0,
+  ambience: 0
+};
+var catalogo = {
+  giada: {
+    nome: "Giada",
+    categoria: "Verde",
+    asset: "giada-2.glb",
+    r: 0.5,
+    h: 1.55,
+    uso: "Fioriera",
+    zona: "vetri",
+    prezzo: null
+  },
+  meridiana: {
+    nome: "Meridiana",
+    categoria: "Luci",
+    asset: "meridiana-2.glb",
+    r: 0.36,
+    h: 1.66,
+    uso: "Luce da lettura",
+    zona: "salotto",
+    prezzo: null
+  },
+  selene: {
+    nome: "Selene",
+    categoria: "Tavolini",
+    asset: "selene-2.glb",
+    r: 0.6,
+    h: 0.51,
+    uso: "Tavolino da salotto",
+    zona: "salotto",
+    prezzo: null
+  },
+  lapis: {
+    nome: "Lapis",
+    categoria: "Sedute",
+    asset: "lapis-2.glb",
+    r: 0.47,
+    h: 0.48,
+    uso: "Siediti",
+    zona: "salotto",
+    prezzo: null
+  }
+};
+var dotazione = Object.keys(catalogo);
+function originale() {
+  return {
+    finiture: { ...iniziali },
+    arredi: [
+      { id: "giada", x: 13.5, z: 19.5, giro: 0, variante: 0 },
+      { id: "meridiana", x: 18.75, z: 19.25, giro: 4, variante: 0 },
+      { id: "selene", x: 16.5, z: 18.5, giro: 1, variante: 0 },
+      { id: "lapis", x: 15, z: 18, giro: 4, variante: 0 }
+    ]
+  };
+}
+function materiali(d) {
+  if (!d || typeof d !== "object") return;
+  const { surface, plan, accent, lamps, foliage, ambience } = d;
+  if (typeof lamps !== "boolean" || [surface, plan, accent, foliage, ambience].some(
+    (n, i) => !Number.isInteger(n) || n < 0 || n >= [3, 3, 4, 3, 4][i]
+  ))
+    return;
+  return { surface, plan, accent, lamps, foliage, ambience };
+}
+function inZona(p) {
+  const ing = catalogo[p.id];
+  if (!ing) return false;
+  const m = ing.r + 0.08;
+  return p.z <= salone.vetri - m && p.z >= (ing.zona === "vetri" ? 17.5 : 15.42) + m && p.x >= salone.sinistra + m && (p.x <= 19.91 - m || p.x >= 21.12 + m && p.x <= 24.28 - m && p.z >= 18 + m);
+}
+function convalida(d, posseduti = dotazione) {
+  if (!d || typeof d !== "object") return;
+  const { arredi, finiture } = d;
+  const f = materiali(finiture);
+  if (!f || !Array.isArray(arredi) || arredi.length !== posseduti.length) return;
+  const lista = [];
+  for (const a of arredi) {
+    if (!a || !Object.hasOwn(catalogo, a.id) || !posseduti.includes(a.id)) return;
+    const { id: id2, x, z, giro, variante } = a;
+    if (!Number.isInteger(x * 4) || !Number.isInteger(z * 4) || typeof x !== "number" || typeof z !== "number" || !Number.isInteger(giro) || giro < 0 || giro > 7 || !Number.isInteger(variante) || variante < 0 || variante > 2)
+      return;
+    const p = { id: id2, x, z, giro, variante };
+    if (!inZona(p) || lista.some(
+      (m) => m.id === id2 || Math.hypot(x - m.x, z - m.z) < catalogo[id2].r + catalogo[m.id].r + 0.15
+    ))
+      return;
+    lista.push(p);
+  }
+  const seduta = lista.find((m) => m.id === "lapis");
+  if (seduta) {
+    const angolo = seduta.giro * Math.PI / 4;
+    const x = seduta.x + Math.sin(angolo) * 1.13, z = seduta.z + Math.cos(angolo) * 1.13;
+    if (!interno(x, z, 0.49) || lista.some((a) => a !== seduta && Math.hypot(a.x - x, a.z - z) < catalogo[a.id].r + 0.48) || x > 24.4 && z < 18.9 || z < 15.2)
+      return;
+  }
+  return { arredi: lista, finiture: f };
+}
+function occupato(casa, x, z) {
+  return casa.arredi.some((m) => Math.hypot(m.x - x, m.z - z) < catalogo[m.id].r + 0.395);
+}
+
+// src/features/plaza/piani.ts
+var ingresso = { x: -1.04, z: 6.62, yaw: Math.PI - 0.094 };
+var ascensore = { x: 5.61, z: -4.46 };
+var piano = {
+  accesso: "pubblico",
+  carico: "su ingresso",
+  ingresso: ascensore,
+  spawn: ingresso,
+  permessi: ["presenza", "gruppo"]
+};
+var piani = [
+  {
+    ...piano,
+    id: "plaza",
+    name: "Zeta Plaza",
+    icon: "orbit",
+    activity: "The Journey · Reception · Lounge",
+    mete: ["journey", "map", "radio", "arcade"],
+    audio: "plaza",
+    istanza: "atrio"
+  },
+  {
+    ...piano,
+    id: "club",
+    name: "Poker Lounge",
+    icon: "club",
+    activity: "Quattro tavoli · Academy · Amici",
+    spawn: { x: 0, z: 7.64, yaw: Math.PI },
+    mete: ["games", "academy", "amici"],
+    audio: "club",
+    istanza: "poker"
+  },
+  {
+    ...piano,
+    id: "future",
+    name: "The Vault",
+    icon: "vault",
+    activity: "Sports Zone · Slot Gallery · Table Games",
+    mete: ["sports", "slots", "tables"],
+    audio: "future",
+    istanza: "vault"
+  },
+  {
+    ...piano,
+    id: "fashion",
+    name: "Zeta Atelier",
+    icon: "shirt",
+    activity: "Boutique · The Mirror",
+    spawn: { x: -1.62, z: 6.98, yaw: Math.PI - 0.042 },
+    mete: ["atelier", "fit"],
+    audio: "fashion",
+    istanza: "atelier"
+  },
+  {
+    ...piano,
+    id: "prestige",
+    name: "Zeta Residence",
+    icon: "home",
+    activity: "Salone privato · Camera · Museo",
+    spawn: ingressoCasa,
+    mete: ["home", "salone", "museum", "studio"],
+    accesso: "proprietario",
+    permessi: ["proprietario", "invitati", "amici", "gruppo"],
+    audio: "residence",
+    istanza: "casa"
+  }
+];
+function areaPubblica(id2) {
+  return piani.some((p) => p.id === id2 && p.accesso === "pubblico");
+}
+function pianoPer(id2) {
+  return piani.find((p) => p.id === id2);
+}
+
+// src/features/plaza/domande.ts
+var id = (v) => typeof v === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+var ingressoPubblico = (v) => {
+  const { area, gruppo, vicini, conferma } = v ?? {};
+  if (!areaPubblica(area) || typeof gruppo !== "string" || !/^[a-f0-9]{64}$/.test(gruppo))
+    throw Error("Destinazione non disponibile");
+  return { area, gruppo, vicini: vicini === true, conferma: codiceConferma(conferma) };
+};
+var ingressoResidence = (data) => {
+  if (!data || data.gruppo !== void 0 && !id(data.gruppo) || data.visita && (!id(data.visita.da) || !id(data.visita.codice)))
+    throw Error("Visita non valida");
+  return { gruppo: data.gruppo, visita: data.visita, conferma: codiceConferma(data.conferma) };
+};
+var autorizzaOspite = (v) => {
+  if (!id(v)) throw Error("Amico non selezionato");
+  return v;
+};
+var visitaArcade = (pagina) => {
+  if (!Number.isSafeInteger(pagina) || pagina < 0 || pagina > 500) throw Error("Pagina non valida");
+  return pagina;
+};
+
+// src/lib/journey.ts
+var JOURNEY_STOPS = [
+  // --- Il mondo PZ ---------------------------------------------------
+  // Prima il Lounge Bar: è il posto dove si impara stando seduti, e
+  // l'Arena viene dopo — si scende in arena quando si sa giocare.
+  {
+    id: "lounge-bar",
+    name: "Zeta Nexus",
+    country: "PZ World",
+    levelStart: 1,
+    levelEnd: 5,
+    lat: 0,
+    lon: 0,
+    offMap: true,
+    image: "/img/citta/arena-lounge-bar.webp",
+    icon: "/img/icone/lounge-bar.svg",
+    tableScene: "/img/arena-zeta-nexus.webp",
+    ambience: ["bar"],
+    tagline: "Dove tutto comincia",
+    description: "Il barista ascolta tutto, anche quando dici che avevi il colore. Ordina qualcosa di più credibile.",
+    reward: { zCoins: 5e3 }
+  },
+  {
+    id: "arena-z",
+    name: "Zeta Arena",
+    country: "PZ World",
+    levelStart: 6,
+    levelEnd: 10,
+    lat: 0,
+    lon: 0,
+    offMap: true,
+    image: "/img/citta/arena-pz.webp",
+    icon: "/img/icone/arena-z.svg",
+    tableScene: null,
+    ambience: ["folla"],
+    tagline: "Si scende in campo",
+    description: "Riflettori accesi, tribune pronte. Hai provato la faccia da campione davanti allo specchio: ora vediamo le carte.",
+    reward: { zCoins: 15e3 }
+  },
+  // --- Italia --------------------------------------------------------
+  {
+    id: "taranto",
+    name: "Taranto",
+    country: "Italia",
+    levelStart: 11,
+    levelEnd: 15,
+    lat: 40.4644,
+    lon: 17.247,
+    nudgeX: 1,
+    nudgeY: 3.5,
+    labelX: 47,
+    image: "/img/citta/arena-taranto.webp",
+    icon: "/img/icone/taranto.webp",
+    tableScene: "/img/arena-taranto.webp",
+    ambience: ["mare"],
+    tagline: "La città dei due mari",
+    description: "Due mari, una Raffo e le cozze. Le mani unte lontano dalle carte, grazie.",
+    reward: { zCoins: 3e4, character: "boss" }
+  },
+  // Napoli e Taranto sono a sei punti percentuali: il nome di Napoli
+  // finiva sotto il cartello di Taranto, e si perdevano le ultime
+  // lettere. Si tira a sinistra, che è anche dove sta il golfo.
+  {
+    id: "napoli",
+    name: "Napoli",
+    country: "Italia",
+    levelStart: 16,
+    levelEnd: 20,
+    lat: 40.8518,
+    lon: 14.2681,
+    nudgeX: 1,
+    nudgeY: 2.5,
+    labelX: 15,
+    image: "/img/citta/arena-napoli.webp",
+    icon: "/img/icone/napoli.webp",
+    tableScene: "/img/arena-napoli.webp",
+    ambience: ["mare"],
+    tagline: "Il golfo e il vulcano",
+    description: "Il Vesuvio per ora è tranquillo. Quello che ha appena rilanciato, molto meno."
+  },
+  {
+    id: "roma",
+    name: "Roma",
+    country: "Italia",
+    levelStart: 21,
+    levelEnd: 25,
+    lat: 41.9028,
+    lon: 12.4964,
+    nudgeX: 0.5,
+    nudgeY: 0.5,
+    labelX: -31,
+    image: "/img/citta/arena-roma.webp",
+    icon: "/img/icone/roma.webp",
+    tableScene: "/img/arena-roma.webp",
+    ambience: ["folla"],
+    tagline: "La città eterna",
+    description: "Roma non fu costruita in un giorno. La tua torre di fiche potrebbe durare meno."
+  },
+  // --- Europa --------------------------------------------------------
+  // Uscendo dall'Italia si passa il confine e si arriva a Montecarlo:
+  // è la porta accanto. Parigi viene dopo, e solo allora si scende in
+  // Spagna. L'ordine è quello del viaggio, non quello dell'importanza.
+  {
+    id: "montecarlo",
+    name: "Montecarlo",
+    country: "Monaco",
+    levelStart: 26,
+    levelEnd: 30,
+    lat: 43.7384,
+    lon: 7.4246,
+    nudgeY: -3.5,
+    labelX: -7,
+    labelY: 2,
+    image: "/img/citta/arena-montecarlo.webp",
+    icon: "/img/icone/montecarlo.webp",
+    tableScene: "/img/arena-montecarlo.webp",
+    tagline: "Il tavolo dei principi",
+    description: "A Montecarlo anche il bluff si mette la giacca. Le carte, purtroppo, non guardano il dress code."
+  },
+  {
+    id: "parigi",
+    name: "Parigi",
+    country: "Francia",
+    levelStart: 31,
+    levelEnd: 35,
+    lat: 48.8566,
+    lon: 2.3522,
+    nudgeY: -1.5,
+    labelX: -64,
+    image: "/img/citta/arena-parigi.webp",
+    icon: "/img/icone/parigi.webp",
+    tableScene: "/img/arena-parigi.webp",
+    tagline: "La ville lumière",
+    description: "La Tour Eiffel brilla. Il tuo sette e due un po’ meno, ma puoi sempre chiamarlo arte."
+  },
+  {
+    id: "barcellona",
+    name: "Barcellona",
+    country: "Spagna",
+    levelStart: 36,
+    levelEnd: 40,
+    lat: 41.3874,
+    lon: 2.1686,
+    nudgeX: -1,
+    image: "/img/citta/arena-barcellona.webp",
+    icon: "/img/icone/barcellona.webp",
+    tableScene: "/img/arena-barcellona.webp",
+    tagline: "Notte sul Mediterraneo",
+    description: "Gaudí amava le curve. Tu stai cercando una scala: ognuno ha le sue fisse."
+  },
+  {
+    id: "madrid",
+    name: "Madrid",
+    country: "Spagna",
+    levelStart: 41,
+    levelEnd: 45,
+    lat: 40.4168,
+    lon: -3.7038,
+    nudgeX: -3,
+    nudgeY: 2,
+    image: "/img/citta/arena-madrid.webp",
+    icon: "/img/icone/madrid.webp",
+    tableScene: "/img/arena-madrid.webp",
+    tagline: "Nessuno dorme",
+    description: "A Madrid si cena tardi. Quel giocatore sta ancora digerendo il tuo ultimo rilancio."
+  },
+  {
+    id: "lisbona",
+    name: "Lisbona",
+    country: "Portogallo",
+    levelStart: 46,
+    levelEnd: 50,
+    lat: 38.7223,
+    lon: -9.1393,
+    nudgeX: -4.5,
+    nudgeY: 4.5,
+    image: "/img/citta/arena-lisbona.webp",
+    icon: "/img/icone/lisbona.webp",
+    tableScene: "/img/arena-lisbona.webp",
+    tagline: "Dove finisce la terra",
+    description: "Sette colli, mille salite. Almeno qui puoi perdere l’equilibrio restando seduto."
+  },
+  {
+    id: "londra",
+    name: "Londra",
+    country: "Regno Unito",
+    levelStart: 51,
+    levelEnd: 54,
+    lat: 51.5074,
+    lon: -0.1278,
+    nudgeX: 5.5,
+    nudgeY: -6,
+    labelX: -7,
+    image: "/img/citta/arena-londra.webp",
+    icon: "/img/icone/londra.webp",
+    tableScene: "/img/arena-londra.webp",
+    tagline: "Il club privato",
+    description: "Il tè alle cinque, il bluff quando capita. Se ti scoprono, un composto «oh dear» basta."
+  },
+  {
+    id: "dublino",
+    name: "Dublino",
+    country: "Irlanda",
+    levelStart: 55,
+    levelEnd: 55,
+    lat: 53.3498,
+    lon: -6.2603,
+    nudgeX: -1,
+    nudgeY: -5,
+    labelX: -26,
+    labelY: -10,
+    image: "/img/citta/arena-dublino.webp",
+    icon: "/img/icone/dublino.webp",
+    tableScene: "/img/citta/arena-dublino.webp",
+    tagline: "The Emerald Club",
+    description: "Piove sul Liffey. Dietro le vetrate del club, Emeralda e Lucky Jack aspettano di vedere se sai giocare anche senza un quadrifoglio."
+  },
+  {
+    id: "amsterdam",
+    name: "Amsterdam",
+    country: "Paesi Bassi",
+    levelStart: 56,
+    levelEnd: 60,
+    lat: 52.3676,
+    lon: 4.9041,
+    nudgeX: 2,
+    nudgeY: -0.5,
+    labelX: 22,
+    labelBelow: false,
+    image: "/img/citta/arena-amsterdam.webp",
+    icon: "/img/icone/amsterdam.webp",
+    tableScene: "/img/arena-amsterdam.webp",
+    tagline: "Luci sui canali",
+    description: "Tutti quei canali e tu aspetti ancora il river. La geografia non ti aiuterà."
+  },
+  {
+    id: "berlino",
+    name: "Berlino",
+    country: "Germania",
+    levelStart: 61,
+    levelEnd: 65,
+    lat: 52.52,
+    lon: 13.405,
+    nudgeX: 3.5,
+    nudgeY: 0.5,
+    image: "/img/citta/arena-berlino.webp",
+    icon: "/img/icone/berlino.webp",
+    tableScene: "/img/arena-berlino.webp",
+    tagline: "Cemento e neon",
+    description: "Per entrare nei club serve il look giusto. Qui basta sedersi: il giudizio arriva allo showdown."
+  },
+  // Praga, Vienna e Budapest stanno in cinque punti percentuali, e un
+  // cartello ne occupa il doppio: i pallini restano sulle città vere e
+  // i nomi si allontanano in tre direzioni diverse, ognuno col suo filo.
+  {
+    id: "praga",
+    name: "Praga",
+    country: "Cechia",
+    levelStart: 66,
+    levelEnd: 70,
+    lat: 50.0755,
+    lon: 14.4378,
+    nudgeX: 2,
+    nudgeY: 0.5,
+    labelX: -72,
+    image: "/img/citta/arena-praga.webp",
+    icon: "/img/icone/praga.webp",
+    tableScene: "/img/arena-praga.webp",
+    tagline: "La città d’oro",
+    description: "L’orologio astronomico segna le ore. Il tavolo segna da quanto stai pensando con una coppia di tre."
+  },
+  {
+    id: "vienna",
+    name: "Vienna",
+    country: "Austria",
+    levelStart: 71,
+    levelEnd: 75,
+    lat: 48.2082,
+    lon: 16.3738,
+    labelX: 12,
+    labelY: 9,
+    image: "/img/citta/arena-vienna.webp",
+    icon: "/img/icone/vienna.webp",
+    tableScene: "/img/arena-vienna.webp",
+    tagline: "Eleganza imperiale",
+    description: "Un valzer è in tre tempi. Tu hai fatto check, esitato e sospirato: quasi musica."
+  },
+  {
+    id: "budapest",
+    name: "Budapest",
+    country: "Ungheria",
+    levelStart: 76,
+    levelEnd: 80,
+    lat: 47.4979,
+    lon: 19.0402,
+    labelX: 69,
+    image: "/img/citta/arena-budapest.webp",
+    icon: "/img/icone/budapest.webp",
+    tableScene: "/img/arena-budapest.webp",
+    tagline: "Le due rive",
+    description: "Buda da una parte, Pest dall’altra. Tu nel mezzo, a decidere se quel rilancio merita un bagno termale."
+  },
+  // --- Verso oriente --------------------------------------------------
+  {
+    id: "istanbul",
+    name: "Istanbul",
+    country: "Turchia",
+    levelStart: 81,
+    levelEnd: 84,
+    lat: 41.0082,
+    lon: 28.9784,
+    nudgeX: -2.5,
+    nudgeY: -4,
+    labelX: 8,
+    image: "/img/citta/arena-istanbul.webp",
+    icon: "/img/icone/istanbul.webp",
+    tableScene: "/img/arena-istanbul.webp",
+    tagline: "Fra due continenti",
+    description: "Due continenti, un solo tavolo. Il tuo bluff ha già problemi con il vicino di sedia."
+  },
+  // L'ultima tappa prima del Cairo usa il livello 85, senza spostare il resto del viaggio.
+  {
+    id: "atene",
+    name: "Atene",
+    country: "Grecia",
+    levelStart: 85,
+    levelEnd: 85,
+    lat: 37.9838,
+    lon: 23.7275,
+    nudgeX: -5,
+    nudgeY: 1,
+    labelX: -40,
+    labelY: 12,
+    image: "/img/citta/arena-atene.webp",
+    icon: "/img/icone/atene-partenone.svg",
+    tableScene: "/img/citta/arena-atene.webp",
+    tagline: "Lo sguardo di Atena",
+    description: "L’Acropoli si accende al tramonto. La dea della strategia osserva la tua prossima mossa."
+  },
+  {
+    id: "il-cairo",
+    name: "Il Cairo",
+    country: "Egitto",
+    levelStart: 86,
+    levelEnd: 90,
+    lat: 30.0444,
+    lon: 31.2357,
+    nudgeX: -0.5,
+    image: "/img/citta/arena-il-cairo.webp",
+    icon: "/img/icone/il-cairo.webp",
+    tableScene: "/img/arena-il-cairo.webp",
+    tagline: "All’ombra delle piramidi",
+    description: "Le piramidi sono in piedi da millenni. La tua pila di fiche ha ambizioni più modeste."
+  },
+  {
+    id: "dubai",
+    name: "Dubai",
+    country: "EAU",
+    levelStart: 91,
+    levelEnd: 95,
+    lat: 25.2048,
+    lon: 55.2708,
+    nudgeX: 2.5,
+    nudgeY: 7.5,
+    image: "/img/citta/arena-dubai.webp",
+    icon: "/img/icone/dubai.webp",
+    tableScene: "/img/arena-dubai.webp",
+    tagline: "Il rooftop più alto",
+    description: "I grattacieli puntano al cielo. Il tuo stack chiede almeno un piano rialzato."
+  },
+  {
+    id: "mumbai",
+    name: "Mumbai",
+    country: "India",
+    levelStart: 96,
+    levelEnd: 100,
+    lat: 19.076,
+    lon: 72.8777,
+    nudgeX: 2.5,
+    nudgeY: 4.5,
+    image: "/img/citta/arena-mumbai.webp",
+    icon: "/img/icone/mumbai.webp",
+    tableScene: "/img/arena-mumbai.webp",
+    tagline: "La posta sale",
+    description: "Bollywood dura tre ore. La storia che racconti per giustificare quel call promette un sequel."
+  },
+  // --- Asia e Oceania --------------------------------------------------
+  {
+    id: "bangkok",
+    name: "Bangkok",
+    country: "Thailandia",
+    levelStart: 101,
+    levelEnd: 105,
+    lat: 13.7563,
+    lon: 100.5018,
+    nudgeX: 2,
+    nudgeY: 1.5,
+    image: "/img/citta/arena-bangkok.webp",
+    icon: "/img/icone/bangkok.webp",
+    tableScene: "/img/arena-bangkok.webp",
+    tagline: "Notte tropicale",
+    description: "Il peperoncino si sente dopo. Anche quel piccolo rilancio che sembrava innocuo."
+  },
+  {
+    id: "singapore",
+    name: "Singapore",
+    country: "Singapore",
+    levelStart: 106,
+    levelEnd: 110,
+    lat: 1.3521,
+    lon: 103.8198,
+    nudgeX: 7,
+    nudgeY: 6.5,
+    image: "/img/citta/arena-singapore.webp",
+    icon: "/img/icone/singapore.webp",
+    tableScene: "/img/arena-singapore.webp",
+    tagline: "Acciaio e vetro",
+    description: "Tutto ordinato, tutto pulito. Poi arrivi tu con una pila di fiche che sfida l’urbanistica."
+  },
+  {
+    id: "hong-kong",
+    name: "Hong Kong",
+    country: "Cina",
+    levelStart: 111,
+    levelEnd: 115,
+    lat: 22.3193,
+    lon: 114.1694,
+    nudgeX: 7.5,
+    nudgeY: 2,
+    labelX: -35,
+    image: "/img/citta/arena-hong-kong.webp",
+    icon: "/img/icone/hong-kong.webp",
+    tableScene: "/img/arena-hong-kong.webp",
+    tagline: "Il porto illuminato",
+    description: "Lo skyline occupa ogni spazio. Tu speri che resti un posticino per il tuo colore."
+  },
+  // Macao è a 65 km da Hong Kong: senza scostamento i due segnaposto
+  // si sovrappongono. Sta in basso a sinistra, che è anche la
+  // direzione in cui sta davvero.
+  {
+    id: "macao",
+    name: "Macao",
+    country: "Cina",
+    levelStart: 116,
+    levelEnd: 120,
+    lat: 22.1987,
+    lon: 113.5439,
+    nudgeX: 4.5,
+    nudgeY: 3.5,
+    image: "/img/citta/arena-macao.webp",
+    icon: "/img/icone/macao.webp",
+    tableScene: "/img/arena-macao.webp",
+    tagline: "La capitale del gioco",
+    description: "A Macao il casinò è di casa. Il tuo bluff, invece, deve ancora presentare le referenze."
+  },
+  {
+    id: "shanghai",
+    name: "Shanghai",
+    country: "Cina",
+    levelStart: 121,
+    levelEnd: 125,
+    lat: 31.2304,
+    lon: 121.4737,
+    nudgeX: 5.5,
+    nudgeY: 8,
+    labelX: -33,
+    labelY: -25,
+    image: "/img/citta/arena-shanghai.webp",
+    icon: "/img/icone/shanghai.webp",
+    tableScene: "/img/arena-shanghai.webp",
+    tagline: "Skyline infinito",
+    description: "Shanghai guarda al futuro. Tu sei ancora fermo a quella mano di venti minuti fa."
+  },
+  {
+    id: "seoul",
+    name: "Seoul",
+    country: "Corea del Sud",
+    levelStart: 126,
+    levelEnd: 130,
+    lat: 37.5665,
+    lon: 126.978,
+    nudgeX: 2.5,
+    nudgeY: 11.5,
+    labelX: 62,
+    image: "/img/citta/arena-seoul.webp",
+    icon: "/img/icone/seoul.webp",
+    tableScene: "/img/arena-seoul.webp",
+    tagline: "Velocità pura",
+    description: "Seoul va velocissima. Il tuo poker face è ancora in buffering."
+  },
+  {
+    id: "tokyo",
+    name: "Tokyo",
+    country: "Giappone",
+    levelStart: 131,
+    levelEnd: 135,
+    lat: 35.6762,
+    lon: 139.6503,
+    nudgeX: -1.5,
+    nudgeY: 16.5,
+    image: "/img/citta/arena-tokyo.webp",
+    icon: "/img/icone/tokyo.webp",
+    tableScene: "/img/arena-tokyo.webp",
+    tagline: "Neon senza fine",
+    description: "Incroci affollati, insegne ovunque. Riesci comunque a fissare l’unica carta che non ti serve."
+  },
+  // L'Australia non è una tappa sola: da Sydney si scende a Melbourne
+  // e si risale alla Gold Coast, poi si attraversa il Pacifico.
+  {
+    id: "sydney",
+    name: "Sydney",
+    country: "Australia",
+    levelStart: 136,
+    levelEnd: 140,
+    lat: -33.8688,
+    lon: 151.2093,
+    nudgeX: -3,
+    labelX: -47,
+    labelY: -21,
+    image: "/img/citta/arena-sydney.webp",
+    icon: "/img/icone/sydney.webp",
+    tableScene: "/img/arena-sydney.webp",
+    tagline: "L’altro emisfero",
+    description: "L’Opera House ha già il palco. Per il dramma del tuo river basta questo tavolo."
+  },
+  {
+    id: "melbourne",
+    name: "Melbourne",
+    country: "Australia",
+    levelStart: 141,
+    levelEnd: 145,
+    lat: -37.8136,
+    lon: 144.9631,
+    nudgeX: 1.5,
+    nudgeY: -4,
+    labelX: -44,
+    labelY: 2,
+    image: "/img/citta/arena-melbourne.webp",
+    icon: "/img/icone/melbourne.webp",
+    tableScene: "/img/arena-melbourne.webp",
+    tagline: "Dove si gioca sul serio",
+    description: "Qui prendono il caffè sul serio. Il tuo «ultima mano e vado» molto meno."
+  },
+  {
+    id: "gold-coast",
+    name: "Gold Coast",
+    country: "Australia",
+    levelStart: 146,
+    levelEnd: 150,
+    lat: -28.0167,
+    lon: 153.4,
+    nudgeX: -4,
+    nudgeY: 0.5,
+    labelY: -5,
+    image: "/img/citta/arena-gold-coast.webp",
+    icon: "/img/icone/gold-coast.webp",
+    tableScene: "/img/arena-gold-coast.webp",
+    tagline: "Grattacieli sulla sabbia",
+    description: "Il surf richiede equilibrio. Anche impilare le fiche dopo aver detto «entro solo per vedere»."
+  },
+  // --- Americhe --------------------------------------------------------
+  // Le due tappe australiane hanno spostato tutto in avanti di dieci
+  // livelli: da qui in poi i numeri sono stati ricalcolati, non
+  // ritoccati a mano uno per uno.
+  {
+    id: "santiago",
+    name: "Santiago",
+    country: "Cile",
+    levelStart: 151,
+    levelEnd: 155,
+    lat: -33.4489,
+    lon: -70.6693,
+    nudgeX: -2.5,
+    nudgeY: 3,
+    image: "/img/citta/arena-santiago.webp",
+    icon: "/img/icone/santiago.webp",
+    tableScene: "/img/arena-santiago.webp",
+    tagline: "Dietro le Ande",
+    description: "Le Ande sono alte. Le aspettative sulla tua coppia di otto stanno esagerando."
+  },
+  {
+    id: "buenos-aires",
+    name: "Buenos Aires",
+    country: "Argentina",
+    levelStart: 156,
+    levelEnd: 160,
+    lat: -34.6037,
+    lon: -58.3816,
+    nudgeX: 3,
+    nudgeY: 10,
+    labelX: -7,
+    labelY: 2,
+    image: "/img/citta/arena-buenos-aires.webp",
+    icon: "/img/icone/buenos-aires.webp",
+    tableScene: "/img/arena-buenos-aires.webp",
+    tagline: "Il tavolo non chiude mai",
+    description: "Per il tango servono due persone. Per inseguire un progetto improbabile te la cavi benissimo da solo."
+  },
+  // L'icona porta il nome intero della città, non l'id abbreviato:
+  // i file arrivano dal generatore già battezzati così, e rinominarli
+  // a ogni caricamento è un passaggio in più dove sbagliare.
+  {
+    id: "rio",
+    name: "Rio de Janeiro",
+    country: "Brasile",
+    levelStart: 161,
+    levelEnd: 165,
+    lat: -22.9068,
+    lon: -43.1729,
+    nudgeX: -2,
+    nudgeY: 16,
+    labelY: -22,
+    image: "/img/citta/arena-rio-de-janeiro.webp",
+    icon: "/img/icone/rio-de-janeiro.webp",
+    tableScene: "/img/arena-rio-de-janeiro.webp",
+    tagline: "Fra il mare e la montagna",
+    description: "La samba ha ritmo. Tu hai bussato sul tavolo fuori tempo, ma il check vale lo stesso."
+  },
+  {
+    id: "citta-messico",
+    name: "Città del Messico",
+    country: "Messico",
+    levelStart: 166,
+    levelEnd: 170,
+    lat: 19.4326,
+    lon: -99.1332,
+    nudgeX: -3.5,
+    nudgeY: 5,
+    labelY: -12,
+    image: "/img/citta/arena-mexico-city.webp",
+    icon: "/img/icone/citta-del-messico.webp",
+    tableScene: "/img/arena-mexico-city.webp",
+    tagline: "Altitudine e adrenalina",
+    description: "L’altitudine toglie il fiato. Quel controrilancio ha finito il lavoro."
+  },
+  {
+    id: "miami",
+    name: "Miami",
+    country: "USA",
+    levelStart: 171,
+    levelEnd: 175,
+    lat: 25.7617,
+    lon: -80.1918,
+    nudgeX: -5.5,
+    nudgeY: 2.5,
+    labelX: -34,
+    labelY: -17,
+    image: "/img/citta/arena-miami.webp",
+    icon: "/img/icone/miami.webp",
+    tableScene: "/img/arena-miami.webp",
+    tagline: "Palme e cromo",
+    description: "Occhiali scuri anche di notte. Comodi per nascondere lo sguardo, inutili contro il sette e due."
+  },
+  {
+    id: "new-york",
+    name: "New York",
+    country: "USA",
+    levelStart: 176,
+    levelEnd: 180,
+    lat: 40.7128,
+    lon: -74.006,
+    nudgeX: -8,
+    nudgeY: 6.5,
+    labelX: 54,
+    labelY: 2,
+    image: "/img/citta/arena-new-york.webp",
+    icon: "/img/icone/new-york.webp",
+    tableScene: "/img/arena-new-york.webp",
+    tagline: "La città che non dorme",
+    description: "La città non dorme mai. Nemmeno tu, se continui a ripensare a quel fold."
+  },
+  {
+    id: "los-angeles",
+    name: "Los Angeles",
+    country: "USA",
+    levelStart: 181,
+    levelEnd: 185,
+    lat: 34.0522,
+    lon: -118.2437,
+    nudgeX: -0.5,
+    nudgeY: 7,
+    labelY: -5,
+    image: "/img/citta/arena-los-angeles.webp",
+    icon: "/img/icone/los-angeles.webp",
+    tableScene: "/img/arena-los-angeles.webp",
+    tagline: "Ultima costa",
+    description: "A Hollywood cercano un protagonista. Il tuo bluff ha appena ottenuto un provino."
+  },
+  {
+    id: "las-vegas",
+    name: "Las Vegas",
+    country: "USA",
+    levelStart: 186,
+    levelEnd: 190,
+    lat: 36.1699,
+    lon: -115.1398,
+    nudgeX: -1,
+    nudgeY: 8,
+    labelY: 24,
+    image: "/img/citta/arena-las-vegas.webp",
+    icon: "/img/icone/las-vegas.webp",
+    tableScene: "/img/arena-las-vegas.webp",
+    tagline: "Il tempio",
+    description: "Le luci promettono spettacolo. Tu porta le carte: per gli effetti speciali c’è già abbastanza corrente."
+  },
+  // --- Finale ----------------------------------------------------------
+  {
+    id: "pz-arena",
+    name: "PZ Championship Arena",
+    country: "PZ World",
+    levelStart: 191,
+    levelEnd: 9999,
+    lat: 0,
+    lon: 0,
+    offMap: true,
+    image: "/img/citta/arena-championship.webp",
+    icon: "/img/icone/pz-arena.svg",
+    tableScene: null,
+    tagline: "Il traguardo",
+    description: "Sei arrivato al gran finale. Sistema le fiche: la foto ricordo non prevede il filtro campione."
+  }
+];
+var XP_TABLE = [
+  0,
+  // 1
+  200,
+  // 2
+  500,
+  // 3
+  900,
+  // 4
+  1400,
+  // 5
+  2e3,
+  // 6   → esce da Arena Z
+  2800,
+  // 7
+  3800,
+  // 8
+  5e3,
+  // 9
+  6400,
+  // 10
+  8e3,
+  // 11  → esce dal Lounge Bar
+  1e4,
+  // 12
+  12400,
+  // 13
+  15200,
+  // 14
+  18400,
+  // 15
+  21600
+  // 16  → esce da Taranto, si aggancia alla formula
+];
+var XP_K = 90;
+function levelFromXp(xp) {
+  if (xp < XP_TABLE[1]) return 1;
+  for (let l = XP_TABLE.length; l >= 2; l--) {
+    if (xp >= XP_TABLE[l - 1]) {
+      if (l < XP_TABLE.length) return l;
+      break;
+    }
+  }
+  return Math.floor((1 + Math.sqrt(1 + 4 * xp / XP_K)) / 2);
+}
+
+// src/features/players/collection.ts
+function reward(city) {
+  const stop = JOURNEY_STOPS.find((s) => s.id === city);
+  if (!stop) throw Error("Destinazione Journey sconosciuta");
+  return { city, name: stop.name, end: stop.levelEnd };
+}
+var roster = {
+  ocicc: { name: "O Cicc", stop: null },
+  goblin: { name: "Neon Goblin Gentleman", stop: null },
+  purple: { name: "Purple Crown Grin", stop: null },
+  phantom: { name: "Neon Phantom PZ", stop: null },
+  butler: { name: "Elegant Butler", stop: reward("montecarlo") },
+  centurion: { name: "Crimson Centurion", stop: reward("roma") },
+  mime: { name: "Midnight Mime", stop: reward("parigi") },
+  bouncer: { name: "Berlin Bouncer", stop: reward("berlino") },
+  giarack: { name: "Giarack", stop: null },
+  "giarack-street": { name: "Giarack · Street", stop: null },
+  boss: { name: "Boss", stop: null },
+  shyvana: { name: "Shyvana", stop: null },
+  zena: { name: "Zena", stop: null },
+  krypt: { name: "Krypt", stop: null },
+  "el-muerto-pz": { name: "El Muerto PZ", stop: reward("citta-messico") },
+  "big-bear": { name: "Big Bear", stop: reward("amsterdam") },
+  zen: { name: "Zen", stop: reward("tokyo") },
+  crokz: { name: "Crokz", stop: reward("praga") },
+  golem: { name: "The Golem", stop: reward("praga") },
+  zico: { name: "Zico", stop: reward("rio") },
+  mokko: { name: "Mokko", stop: reward("seoul") },
+  zayra: { name: "Zayra", stop: reward("santiago") },
+  "don-kong": { name: "Don Kong", stop: reward("new-york") },
+  "black-jackal": { name: "Black Jackal", stop: reward("singapore") },
+  "pink-panther": { name: "Pink Panther", stop: reward("los-angeles") },
+  tricky: { name: "Tricky", stop: reward("dubai") },
+  "jack-frost": { name: "Jack Frost", stop: reward("londra") },
+  "tutank-z": { name: "Tutank Z", stop: reward("il-cairo") },
+  nyxie: { name: "Nyxie", stop: reward("melbourne") },
+  olivia: { name: "Olivia", stop: reward("barcellona") },
+  jawz: { name: "Jawz", stop: reward("gold-coast") },
+  "bunny-vice": { name: "Bunny Vice", stop: reward("miami") },
+  "rott-khan": { name: "Rott Khan", stop: reward("istanbul") },
+  amorix: { name: "Amorix", stop: reward("atene") },
+  olympia: { name: "Olympia", stop: reward("atene") },
+  emeralda: { name: "Emeralda", stop: reward("dublino") },
+  "lucky-jack": { name: "Lucky Jack", stop: reward("dublino") },
+  aurex: { name: "Aurex", stop: reward("il-cairo") },
+  royz: { name: "Royz", stop: reward("vienna") },
+  maestro: { name: "Amadeuz", stop: reward("vienna") },
+  grinz: { name: "Grinz", stop: null },
+  skully: { name: "Skully", stop: reward("napoli") },
+  froggz: { name: "Froggz", stop: reward("bangkok") },
+  neuro: { name: "Synapz", stop: reward("tokyo") },
+  cypher: { name: "Cypher", stop: reward("hong-kong") },
+  krazy: { name: "Krazy", stop: reward("las-vegas") },
+  toxik: { name: "Toxik", stop: reward("shanghai") },
+  slayz: { name: "Slayz", stop: null },
+  "capitan-z": { name: "Capitan Z", stop: reward("lisbona") },
+  vyxen: { name: "Vyxen", stop: reward("madrid") },
+  "don-banana": { name: "Don Banana", stop: reward("buenos-aires") },
+  eclipse: { name: "Eclipse Zero", stop: null },
+  onyx: { name: "Onyx", stop: null }
+};
+var models = Object.keys(roster);
+var grantKey = (id2) => "pz_journey_owned_" + id2;
+var isSpecial = (id2) => id2 === "eclipse" || id2 === "onyx";
+var pending = /* @__PURE__ */ new Set(["grinz", "slayz"]);
+var isPreview = (id2) => pending.has(id2);
+function inventory(xp, grants, purchased = []) {
+  const level = levelFromXp(xp);
+  const owned = models.filter((id2) => {
+    if (purchased.includes(id2)) return true;
+    if (isSpecial(id2)) return false;
+    if (isPreview(id2)) return grants[grantKey(id2)] === true;
+    const stop = roster[id2].stop;
+    return !stop || grants[grantKey(id2)] === true || level > stop.end;
+  });
+  const earned = owned.filter(
+    (id2) => roster[id2].stop && !purchased.includes(id2) && grants[grantKey(id2)] !== true
+  );
+  return { owned, earned };
+}
+
+// src/features/plaza/identita.server.ts
+async function verificaProfilo(context) {
+  const { supabase, userId } = context;
+  const [profilo, account, livello, modelli, amici] = await Promise.all([
+    supabase.from("profiles").select("display_name,username").eq("id", userId).single(),
+    supabase.auth.getUser(),
+    supabase.from("wallets").select("zeta_prestige").eq("user_id", userId).single(),
+    supabase.from("pz_model_purchases").select("model_id").eq("user_id", userId),
+    supabase.rpc("i_miei_amici")
+  ]);
+  if (profilo.error || livello.error || modelli.error || amici.error || account.data.user?.id !== userId)
+    throw Error("Presenza non disponibile");
+  const username = profilo.data.username?.trim() || void 0;
+  const nome = (profilo.data.display_name?.trim() || username || "").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "").slice(0, 32);
+  if (!nome) throw Error("Completa il profilo");
+  const owned = inventory(
+    livello.data.zeta_prestige,
+    account.data.user.app_metadata,
+    modelli.data.map((m) => m.model_id)
+  ).owned.filter((m) => !isSpecial(m));
+  return { nome, username, owned, amici, userId };
+}
+
+// src/features/plaza/pass.server.ts
+function firmatario(segreto, ambito, valido2) {
+  if (!segreto || segreto.length < 32) throw Error("Firma Plaza assente");
+  const utf8 = new TextEncoder();
+  const key = crypto.subtle.importKey(
+    "raw",
+    utf8.encode(segreto),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"]
+  );
+  async function firma(m) {
+    return new Uint8Array(await crypto.subtle.sign("HMAC", await key, utf8.encode(m)));
+  }
+  async function alias(userId) {
+    const hex = Array.from(
+      (await firma("pz7/persona/" + userId)).slice(0, 16),
+      (v) => v.toString(16).padStart(2, "0")
+    ).join("");
+    return hex.replace(/^(........)(....)(....)(....)(.*)$/, "$1-$2-$3-$4-$5");
+  }
+  async function emetti(dati2) {
+    const payload = JSON.stringify({
+      ...dati2,
+      scade: Date.now() + 45e3,
+      uso: crypto.randomUUID()
+    });
+    const sig = await firma(ambito + payload);
+    return btoa(String.fromCharCode(...sig)) + "." + btoa(String.fromCharCode(...utf8.encode(payload)));
+  }
+  async function leggi(ticket) {
+    if (typeof ticket !== "string" || ticket.length > 6e3) throw Error();
+    const [sig, b64, ...rest] = ticket.split(".");
+    if (!sig || !b64 || rest.length) throw Error();
+    const payload = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    if (!await crypto.subtle.verify(
+      "HMAC",
+      await key,
+      Uint8Array.from(atob(sig), (c) => c.charCodeAt(0)),
+      utf8.encode(ambito + payload)
+    ))
+      throw Error();
+    const t = JSON.parse(payload);
+    if (!valido2(t) || !(t.scade > Date.now()) || !t.uso || !t.id) throw Error();
+    return t;
+  }
+  return { alias, emetti, leggi };
+}
+function firmaPlaza(segreto, conferma) {
+  return firmatario(
+    segreto,
+    conferma ? "pz7/verifica/plaza/" + conferma + "/" : "pz7/accesso/",
+    (t) => areaPubblica(t.area) && !!t.nome && Array.isArray(t.modelli) && /^[a-f0-9]{64}$/.test(t.gruppo) && (t.preferiti === void 0 || Array.isArray(t.preferiti) && t.preferiti.length <= 40 && t.preferiti.every((id2) => typeof id2 === "string" && /^[a-f0-9-]{36}$/.test(id2)))
+  );
+}
+function firmaCasa(segreto, conferma) {
+  return firmatario(
+    segreto,
+    conferma ? "pz7/verifica/casa/" + conferma + "/" : "pz7/casa/",
+    (t) => !!t.proprietario && !!t.nome && Array.isArray(t.modelli) && (t.proprietario === t.id ? !t.invito : !!t.invito)
+  );
+}
+function firmaContatto(segreto) {
+  return firmatario(
+    segreto,
+    "pz7/amico/",
+    (t) => !!t.contatto?.per && !!t.contatto.nome && t.id !== t.contatto.per
+  );
+}
+function firmaArcade(segreto) {
+  return firmatario(
+    segreto,
+    "pz7/arcade/",
+    (t) => !!t.nome && Array.isArray(t.amici) && t.amici.length <= 80 && t.amici.every((id2) => typeof id2 === "string" && id2.length === 36)
+  );
+}
+function firmaSupporto(segreto) {
+  return firmatario(
+    segreto,
+    "pz7/supporto/",
+    (t) => typeof t.id === "string" && /^[a-f0-9-]{36}$/.test(t.id)
+  );
+}
+function firmaVault(segreto) {
+  return firmatario(
+    segreto,
+    "pz7/vault-esercizio/",
+    (t) => typeof t.id === "string" && /^[a-f0-9-]{36}$/.test(t.id)
+  );
+}
+function firmaAlbum(segreto) {
+  return firmatario(
+    segreto,
+    "pz7/album/",
+    (t) => typeof t.id === "string" && /^[a-f0-9-]{36}$/.test(t.id)
+  );
+}
+
+// src/features/plaza/biglietti.server.ts
+async function ingressoPubblico2(context, data, chiave) {
+  const { alias, emetti } = firmaPlaza(chiave, data.conferma);
+  const { nome, username, owned, amici, userId } = await verificaProfilo(context);
+  const contatti = Object.fromEntries(
+    await Promise.all(amici.data.map(async (a) => [a.id, await alias(a.id)]))
+  );
+  const ticket = await emetti({
+    area: data.area,
+    gruppo: data.gruppo,
+    ...data.vicini ? { preferiti: Object.values(contatti).slice(0, 40) } : {},
+    id: await alias(userId),
+    nome,
+    username,
+    modelli: owned
+  });
+  return { ticket, contatti };
+}
+async function ingressoResidence2(context, data, chiave) {
+  const { alias, emetti } = firmaCasa(chiave, data.conferma);
+  const { nome, owned, amici, userId } = await verificaProfilo(context);
+  const utente2 = await alias(userId);
+  if (data.visita && !amici.data.some((a) => a.id === data.visita.da))
+    throw Error("Amicizia non confermata");
+  const ticket = await emetti({
+    nome,
+    id: utente2,
+    modelli: owned,
+    gruppo: data.gruppo ? await alias("casa/gruppo/" + data.gruppo) : void 0,
+    proprietario: data.visita ? await alias(data.visita.da) : utente2,
+    invito: data.visita?.codice
+  });
+  const amiciCasa = data.visita ? [] : await Promise.all(
+    amici.data.map(async (a) => ({
+      id: a.id,
+      alias: await alias(a.id),
+      nome: (a.display_name?.trim() || a.username || "").slice(0, 32)
+    }))
+  );
+  return { ticket, amici: amiciCasa };
+}
+async function autorizzaOspite2(context, data, chiave) {
+  const { alias, emetti } = firmaContatto(chiave);
+  const { data: amici, error } = await context.supabase.rpc("i_miei_amici");
+  const a = amici?.find((a2) => a2.id === data);
+  if (!a || error) throw Error("Amicizia non confermata");
+  const nome = (a.display_name?.trim() || a.username || "").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "").slice(0, 32);
+  if (!nome) throw Error("Profilo non disponibile");
+  return emetti({ id: await alias(context.userId), contatto: { per: await alias(a.id), nome } });
+}
+async function visitaArcade2(context, data, chiave) {
+  const { alias, emetti } = firmaArcade(chiave);
+  const { supabase, userId } = context;
+  const [me, amici] = await Promise.all([
+    supabase.from("profiles").select("display_name,username").eq("id", userId).single(),
+    supabase.rpc("i_miei_amici")
+  ]);
+  if (me.error || amici.error) throw Error("Rubrica non disponibile");
+  const nome = (me.data.display_name?.trim() || me.data.username?.trim() || "").replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "").slice(0, 32);
+  if (!nome) throw Error("Profilo incompleto");
+  const rubrica = [...new Set((amici.data ?? []).map((a) => a.id))].sort();
+  const ticket = await emetti({
+    nome,
+    id: await alias(userId),
+    amici: await Promise.all(rubrica.slice(80 * data, 80 * (data + 1)).map(alias))
+  });
+  return { ticket, altra: rubrica.length > 80 * (data + 1) };
+}
+
+// servizi/plaza/conferma.ts
+var durata = 5 * 6e4;
+function verificaContinua(socket, accetta2, ora = Date.now) {
+  let scadenza = ora() + durata;
+  let prossimo = scadenza - 45e3;
+  let inCorso = false;
+  const valida2 = () => socket.connected && ora() < scadenza;
+  async function controlla() {
+    inCorso = true;
+    try {
+      const codice = crypto.randomUUID();
+      const risposta = await socket.timeout(1e4).emitWithAck(CONFERMA, codice);
+      if (!valida2() || typeof risposta !== "string") return;
+      if (!await accetta2(risposta, codice)) {
+        scadenza = 0;
+        return;
+      }
+      if (!valida2()) return;
+      scadenza = ora() + durata;
+      prossimo = scadenza - 45e3;
+    } catch {
+    } finally {
+      inCorso = false;
+    }
+  }
+  function verifica2() {
+    if (!valida2()) return false;
+    if (!inCorso && ora() >= prossimo) {
+      prossimo = ora() + 26e3;
+      void controlla();
+    }
+    return true;
+  }
+  return { valida: valida2, verifica: verifica2 };
+}
+
+// servizi/plaza/album.ts
+import { randomUUID } from "node:crypto";
+
+// src/features/progresso/registro.ts
+var modi = ["cash", "omaha", "tournament", "twister", "private"];
+var moduli = [
+  "inizio",
+  "punti",
+  "posizioni",
+  "bui",
+  "preflop",
+  "strade",
+  "azioni",
+  "all-in",
+  "split",
+  "omaha",
+  "tornei",
+  "poker-zeta"
+];
+var modulo = (id2) => `lezione/${id2}`;
+
+// src/features/progresso/quaderno.ts
+var tracce = [
+  ...moduli.map(modulo),
+  ...piani.map((p) => `luogo/${p.id}`),
+  ...JOURNEY_STOPS.map((t) => `arena/${t.id}`),
+  ...modi.map((m) => `modo/${m}`),
+  "gruppo",
+  "visita",
+  "insieme",
+  "mano/1",
+  "mano/2",
+  "mano/3"
+];
+var giornoMs = 864e5;
+var giornoUtc = (ora) => Math.floor(ora / giornoMs);
+var note = new Set(tracce);
+function edizioneValida(ed) {
+  return typeof ed === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ed);
+}
+function valide(v, oggi) {
+  if (!Array.isArray(v) || v.length > tracce.length) return false;
+  const viste = /* @__PURE__ */ new Set();
+  for (const r2 of v) {
+    if (!Array.isArray(r2) || r2.length !== 3) return false;
+    const [chiave, prima, elenco] = r2;
+    if (typeof chiave !== "string" || !note.has(chiave) || viste.has(chiave) || !Number.isSafeInteger(prima) || prima < 1 || prima > oggi || !Array.isArray(elenco) || elenco.length > 8)
+      return false;
+    let precedente = 0;
+    for (const d of elenco) {
+      if (!Number.isSafeInteger(d) || d < prima || d > oggi || d <= precedente) return false;
+      precedente = d;
+    }
+    viste.add(chiave);
+  }
+  return true;
+}
+function richiestaValida(m, oggi) {
+  if (!m || typeof m !== "object" || Array.isArray(m)) return false;
+  const r2 = m, n = Object.keys(r2).length;
+  if (r2.azione === "collega") return n === 1;
+  if (!edizioneValida(r2.edizione)) return false;
+  if (r2.azione === "rimuovi") return n === 2;
+  return r2.azione === "unisci" && n === 3 && valide(r2.voci, oggi);
+}
+function giorniRecenti(prima, date, oggi) {
+  return [...new Set([prima, ...date].filter((d) => d >= oggi - 7 && d <= oggi))].sort(
+    (a, b2) => a - b2
+  );
+}
+function unisciVoci(a, b2, oggi) {
+  const v = /* @__PURE__ */ new Map();
+  for (const [k, d, elenco] of [...a, ...b2]) {
+    const precedente = v.get(k);
+    const prima = Math.min(d, precedente?.[1] ?? d);
+    v.set(k, [k, prima, giorniRecenti(prima, [...precedente?.[2] ?? [], d, ...elenco], oggi)]);
+  }
+  return tracce.flatMap((k) => v.has(k) ? [v.get(k)] : []);
+}
+
+// servizi/plaza/ingressi.ts
+function ingressi(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS pass_consumato (
+      uso TEXT PRIMARY KEY, fine INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS scadenza_pass ON pass_consumato(fine)`);
+  const usa = db.prepare("INSERT INTO pass_consumato VALUES(?,?) ON CONFLICT(uso) DO NOTHING"), rimuovi = db.prepare("DELETE FROM pass_consumato WHERE fine<=?");
+  const pulisci = () => rimuovi.run(Date.now());
+  pulisci();
+  return {
+    pulisci,
+    accetta(t) {
+      if (!Number.isSafeInteger(t.scade) || t.scade <= Date.now() || !t.uso) return false;
+      return usa.run(t.uso, t.scade).changes === 1;
+    }
+  };
+}
+
+// servizi/plaza/operazione.ts
+function unaRichiesta(io, db, spazio, leggi, azione2) {
+  const n = io.of(spazio);
+  const pass = ingressi(db), accessi2 = /* @__PURE__ */ new Map();
+  n.use(async (s, via) => {
+    try {
+      const t = await leggi(s.handshake.auth?.ticket);
+      const ora = Date.now();
+      const ultimi = (accessi2.get(t.id) ?? []).filter((ts) => ts > ora - 15e3);
+      if (ultimi.length >= 14 || t.scade <= ora || s.conn.readyState !== "open") throw Error();
+      accessi2.set(t.id, ultimi.concat(ora));
+      if (!pass.accetta(t)) throw Error("Permesso non valido.");
+      s.data.permesso = t;
+      via();
+    } catch {
+      via(new Error("Accesso non disponibile."));
+    }
+  });
+  n.on("connection", (s) => {
+    const scade = setTimeout(() => s.disconnect(true), 9e3);
+    s.once("disconnect", () => clearTimeout(scade));
+    s.once("richiesta", (m, rispondi) => {
+      if (typeof rispondi !== "function") {
+        s.disconnect(true);
+        return;
+      }
+      try {
+        if (s.data.permesso.scade <= Date.now()) throw Error();
+        rispondi(azione2(s.data.permesso, m));
+      } catch {
+        rispondi({ ok: false, motivo: "servizio" });
+      }
+    });
+  });
+  const timer = setInterval(() => {
+    for (const [k, v] of accessi2) if (v[v.length - 1] < Date.now() - 15e3) accessi2.delete(k);
+  }, 3e4);
+  return () => clearInterval(timer);
+}
+
+// servizi/plaza/album.ts
+function archivioAlbum(db, ora = Date.now) {
+  db.exec(`CREATE TABLE IF NOT EXISTS album_personale(
+    persona TEXT PRIMARY KEY, edizione TEXT NOT NULL, voci TEXT NOT NULL
+  ) STRICT`);
+  const trova = db.prepare("SELECT edizione,voci FROM album_personale WHERE persona=?");
+  const crea = db.prepare("INSERT INTO album_personale VALUES(?,?,'[]')");
+  const scrivi = db.prepare("UPDATE album_personale SET voci=? WHERE persona=? AND edizione=?");
+  const rimuovi = db.prepare("DELETE FROM album_personale WHERE persona=? AND edizione=?");
+  return (persona, m) => {
+    const oggi = giornoUtc(ora());
+    if (!richiestaValida(m, oggi)) return { ok: false, motivo: "dati" };
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const esistente = trova.get(persona);
+      const edizione = esistente?.edizione ?? randomUUID();
+      if (!edizioneValida(edizione)) throw Error();
+      if (m.azione !== "collega" && (!esistente || edizione !== m.edizione)) {
+        db.exec("ROLLBACK");
+        return { ok: false, motivo: "scollegato" };
+      }
+      if (m.azione === "rimuovi") {
+        if (rimuovi.run(persona, edizione).changes !== 1) throw Error();
+        db.exec("COMMIT");
+        return { ok: true, rimossa: true };
+      }
+      if (!esistente) crea.run(persona, edizione);
+      const storico = String(esistente?.voci ?? "[]");
+      const salvate = JSON.parse(storico);
+      if (!valide(salvate, oggi)) throw Error();
+      const voci = unisciVoci(salvate, m.azione === "unisci" ? m.voci : [], oggi);
+      const dati2 = JSON.stringify(voci);
+      if (dati2 !== storico && scrivi.run(dati2, persona, edizione).changes !== 1) throw Error();
+      db.exec("COMMIT");
+      return { ok: true, edizione, voci };
+    } catch {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      return { ok: false, motivo: "servizio" };
+    }
+  };
+}
+function albumPersonale(io, db, chiave) {
+  const gestisci = archivioAlbum(db);
+  return unaRichiesta(io, db, "/album", firmaAlbum(chiave).leggi, (t, m) => gestisci(t.id, m));
+}
+
+// servizi/plaza/percorso.ts
+import { readFileSync } from "node:fs";
+import { inflateRawSync } from "node:zlib";
+var dati = JSON.parse(readFileSync(new URL("./pavimenti.json", import.meta.url), "utf8"));
+var {
+  lato,
+  centro,
+  passo,
+  quota: quota2,
+  ascensore: [cx, cz]
+} = dati;
+function decodifica(str) {
+  const b2 = inflateRawSync(Buffer.from(str, "base64"), { maxOutputLength: 2 * lato * lato });
+  if (b2.length !== 2 * lato * lato) throw Error("Pianta incompleta");
+  return b2;
+}
+var piante = /* @__PURE__ */ new Map();
+for (const p of dati.piani) {
+  if (!areaPubblica(p.id) || piante.has(p.id) || p.mappe.length !== (p.id === "plaza" ? piani.length : 1))
+    throw Error("Piano pubblico incoerente");
+  const mappe = p.mappe.map(decodifica);
+  piante.set(p.id, { mappe, sedute: p.sedute });
+}
+if (!piani.every((p) => !areaPubblica(p.id) || piante.has(p.id))) throw Error("Pianta mancante");
+function cabina({ wing, x, z }) {
+  return wing === "plaza" && (x - cx) ** 2 + (z - cz) ** 2 < 1.65;
+}
+function aTerra(p) {
+  const { wing, x, y, z, seat } = p, m = piante.get(wing);
+  if (!m || y < -0.035 || y > quota2 * (piani.length - 1) + 0.035) return false;
+  const u = Math.round(x * passo) + centro, v = Math.round(z * passo) + centro;
+  if (u < 0 || v < 0 || u >= lato || v >= lato) return false;
+  if (seat > 0 && m.sedute.some(
+    ([a, b2, c]) => Math.abs(y - b2 / 1e3) < 0.14 && (x - a / 1e3) ** 2 + (z - c / 1e3) ** 2 < 1.15 ** 2
+  ))
+    return true;
+  if (seat > 0.76) return false;
+  const k = 2 * (v * lato + u);
+  for (const b2 of m.mappe) {
+    const altezza = b2.readInt16LE(k);
+    if (altezza === -32768) continue;
+    if (Math.abs(altezza - y * 1e3) <= 145 || cabina(p)) return true;
+  }
+  return false;
+}
+var attici = dati.attici.map(({ plan, foliage, codice, sedute }, i) => {
+  if (plan !== Math.floor(i / 2) || foliage !== i % 2 * 2 || sedute.length !== 6)
+    throw Error("Attico incoerente");
+  return { mappa: decodifica(codice), sedute };
+});
+if (attici.length !== 6) throw Error("Configurazione della Residence incompleta");
+function siSiede(p, x, y, z, yaw) {
+  if (p.seat <= 0 || Math.abs(y - p.y) > 0.105) return false;
+  const dx = p.x - x, dz = p.z - z;
+  const profondita = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+  const laterale = dx * Math.cos(yaw) - dz * Math.sin(yaw);
+  return profondita >= -0.085 && profondita <= 1.05 && Math.abs(laterale) <= 0.33;
+}
+function aCasa(casa, p) {
+  const { plan, foliage } = casa.finiture;
+  const attico = attici[plan * 2 + Number(foliage === 2)];
+  const u = Math.round((p.x - dati.origineCasa) * passo) + centro, v = Math.round(p.z * passo) + centro;
+  if (!attico || p.wing !== "prestige" || p.x < 11.2 || u < 0 || u >= lato || v < 0 || v >= lato)
+    return false;
+  const seduto = p.seat > 0 && attico.sedute.some(([x, y, z, yaw]) => siSiede(p, x / 1e3, y / 1e3, z / 1e3, yaw / 1e3));
+  const h = attico.mappa.readInt16LE(2 * (v * lato + u));
+  if (!seduto && (h === -32768 || Math.abs(h - p.y * 1e3) > 145)) return false;
+  let pouf = false;
+  if (p.z > 15.1 && Math.abs(p.y - salone.y) < 0.15) {
+    for (const a of casa.arredi) {
+      if (a.id === "lapis" && siSiede(p, a.x, salone.y, a.z, a.giro * Math.PI / 4)) {
+        pouf = true;
+        continue;
+      }
+      if (Math.hypot(p.x - a.x, p.z - a.z) < catalogo[a.id].r + 0.185) return false;
+    }
+  }
+  return p.seat <= 0.76 || seduto || pouf;
+}
+function controlloCasa(casa) {
+  return segui((p) => aCasa(casa(), p));
+}
+function controlloPercorso() {
+  return segui(aTerra);
+}
+function segui(accetta2) {
+  let da, istante = 0, budget = 0;
+  return (a, ora) => {
+    if (!accetta2(a)) return;
+    let salto = false;
+    if (da) {
+      if (da.wing !== a.wing || ora < istante) return;
+      const secondi = (ora - istante) / 1e3;
+      const d = Math.hypot(a.x - da.x, a.z - da.z);
+      const h = Math.abs(a.y - da.y);
+      const disponibile = budget + secondi * 7.5;
+      if (d > disponibile) return;
+      const ascensore2 = cabina(da) && cabina(a);
+      if (!ascensore2 && h > disponibile + 0.2) return;
+      salto = d > 2.94 || !ascensore2 && h > 1.21 || secondi > 0.9;
+      if (!salto) {
+        const n = Math.ceil(Math.max(d, h) * passo);
+        const b2 = { ...a };
+        for (let i = 1; i < n; i++) {
+          const k = i / n;
+          b2.x = da.x + (a.x - da.x) * k;
+          b2.y = da.y + (a.y - da.y) * k;
+          b2.z = da.z + (a.z - da.z) * k;
+          b2.seat = da.seat + (a.seat - da.seat) * k;
+          if (!accetta2(b2)) {
+            if (secondi < 0.6) return;
+            salto = true;
+            break;
+          }
+        }
+      }
+      budget = Math.max(0, Math.min(1.25, disponibile - d));
+    } else budget = 1.25;
+    istante = ora;
+    da = a;
+    return salto ? "salto" : "passo";
+  };
+}
+
+// servizi/plaza/campioni.ts
+function flusso() {
+  let ultimo = -Infinity, origine = 0, spesa = 0, marca = -Infinity;
+  return (ora, relativo) => {
+    const recente = typeof relativo === "number" && Number.isSafeInteger(relativo) && relativo >= 0 && relativo < 2 ** 40;
+    const gap = Math.max(0, ora - ultimo);
+    const costo = Math.max(0, spesa - gap) + 95;
+    if (costo > 285) return;
+    let t;
+    if (recente) {
+      t = relativo;
+      if (gap > 1e3) origine = t - ora;
+      else if (t - marca < 60 || Math.abs(t - ora - origine) > 550) return;
+      origine += Math.max(-2, Math.min(2, t - ora - origine));
+    } else {
+      if (gap < 95 || relativo !== void 0) return;
+      t = Number.isFinite(marca) ? marca + Math.round(gap) : 0;
+      origine = t - ora;
+    }
+    spesa = costo;
+    ultimo = ora;
+    marca = t;
+    return t;
+  };
+}
+function quiete(a, b2) {
+  return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
+}
+
+// src/features/vault/regole.ts
+var cabinet = (t) => t === "orbita" || t === "marea" || t === "khepri";
+var programma = ["Atene", "Roma", "Monaco", "Tokyo"];
+var pagamenti = [5, 8, 11, 16, 25];
+var posta = [2, 4, 6];
+var verificaPosta = (t) => posta.some((p) => p === t);
+var numero = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 36;
+var sceltaValida = (v) => v === "rosso" || v === "nero" || numero(v);
+var corona = [
+  0,
+  32,
+  15,
+  19,
+  4,
+  21,
+  2,
+  25,
+  17,
+  34,
+  6,
+  27,
+  13,
+  36,
+  11,
+  30,
+  8,
+  23,
+  10,
+  5,
+  24,
+  16,
+  33,
+  1,
+  20,
+  14,
+  31,
+  9,
+  22,
+  18,
+  29,
+  7,
+  28,
+  12,
+  35,
+  3,
+  26
+];
+var colore = (v) => v === 0 ? "verde" : corona.indexOf(v) % 2 === 1 ? "rosso" : "nero";
+var minuti = 10;
+var capienza = 12;
+var dotazione2 = 40;
+var intervallo = 24 * 36e5;
+var durata2 = minuti * 6e4;
+var respiro = 2200;
+function totale(carte) {
+  let somma = 0, asso = false;
+  for (const n of carte) {
+    const v = n % 13 + 1;
+    if (v === 1) asso = true;
+    somma += Math.min(10, v);
+  }
+  return somma + (asso && somma <= 11 ? 10 : 0);
+}
+function azione(t) {
+  return t?.punto === "blackjack" && t.premio === null ? t : void 0;
+}
+
+// servizi/plaza/vault/motore.ts
+import { randomInt } from "node:crypto";
+function esatte(o, ...chiavi) {
+  return Object.keys(o).length === chiavi.length && chiavi.every((k) => Object.hasOwn(o, k));
+}
+function valida(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const o = v;
+  if (o.tipo === "leggi") return esatte(o, "tipo");
+  if (typeof o.chiave !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(o.chiave) || !Number.isSafeInteger(o.versione) || Number(o.versione) < 0)
+    return false;
+  const base = ["chiave", "versione", "tipo"];
+  if (o.tipo === "corsa" || o.tipo === "carta" || o.tipo === "resta" || o.tipo === "fine" || o.tipo === "apri" || o.tipo === "pausa")
+    return esatte(o, ...base);
+  if (!verificaPosta(o.posta)) return false;
+  if (o.tipo === "roulette") return sceltaValida(o.scelta) && esatte(o, ...base, "posta", "scelta");
+  return (cabinet(o.tipo) || o.tipo === "blackjack") && esatte(o, ...base, "posta");
+}
+function moltiplicatore([a, b2, c]) {
+  if (a === b2 && b2 === c) return pagamenti[a];
+  return a === b2 || b2 === c || a === c ? 1 : 0;
+}
+function ruota(n, s) {
+  return s === n ? 36 : s === colore(n) ? 2 : 0;
+}
+function risolvi(m, estrai) {
+  const n = totale(m.tue), naturale = n === 21 && m.tue.length === 2;
+  if (n > 21) {
+    m.premio = 0;
+    m.esito = "oltre 21";
+    return;
+  }
+  m.banco.push(estrai(52));
+  while (!naturale && totale(m.banco) < 17) m.banco.push(estrai(52));
+  const b2 = totale(m.banco), bj = b2 === 21 && m.banco.length === 2;
+  if (naturale && !bj) {
+    m.esito = "blackjack";
+    m.premio = m.posta * 5 / 2;
+  } else if (n === b2 && naturale === bj) {
+    m.esito = "parità";
+    m.premio = m.posta;
+  } else if (b2 > 21 || n > b2) {
+    m.esito = b2 > 21 ? "banco oltre 21" : "vinci";
+    m.premio = m.posta * 2;
+  } else {
+    m.esito = "vince il banco";
+    m.premio = 0;
+  }
+}
+function chiudi(stato, motivo, ora, estrai) {
+  const aperta = azione(stato.turni.at(-1));
+  if (aperta) {
+    risolvi(aperta, estrai);
+    stato.punti += aperta.premio ?? 0;
+  }
+  stato.fine = motivo;
+  if (motivo === "pausa") stato.prossima = Math.max(ora + intervallo, stato.prossima);
+}
+function sessione(ora, versione2) {
+  return {
+    iniziata: ora,
+    versione: versione2,
+    scade: ora + durata2,
+    prossima: ora + intervallo,
+    fine: "",
+    punti: dotazione2,
+    turni: []
+  };
+}
+var sorteggio = (n) => randomInt(n);
+function muovi(s, m, ora, estrai) {
+  const t = s.turni.at(-1), mano = azione(t);
+  if (m.tipo === "pausa") {
+    chiudi(s, "pausa", ora, estrai);
+    return;
+  }
+  if (s.fine || ora >= s.scade || ora < s.iniziata || m.tipo === "apri") return "pausa";
+  if (m.tipo === "fine") {
+    chiudi(s, "uscita", ora, estrai);
+    return;
+  }
+  if (m.tipo === "carta" || m.tipo === "resta") {
+    if (!mano) return "turno";
+    if (m.tipo === "carta") mano.tue.push(estrai(52));
+    if (m.tipo === "resta" || totale(mano.tue) >= 21) {
+      risolvi(mano, estrai);
+      s.punti += mano.premio ?? 0;
+      mano.data = ora;
+    }
+  } else {
+    if (mano || s.turni.length >= capienza) return "turno";
+    if (t && ora - t.data < respiro) return "attesa";
+    if (m.tipo === "corsa") {
+      const ordine = [0, 1, 2, 3];
+      for (let i = 3; i > 0; i--) {
+        const j = estrai(i + 1);
+        [ordine[j], ordine[i]] = [ordine[i], ordine[j]];
+      }
+      const pista = Math.floor(ora / (intervallo / programma.length)) % programma.length;
+      s.turni.push({ punto: "corsa", pista, ordine, data: ora, posta: 0, premio: 0 });
+    } else if ("posta" in m) {
+      if (s.punti < m.posta) return "credito";
+      if (m.tipo === "roulette") {
+        const uscito = estrai(37);
+        s.turni.push({
+          punto: "roulette",
+          scelta: m.scelta,
+          uscito,
+          premio: m.posta * ruota(uscito, m.scelta),
+          posta: m.posta,
+          data: ora
+        });
+      } else if (m.tipo === "blackjack") {
+        const nuova = {
+          punto: m.tipo,
+          tue: [estrai(52), estrai(52)],
+          banco: [estrai(52)],
+          posta: m.posta,
+          esito: "in corso",
+          premio: null,
+          data: ora
+        };
+        if (totale(nuova.tue) === 21) risolvi(nuova, estrai);
+        s.turni.push(nuova);
+      } else {
+        const rulli = [estrai(5), estrai(5), estrai(5)];
+        s.turni.push({
+          punto: m.tipo,
+          rulli,
+          posta: m.posta,
+          premio: m.posta * moltiplicatore(rulli),
+          data: ora
+        });
+      }
+      s.punti += (s.turni.at(-1)?.premio ?? 0) - m.posta;
+    } else return "dati";
+  }
+  if (!azione(s.turni.at(-1))) {
+    if (s.turni.length >= capienza) s.fine = "limite";
+    else if (s.punti < posta[0]) s.fine = "punti";
+  }
+}
+
+// servizi/plaza/vault/archivio.ts
+function archivioVault(db, ora = Date.now, estrai = sorteggio) {
+  db.exec(`CREATE TABLE IF NOT EXISTS prova_vault(
+   alias TEXT PRIMARY KEY, payload TEXT NOT NULL, aggiornata INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS registro_vault(
+   alias TEXT NOT NULL, chiave TEXT NOT NULL, data INTEGER NOT NULL, versione INTEGER NOT NULL,
+   comando TEXT NOT NULL, prima INTEGER NOT NULL, dopo INTEGER NOT NULL, esito TEXT,
+   PRIMARY KEY(alias,chiave), UNIQUE(alias,versione),CHECK(dopo>=0));
+   CREATE INDEX IF NOT EXISTS periodo_vault ON registro_vault(data);`);
+  const cerca = db.prepare("SELECT payload FROM prova_vault WHERE alias=?");
+  const salva = db.prepare(
+    "INSERT INTO prova_vault VALUES (?,?,?) ON CONFLICT(alias) DO UPDATE SET payload=excluded.payload,aggiornata=excluded.aggiornata"
+  );
+  const mov = db.prepare("INSERT INTO registro_vault VALUES(?,?,?,?,?,?,?,?)");
+  const usata = db.prepare("SELECT comando FROM registro_vault WHERE alias=? AND chiave=?");
+  const archivia = db.prepare("DELETE FROM registro_vault WHERE data<?");
+  const elimina = db.prepare("DELETE FROM prova_vault WHERE aggiornata<?");
+  const passate = db.prepare(
+    "SELECT alias FROM prova_vault WHERE aggiornata<=? AND json_extract(payload,'$.fine')='' AND json_extract(payload,'$.scade')<=? LIMIT 200"
+  );
+  function aggiorna(id2, v) {
+    if (!valida(v)) return { ok: false, motivo: "dati" };
+    const adesso = ora(), r2 = cerca.get(id2);
+    let stato = r2 ? JSON.parse(String(r2.payload)) : null;
+    function scrivi(s, chiave, comando2, prima2) {
+      s.versione++;
+      const risultato = s.turni.at(-1) ?? null;
+      mov.run(id2, chiave, adesso, s.versione, comando2, prima2, s.punti, JSON.stringify(risultato));
+      salva.run(id2, JSON.stringify(s), adesso);
+    }
+    if (stato && !stato.fine && stato.scade <= adesso) {
+      const prima2 = stato.punti;
+      chiudi(stato, "tempo", adesso, estrai);
+      scrivi(stato, "tempo/" + stato.iniziata, "tempo", prima2);
+    }
+    if (v.tipo === "leggi") return { ok: true, stato, ora: adesso };
+    const comando = JSON.stringify(v, Object.keys(v).sort());
+    const precedente = usata.get(id2, v.chiave);
+    if (precedente)
+      return precedente.comando === comando ? { ok: true, stato, ora: adesso } : { ok: false, motivo: "dati" };
+    const versione2 = stato?.versione ?? 0, prima = stato?.punti ?? 0;
+    if (versione2 !== v.versione && v.tipo !== "pausa")
+      return { ok: false, motivo: "aggiorna", stato, ora: adesso };
+    if (v.tipo === "apri") {
+      if (stato && adesso < stato.prossima)
+        return { ok: false, motivo: "pausa", stato, ora: adesso };
+      stato = sessione(adesso, versione2);
+    } else {
+      if (!stato) {
+        if (v.tipo !== "pausa") return { ok: false, motivo: "turno", stato, ora: adesso };
+        stato = sessione(adesso, versione2);
+        stato.punti = 0;
+      }
+      const errore2 = muovi(stato, v, adesso, estrai);
+      if (errore2) return { ok: false, motivo: errore2, stato, ora: adesso };
+    }
+    scrivi(stato, v.chiave, comando, prima);
+    return { ok: true, stato, ora: adesso };
+  }
+  function richiesta2(id2, v) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const esito = aggiorna(id2, v);
+      db.exec("COMMIT");
+      return esito;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  function manutenzione() {
+    const data = ora();
+    for (const q of passate.all(data, data)) richiesta2(String(q.alias), { tipo: "leggi" });
+    const limite2 = data - 30 * intervallo;
+    archivia.run(limite2);
+    elimina.run(limite2);
+  }
+  return { richiesta: richiesta2, manutenzione };
+}
+function laboratorio(io, db, chiave) {
+  const { richiesta: richiesta2, manutenzione } = archivioVault(db);
+  const chiudiCanale = unaRichiesta(
+    io,
+    db,
+    "/vault",
+    firmaVault(chiave).leggi,
+    (t, v) => richiesta2(t.id, v)
+  );
+  manutenzione();
+  const timer = setInterval(manutenzione, 6e4);
+  return () => {
+    chiudiCanale();
+    clearInterval(timer);
+  };
+}
+
+// src/features/supporto/regole.ts
+var motivi = {
+  bug: "Segnala un problema tecnico",
+  giocatore: "Segnala un giocatore",
+  aiuto: "Richiedi assistenza",
+  dati: "Dati personali"
+};
+var motiviPlaza = {
+  molestie: "Molestie",
+  nome: "Nome offensivo",
+  abuso: "Abuso del servizio"
+};
+function motivoPlaza(v) {
+  return typeof v === "string" && Object.hasOwn(motiviPlaza, v);
+}
+var versione = "Poker Zeta 7.0";
+var validitaGiorni = 30;
+var browserAmmessi = [
+  "Samsung Internet",
+  "Firefox",
+  "Chrome",
+  "Safari",
+  "Edge",
+  "Altro"
+];
+var uuid = (v) => typeof v === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v);
+var pulito = (v, min, max) => typeof v === "string" && v.length >= min && v.length <= max && v === v.trim() && !/[\p{Cc}\p{Cf}]/u.test(v.replace(/\n/g, "")) && !/(?:@|https?:|www\.|\bBearer\b|\beyJ[A-Za-z0-9_-]{9,}|(?:password|token|segreto|codice di accesso|chiave)\s*[:=]|(?:\d[ -]?){9}|[A-Za-z0-9+/_-]{32,})/i.test(
+  v
+);
+function validaMisura(d) {
+  const ok = (v) => Number.isInteger(v) && v > 0 && v <= 16384;
+  return d && d.versione === versione && browserAmmessi.includes(d.browser) && ok(d.larghezza) && ok(d.altezza) && typeof d.online === "boolean" && typeof d.riduzione === "boolean" && Object.keys(d).length === 6;
+}
+function accetta(r2) {
+  const q = r2;
+  if (!q || typeof q !== "object" || typeof q.tipo !== "string" || !Object.hasOwn(motivi, q.tipo) || !pulito(q.testo, 10, 1100))
+    return false;
+  if (Object.keys(q).some((k) => !["testo", "tipo", "nome", "diagnosi", "consenso"].includes(k)))
+    return false;
+  if (q.tipo === "giocatore" ? !pulito(q.nome, 2, 32) || q.nome.includes("\n") : q.nome !== void 0)
+    return false;
+  if (q.diagnosi !== void 0)
+    return q.tipo === "bug" && q.consenso === true && !!validaMisura(q.diagnosi);
+  return q.consenso === void 0;
+}
+
+// servizi/plaza/supporto.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
+var giorno = 864e5;
+function archivioSupporto(db, ora = Date.now) {
+  db.exec(`CREATE TABLE IF NOT EXISTS richiesta_supporto(
+  codice TEXT PRIMARY KEY,contatto TEXT NOT NULL,chiave TEXT NOT NULL, tipo TEXT NOT NULL, testo TEXT, nome TEXT, diagnosi TEXT,
+  creata INTEGER NOT NULL,aggiornata INTEGER NOT NULL,stato TEXT NOT NULL,risposta TEXT,UNIQUE(contatto,chiave));
+ CREATE INDEX IF NOT EXISTS per_contatto_supporto ON richiesta_supporto(contatto,creata DESC);
+ CREATE INDEX IF NOT EXISTS scade_supporto ON richiesta_supporto(creata);`);
+  const stato = db.prepare(
+    // Gli unici testi condivisi sono le voci di elenco composte dal server.
+    `SELECT codice,tipo,creata,aggiornata,stato,risposta,
+    CASE WHEN chiave LIKE 'plaza/%' AND stato <> 'ritirata' THEN testo END AS sala
+    FROM richiesta_supporto WHERE contatto=? ORDER BY creata DESC,rowid DESC`
+  );
+  const stessaPersona = db.prepare(
+    `SELECT codice FROM richiesta_supporto WHERE contatto=? AND nome=? AND chiave LIKE 'plaza/%'
+     AND creata>=? AND stato <> 'ritirata' ORDER BY creata DESC LIMIT 1`
+  );
+  const esistente = db.prepare(
+    "SELECT codice FROM richiesta_supporto WHERE contatto=? AND chiave=?"
+  );
+  const nuova = db.prepare(
+    "INSERT INTO richiesta_supporto VALUES(?,?,?,?,?,?,?,?,?,'ricevuta',NULL)"
+  );
+  const quota3 = db.prepare(
+    "SELECT count(*) AS n,max(creata) AS ultima FROM richiesta_supporto WHERE contatto=? AND creata>?"
+  );
+  const ritira = db.prepare(
+    "UPDATE richiesta_supporto SET stato='ritirata',testo=NULL,nome=NULL,diagnosi=NULL,risposta=NULL,aggiornata=? WHERE codice=? AND contatto=? AND stato NOT IN ('ritirata','chiusa')"
+  );
+  const pulisci = db.prepare("DELETE FROM richiesta_supporto WHERE creata<=?");
+  const scadenza = () => pulisci.run(ora() - validitaGiorni * giorno);
+  function limite2(id2, t) {
+    const uso = quota3.get(id2, t - giorno);
+    return Number(uso.n) >= 5 || uso.ultima !== null && t - Number(uso.ultima) < 3e4;
+  }
+  function dallaPlaza(id2, altro, area, tipo) {
+    if (!uuid(id2) || !uuid(altro) || id2 === altro || !areaPubblica(area) || !motivoPlaza(tipo))
+      return { ok: false, motivo: "dati" };
+    const t = ora();
+    scadenza();
+    const prima = stessaPersona.get(id2, altro, Math.floor(t / giorno) * giorno);
+    if (prima) return { ok: true, ricevuta: String(prima.codice), esistente: true };
+    if (limite2(id2, t)) return { ok: false, motivo: "limite" };
+    const ricevuta = randomUUID2();
+    nuova.run(
+      ricevuta,
+      id2,
+      "plaza/" + randomUUID2(),
+      "giocatore",
+      motiviPlaza[tipo] + " · " + pianoPer(area).name,
+      altro,
+      null,
+      t,
+      t
+    );
+    return { ok: true, ricevuta, esistente: false };
+  }
+  function operazione(id2, m) {
+    const q = m;
+    const rifiuto = { ok: false, motivo: "dati" };
+    if (!q || !uuid(id2)) return rifiuto;
+    const t = ora();
+    scadenza();
+    let ricevuta;
+    if (q.azione === "apri" && Object.keys(q).length === 3) {
+      if (!uuid(q.chiave) || !accetta(q.dati)) return rifiuto;
+      const prima = esistente.get(id2, q.chiave);
+      if (prima) ricevuta = String(prima.codice);
+      else {
+        if (limite2(id2, t)) return { ok: false, motivo: "limite" };
+        ricevuta = randomUUID2();
+        const d = q.dati;
+        nuova.run(
+          ricevuta,
+          id2,
+          q.chiave,
+          d.tipo,
+          d.testo,
+          d.nome ?? null,
+          d.consenso && d.diagnosi ? JSON.stringify(d.diagnosi) : null,
+          t,
+          t
+        );
+      }
+    } else if (q.azione === "ritira" && uuid(q.codice) && Object.keys(q).length === 2) {
+      if (!ritira.run(t, q.codice, id2).changes) return rifiuto;
+    } else if (q.azione !== "storico" || Object.keys(q).length !== 1) return rifiuto;
+    const pratiche = stato.all(id2).map(
+      (v) => ({
+        ...v,
+        sala: v.sala || void 0,
+        risposta: v.risposta || void 0
+      })
+    );
+    return { ok: true, pratiche, ricevuta };
+  }
+  scadenza();
+  return { operazione, scadenza, dallaPlaza };
+}
+function assistenza(io, db, chiave, s = archivioSupporto(db)) {
+  const chiudi2 = unaRichiesta(
+    io,
+    db,
+    "/supporto",
+    firmaSupporto(chiave).leggi,
+    (t, q) => s.operazione(t.id, q)
+  );
+  const timer = setInterval(s.scadenza, 36e5);
+  return () => {
+    chiudi2();
+    clearInterval(timer);
+  };
+}
+
+// src/features/players/gesti.ts
+var durate = {
+  hello: 2.86,
+  clap: 3.33,
+  laugh: 3.4,
+  wonder: 2.78,
+  like: 2.4,
+  palm: 2.93,
+  win: 3.26,
+  bow: 2.62,
+  tease: 2.72,
+  dance: 3.84,
+  sad: 3.6,
+  gg: 2.81,
+  pump: 2.79,
+  observe: 4.65,
+  pause: 4.56,
+  upset: 2.95,
+  cross: 4.7,
+  point: 2.8,
+  shake: 2.75,
+  five: 2.18
+};
+var attesaGesto = 4e3;
+function limiteGesti() {
+  let id2 = "", fine = 0, prossimo = -Infinity, eta = 0;
+  return function filtra(p, ora) {
+    const nome = p.emote;
+    if (!nome || !Object.hasOwn(durate, nome)) {
+      p.emote = "";
+      p.age = p.weight = 0;
+      id2 = "";
+      return;
+    }
+    const durata4 = durate[nome];
+    if (ora >= prossimo && (id2 !== nome || p.age + 0.05 < eta || ora >= fine)) {
+      id2 = nome;
+      eta = 0;
+      fine = ora + durata4 * 1e3 + 120;
+      prossimo = ora + attesaGesto;
+    }
+    if (id2 !== nome || ora > fine || p.age + 0.05 < eta || p.age > durata4 + 0.15) {
+      p.emote = "";
+      p.age = p.weight = 0;
+    } else eta = p.age;
+  };
+}
+
+// servizi/plaza/arcade.ts
+import { randomInt as randomInt2, randomUUID as randomUUID3 } from "node:crypto";
+
+// src/features/arcade/motore.ts
+var valido = (g) => g === "orbita" || g === "prisma";
+var larghezza = 360;
+var limite = 90 * 60;
+var secondo = 60;
+var stringi = (n, s, d) => Math.min(d, Math.max(s, n));
+var sfera = (x, y, dx, dy) => ({ x, y, dx, dy });
+var Partita = class {
+  gioco;
+  t = 0;
+  punti = 0;
+  vite = 3;
+  livello = 0;
+  x = 180;
+  scudo = 0;
+  spinta = 0;
+  combo = 0;
+  fine = false;
+  riserva = 0;
+  nord = 0;
+  eventi = [];
+  premi = [];
+  muri = [];
+  navi = [];
+  nemici = [];
+  colpi = [];
+  palla = sfera(180, 405, 2.4, -3.6);
+  stato;
+  avvio = 0;
+  conteggio = 0;
+  contatto = 0;
+  constructor(g, seme) {
+    this.gioco = g;
+    this.stato = seme >>> 0;
+    this.ondata();
+  }
+  random() {
+    this.stato = Math.imul(this.stato, 1664525) + 1013904223 >>> 0;
+    return this.stato / 4294967296;
+  }
+  evento(tipo, p, c = 1) {
+    this.eventi.push({ tipo, x: p.x, y: p.y, c });
+  }
+  ottieni(p) {
+    this.evento("urto", p, p.tinta);
+    this.punti += this.gioco === "orbita" ? 75 : 40;
+    p.energia--;
+    if (p.energia) return;
+    this.combo = this.t - this.contatto < 135 ? Math.min(8, this.combo + 1) : 1;
+    this.contatto = this.t;
+    this.punti += 45 * this.combo;
+    if (++this.conteggio % 5 === 0)
+      this.premi.push({ x: p.x, y: p.y, id: this.random() < 0.45 ? "scudo" : "spinta" });
+  }
+  get raggio() {
+    return this.gioco === "orbita" ? 14 : this.spinta ? 55 : 36;
+  }
+  get y() {
+    return this.gioco === "orbita" ? 407 : 424;
+  }
+  servi() {
+    const dx = (this.random() > 0.5 ? 1 : -1) * (1.36 + 1.24 * this.random());
+    this.palla = sfera(this.x, 414, dx, -3.96 - Math.min(this.livello * 0.13, 0.68));
+    this.avvio = this.t + 52;
+  }
+  ondata() {
+    this.livello++;
+    this.evento("livello", { x: 180, y: 200 });
+    if (this.gioco === "orbita") {
+      this.riserva = 10 + Math.min(this.livello * 3, 24);
+      this.nord = this.t + 20;
+      return;
+    }
+    const etages = Math.min(5 + this.livello, 9);
+    const colore2 = Math.floor(this.random() * 4);
+    for (let i = 0; i < etages; i++)
+      for (let j = 0; j < 8; j++) {
+        const d = Math.min(j, 7 - j);
+        if (this.livello % 3 === 1 && i === etages - 1 && d < 2 || this.livello % 3 === 2 && ((d + i) % 5 === 0 || i > 4 && d > 2) || this.livello % 3 === 0 && (i + d) % 4 === 1)
+          continue;
+        this.muri.push({
+          x: 33 + 42 * j,
+          y: 57 + 22 * i,
+          tinta: (i + colore2 + Math.floor(d / 2)) % 4,
+          energia: i === 0 || i === 2 && d % 2 === 1 && this.livello > 1 ? 2 : 1
+        });
+      }
+    this.servi();
+  }
+  perdita() {
+    this.combo = 0;
+    if (this.scudo > 0) {
+      this.scudo = 0;
+      this.evento("parata", this);
+      this.punti += 75;
+    } else {
+      this.vite--;
+      this.evento("perdita", this, 3);
+      this.spinta = 0;
+    }
+    if (this.gioco === "prisma") this.servi();
+    else this.avvio = this.t + 88;
+  }
+  orbita() {
+    if (this.t >= this.nord && this.riserva > 0) {
+      const elite = this.riserva % 6 === 0;
+      const a = 53 + this.random() * 254;
+      this.navi.push({
+        x: a,
+        y: -15,
+        a,
+        v: 34 + this.random() * 25,
+        u: this.random() * 6.28,
+        elite,
+        energia: elite ? 3 : 1,
+        tinta: elite ? 3 : this.riserva % 3
+      });
+      this.nord = this.t + Math.max(16, 43 - this.livello * 4) + Math.floor(10 * this.random());
+      this.riserva--;
+    }
+    if (this.t % 10 === 0) {
+      this.colpi.push(sfera(this.x, 385, 0, -8));
+      if (this.spinta)
+        for (const d of [-1, 1]) this.colpi.push(sfera(this.x + 9 * d, 397, 0.73 * d, -7.42));
+      this.evento("colpo", this);
+    }
+    for (const n of this.navi) {
+      n.y += 0.86 + 0.122 * Math.min(6, this.livello) + (n.elite ? -0.23 : 0.12);
+      n.x = stringi(n.a + n.v * Math.sin(n.y * 0.019 + n.u), 18, 342);
+      if (n.y > 15 && n.y < 326 && (this.t + Math.floor(n.u * 60)) % (n.elite ? 77 : 134) === 0) {
+        const vx = stringi((this.x - n.x) * 6e-3, -1.34, 1.34);
+        this.nemici.push(sfera(n.x, n.y + 12, vx, 2.37 + 0.21 * this.livello));
+      }
+      for (const q of this.colpi) {
+        if (!n.energia) break;
+        if (Math.abs(q.x - n.x) < (n.elite ? 21 : 15) && Math.abs(q.y - n.y) < (n.elite ? 18 : 13)) {
+          this.ottieni(n);
+          q.y = -200;
+        }
+      }
+      if (n.energia > 0 && Math.abs(n.y - this.y) < 22 && Math.abs(n.x - this.x) < 22 && this.t >= this.avvio) {
+        this.perdita();
+        n.energia = 0;
+      }
+    }
+    for (const q of this.colpi) {
+      q.x += q.dx;
+      q.y += q.dy;
+    }
+    for (const n of this.nemici) {
+      n.x += n.dx;
+      n.y += n.dy;
+      if (Math.hypot(n.x - this.x, n.y - this.y) < 13 && this.t >= this.avvio) {
+        this.perdita();
+        n.y = 580;
+      }
+    }
+    this.colpi = this.colpi.filter((q) => q.y >= -20);
+    this.nemici = this.nemici.filter((q) => q.y < 480);
+    this.navi = this.navi.filter((q) => q.y < 473 && q.energia > 0);
+    if (!this.riserva && !this.navi.length) {
+      this.punti += 500;
+      this.nemici = [];
+      this.ondata();
+    }
+  }
+  prisma() {
+    const p = this.palla;
+    if (this.t < this.avvio) {
+      p.x = this.x;
+      return;
+    }
+    for (let i = 0; i < 2; i++) {
+      const px = p.x, py = p.y;
+      p.x += p.dx * 0.5;
+      p.y += p.dy * 0.5;
+      if (p.x < 12 || p.x > 348) {
+        p.dx *= -1;
+        p.x = stringi(p.x, 12, 348);
+      }
+      if (p.y < 15) {
+        p.dy = Math.abs(p.dy);
+        p.y = 15;
+      }
+      if (p.dy > 0 && py <= this.y - 11 && p.y >= this.y - 11 && Math.abs(p.x - this.x) <= this.raggio + 4) {
+        const deviazione = stringi((p.x - this.x) / this.raggio, -1, 1);
+        const speed = Math.min(7.23, Math.hypot(p.dx, p.dy) + 0.087);
+        const a = deviazione * 1.126;
+        p.dx = speed * Math.sin(a);
+        p.dy = -speed * Math.cos(a);
+        p.y = this.y - 11;
+        this.evento("parata", p, 0);
+      } else if (p.y > 461) {
+        this.perdita();
+        break;
+      }
+      for (const m of this.muri) {
+        if (Math.abs(p.x - m.x) > 24.5 || Math.abs(p.y - m.y) > 14) continue;
+        if (Math.abs(px - m.x) > 24.5) {
+          p.dx *= -1;
+          p.x = px;
+        } else {
+          p.dy *= -1;
+          p.y = py;
+        }
+        this.ottieni(m);
+        if (!m.energia) this.muri = this.muri.filter((a) => a.energia > 0);
+        break;
+      }
+      if (!this.muri.length) {
+        this.punti += 1e3;
+        this.ondata();
+        break;
+      }
+    }
+  }
+  passo(mira) {
+    if (this.fine) return;
+    this.t++;
+    this.eventi.length = 0;
+    if (this.t - this.contatto >= 135) this.combo = 0;
+    this.spinta = Math.max(0, this.spinta - 1);
+    const r2 = this.raggio + 7;
+    const dove = stringi(mira * larghezza / 255, r2, larghezza - r2);
+    this.x += stringi(dove - this.x, -8.5, 8.5);
+    if (this.gioco === "prisma") this.prisma();
+    else this.orbita();
+    for (const p of this.premi) {
+      p.y += 1.88;
+      if (Math.abs(p.y - this.y) < 12 && Math.abs(p.x - this.x) <= this.raggio + 7) {
+        if (p.id === "scudo") this.scudo = 1;
+        else this.spinta = 550;
+        this.punti += 175;
+        this.evento("premio", p, 0);
+        p.y = 590;
+      }
+    }
+    this.premi = this.premi.filter((q) => q.y < 480);
+    this.fine = this.t >= limite || this.vite <= 0;
+  }
+  get protetto() {
+    return this.gioco === "orbita" && this.t < this.avvio;
+  }
+  get pronto() {
+    return this.gioco === "prisma" && this.t < this.avvio;
+  }
+};
+function verifica(g, seme, dati2) {
+  if (!valido(g) || !Number.isSafeInteger(seme) || !(dati2 instanceof Uint8Array) || !dati2.length || dati2.length > limite)
+    return;
+  const p = new Partita(g, seme);
+  for (const x of dati2) {
+    if (p.fine) return;
+    p.passo(x);
+  }
+  return p.fine ? p.punti : void 0;
+}
+
+// servizi/plaza/arcade.ts
+var finestra = 12 * 6e4;
+function salaGiochi(io, db, chiave, tempo = Date.now) {
+  const n = io.of("/arcade"), firma = firmaArcade(chiave);
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS record_arcade(utente TEXT NOT NULL,gioco TEXT NOT NULL,nome TEXT NOT NULL,punti INTEGER NOT NULL,PRIMARY KEY(utente,gioco))"
+  );
+  const elimina = db.prepare("DELETE FROM record_arcade WHERE utente=? AND gioco=?");
+  const aggiorna = db.prepare(
+    "INSERT INTO record_arcade VALUES (?,?,?,?) ON CONFLICT(utente,gioco) DO UPDATE SET nome=excluded.nome,punti=max(punti,excluded.punti)"
+  );
+  const leggi = db.prepare(
+    "SELECT nome,punti FROM record_arcade WHERE utente=? AND gioco=? AND NOT EXISTS(SELECT 1 FROM blocco WHERE (io=? AND altro=?) OR (io=? AND altro=?))"
+  );
+  const pass = ingressi(db), partite = /* @__PURE__ */ new Map();
+  const richieste = /* @__PURE__ */ new Map();
+  function elenco(t, g) {
+    const out = [];
+    for (const k of /* @__PURE__ */ new Set([t.id, ...t.amici])) {
+      const r2 = leggi.get(k, g, k, t.id, t.id, k);
+      if (r2) out.push({ nome: String(r2.nome), io: k === t.id, punti: Number(r2.punti) });
+    }
+    return out.sort((a, b2) => b2.punti - a.punti || a.nome.localeCompare(b2.nome));
+  }
+  function azione2(t, c) {
+    if (!c || !valido(c.gioco)) return { ok: false };
+    const ora = tempo(), g = c.gioco;
+    const recente = (richieste.get(t.id) ?? []).filter((ts) => ts > ora - 15e3);
+    if (recente.length >= 18) return { ok: false };
+    richieste.set(t.id, [...recente, ora]);
+    switch (c.tipo) {
+      case "via": {
+        const seme = randomInt2(0, 2 ** 32), id2 = randomUUID3();
+        partite.set(t.id, { gioco: g, seme, id: id2, da: ora });
+        return { ok: true, seme, id: id2, elenco: elenco(t, g) };
+      }
+      case "ritira": {
+        elimina.run(t.id, g);
+        if (partite.get(t.id)?.gioco === g) partite.delete(t.id);
+        return { ok: true, elenco: elenco(t, g) };
+      }
+      case "classifica":
+        return { ok: true, elenco: elenco(t, g) };
+      case "fine": {
+        const a = partite.get(t.id);
+        if (!a || a.gioco !== g || a.id !== c.id || ora - a.da > finestra || !(c.traccia instanceof Uint8Array) || c.traccia.length > limite || c.traccia.length * 1e3 / secondo > ora - a.da + 140)
+          return { ok: false };
+        partite.delete(t.id);
+        const punti = verifica(g, a.seme, c.traccia);
+        if (punti === void 0) return { ok: false };
+        aggiorna.run(t.id, g, t.nome, punti);
+        return { ok: true, punti, elenco: elenco(t, g) };
+      }
+      default:
+        return { ok: false };
+    }
+  }
+  n.use(async (socket, prosegui) => {
+    try {
+      const t = await firma.leggi(socket.handshake.auth?.ticket);
+      if (socket.conn.readyState !== "open") throw Error();
+      if (!pass.accetta(t)) throw Error("Permesso non valido.");
+      socket.data.t = t;
+      prosegui();
+    } catch {
+      prosegui(new Error("Accesso non disponibile."));
+    }
+  });
+  n.on("connection", (s) => {
+    const scade = setTimeout(() => s.disconnect(true), 9e3);
+    s.once("disconnect", () => clearTimeout(scade));
+    s.once("cabinet", (c, done) => {
+      if (typeof done !== "function") {
+        s.disconnect(true);
+        return;
+      }
+      try {
+        done(azione2(s.data.t, c));
+      } catch {
+        done({ ok: false });
+      }
+    });
+  });
+  const manutenzione = setInterval(() => {
+    const ora = tempo();
+    for (const [k, v] of partite) if (ora - v.da > finestra) partite.delete(k);
+    for (const [k, v] of richieste) if (ora - v[v.length - 1] > 15e3) richieste.delete(k);
+  }, 3e4);
+  return () => clearInterval(manutenzione);
+}
+
+// src/features/plaza/gallerie.ts
+var ala = {
+  sports: { indice: 4, nome: "Sports Zone", tinta: "#66ecff" },
+  tables: { indice: 0, nome: "Table Games", tinta: "#ffcb81" },
+  slots: { indice: 12, nome: "Slot Gallery", tinta: "#ce94ff" }
+};
+var gallerie = Object.keys(ala);
+var soglia = 1.65;
+var fondo = 20.86;
+var ingresso2 = 12.64;
+var fianco = 5.84;
+var centro2 = (ingresso2 + fondo) / 2;
+function dentroGalleria(x, z, r2 = 0) {
+  const u = Math.abs(x), v = Math.abs(z);
+  const a = u > v ? u : -z;
+  if (a < 10.37 || a > fondo - r2) return false;
+  const b2 = u > v ? v : u;
+  return b2 < soglia - r2 || a > ingresso2 + r2 && b2 < fianco - r2;
+}
+function pianoGalleria(id2, p) {
+  return id2 === "future" && Math.abs(p.y) < 0.03 && dentroGalleria(p.x, p.z);
+}
+
+// src/features/plaza/posizione.ts
+var azioni = /* @__PURE__ */ new Set(["", ...Object.keys(durate)]);
+var limiti = {
+  x: [-fondo, fondo],
+  y: [-0.1, 17.94],
+  z: [-fondo, 16.9],
+  yaw: [-3.142, 3.142],
+  phase: [0, 1],
+  walk: [0, 1],
+  run: [0, 1],
+  dx: [-1, 1],
+  dz: [-1, 1],
+  lean: [-3, 3],
+  turn: [-10, 10],
+  seat: [0, 1],
+  relax: [0, 1],
+  surface: [0.18, 1],
+  wave: [0, 1],
+  age: [0, 7],
+  weight: [0, 1]
+};
+function posizione(value) {
+  if (!value || typeof value !== "object") return;
+  const obj = value;
+  const wing = obj.wing === void 0 ? "plaza" : obj.wing;
+  if (!areaPubblica(wing) || obj.busy || typeof obj.pilot !== "string" || !/^[a-z0-9-]{1,48}$/.test(obj.pilot) || typeof obj.emote !== "string" || !azioni.has(obj.emote))
+    return;
+  const out = { pilot: obj.pilot, emote: obj.emote, available: false, wing };
+  for (const key of Object.keys(limiti)) {
+    const v = obj[key], [min, max] = limiti[key];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) return;
+    out[key] = Math.round(v * 1e3) / 1e3;
+  }
+  const atrio = wing === "plaza";
+  if (!atrio && out.y > 4.47) return;
+  if (Math.hypot(out.x, out.z) > 11.8 && !pianoGalleria(wing, out) && (Math.abs(out.z) > 16.9 || Math.abs(out.x) > 1.324 || (atrio ? -out.z : out.z) <= 11 || Math.abs(out.y - (atrio ? Math.round(out.y / 4.45) * 4.45 : 0)) >= 0.03))
+    return;
+  return out;
+}
+
+// src/features/residence/protocollo.ts
+var accessi = ["proprietario", "invitati", "amici", "gruppo"];
+var canali = ["nexus", "prestige", "dark", "street", "champ", "chill"];
+var balli = ["onda", "passo", "disco"];
+function posaCasa(v) {
+  if (!v || typeof v !== "object") return;
+  const { x, y, z, wing, ...mov } = v;
+  if (wing !== "prestige" || ![x, y, z].every(Number.isFinite) || Math.abs(y - quota(x, z)) > 0.18)
+    return;
+  if (!interno(x, z, 0) && !(x >= 11.2 && x <= 27.74 && (Math.abs(z) <= 1.18 || x > 15.16 && Math.abs(z) <= 6.1)))
+    return;
+  const pulita = posizione({ ...mov, wing: "plaza", x: 0, y: 0, z: 0 });
+  if (!pulita) return;
+  return {
+    ...pulita,
+    wing: "prestige",
+    x: Math.round(1e3 * x) / 1e3,
+    y: Math.round(1e3 * y) / 1e3,
+    z: Math.round(1e3 * z) / 1e3
+  };
+}
+
+// src/features/residence/sport.ts
+var settori = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+function settore(x, y) {
+  const r2 = Math.hypot(x, y);
+  const angolo = Math.atan2(x, -y);
+  const n = settori[(Math.floor(angolo * 10 / Math.PI + 0.5) + 20) % 20];
+  if (r2 > 1) return { n: 0, punti: 0, m: 0 };
+  if (r2 <= 6.35 / 170) return { n: 25, punti: 50, m: 2 };
+  if (r2 <= 15.9 / 170) return { n: 25, punti: 25, m: 1 };
+  const m = r2 >= 162 / 170 ? 2 : r2 >= 99 / 170 && r2 <= 107 / 170 ? 3 : 1;
+  return { n, punti: m * n, m };
+}
+var r = 0.028575;
+var sx = 1.27;
+var sz = 0.635;
+var buche = [-sx, 0, sx].flatMap((x) => [-sz, sz].map((z) => ({ x, z })));
+var b = (x, z) => ({ x, z, vx: 0, vz: 0, fuori: false });
+function triangolo() {
+  return [
+    b(-0.63, 0),
+    b(0.48, 0),
+    b(0.53, -0.029),
+    b(0.53, 0.029),
+    b(0.58, -0.058),
+    b(0.58, 0),
+    b(0.58, 0.058),
+    b(0.63, 0.029)
+  ];
+}
+function sfida(tipo) {
+  return {
+    tipo,
+    turno: 0,
+    punti: [0, 0],
+    n: 0,
+    biglie: tipo === "biliardo" ? triangolo() : [],
+    dardi: [],
+    esito: ""
+  };
+}
+var dt = 1 / 240;
+var durataFrame = 1e3 / 60;
+function passo2(biglie, buchette) {
+  let moto = false;
+  for (let i = 0; i < biglie.length; i++) {
+    const p = biglie[i];
+    if (p.fuori) continue;
+    p.x += dt * p.vx;
+    p.z += dt * p.vz;
+    if (buche.some((t) => (t.x - p.x) ** 2 + (t.z - p.z) ** 2 < (t.x === 0 ? 0.077 : 0.086) ** 2)) {
+      p.fuori = true;
+      p.vx = p.vz = 0;
+      buchette.push(i);
+      continue;
+    }
+    for (const asse of ["x", "z"]) {
+      const max = (asse === "x" ? sx : sz) - r;
+      const v = asse === "x" ? "vx" : "vz";
+      if (Math.abs(p[asse]) > max) {
+        const s = Math.sign(p[asse]);
+        p[asse] = s * max;
+        if (p[v] * s > 0) p[v] *= -0.84;
+      }
+    }
+    const speed = Math.hypot(p.vx, p.vz);
+    const k = speed > 0 ? Math.max(0, 1 - (0.52 + 0.22 * speed) * dt / speed) : 0;
+    p.vx *= k;
+    p.vz *= k;
+    if (k > 0) moto = true;
+  }
+  for (const [i, p] of biglie.entries()) {
+    if (p.fuori) continue;
+    for (let j = i + 1; j < biglie.length; j++) {
+      const q = biglie[j];
+      if (q.fuori) continue;
+      const x = q.x - p.x, z = q.z - p.z;
+      if (x * x + z * z >= 4 * r * r) continue;
+      const d = Math.hypot(x, z) || 1e-8, nx = x / d, nz = z / d;
+      const c = (2 * r - d) * 0.501;
+      p.x -= nx * c;
+      p.z -= nz * c;
+      q.x += nx * c;
+      q.z += nz * c;
+      const scambio = ((p.vx - q.vx) * nx + (p.vz - q.vz) * nz) * 0.978;
+      if (scambio > 0) {
+        p.vx -= nx * scambio;
+        p.vz -= nz * scambio;
+        q.vx += nx * scambio;
+        q.vz += nz * scambio;
+      }
+    }
+  }
+  return moto;
+}
+function riposiziona(biglie) {
+  for (let x = -0.635; x < 0.6; x += r * 2.15) {
+    const nuova = b(x, 0);
+    if (biglie.slice(1).every((p) => p.fuori || Math.hypot(p.x - x, p.z) > 0.058)) {
+      biglie[0] = nuova;
+      return;
+    }
+  }
+}
+function colpo(gioco, t, frame) {
+  if (!t || gioco.vittoria !== void 0 || t.tipo !== gioco.tipo || !Number.isFinite(t.forza) || t.forza < 0.04 || t.forza > 1)
+    return;
+  const g = structuredClone(gioco), a = g.turno, b2 = a === 1 ? 0 : 1;
+  g.n++;
+  if (t.tipo === "freccette") {
+    if (!Number.isFinite(t.x) || !Number.isFinite(t.y) || Math.max(Math.abs(t.x), Math.abs(t.y)) > 1.3)
+      return;
+    const x = t.x, y = t.y + (0.68 - t.forza) * 0.53;
+    const { punti, m, n } = settore(x, y);
+    if (g.n % 3 === 1) g.dardi = [];
+    g.dardi.push({ x, y, punti });
+    g.punti[a] += punti;
+    g.esito = punti === 50 ? "Centro · 50" : m > 1 ? (m === 3 ? "Triplo " : "Doppio ") + n + " · " + punti : punti ? punti === 1 ? "1 punto" : String(punti) + " punti" : "Fuori";
+    if (g.n % 3 === 0) g.turno = b2;
+    if (g.n === 30) g.vittoria = g.punti[0] === g.punti[1] ? 2 : g.punti[0] > g.punti[1] ? 0 : 1;
+  } else {
+    if (!Number.isFinite(t.angolo) || Math.abs(t.angolo) > Math.PI + 1e-4) return;
+    const p = g.biglie[0], entrate = [];
+    const velocita = 0.14 + t.forza * 4.25;
+    p.vx = Math.cos(t.angolo) * velocita;
+    p.vz = Math.sin(t.angolo) * velocita;
+    for (let k = 0; k < 2400; k++) {
+      const moto = passo2(g.biglie, entrate);
+      if (frame && (k % 4 === 0 || !moto)) frame(g.biglie.map((p2) => ({ ...p2 })));
+      if (!moto) break;
+    }
+    const punti = entrate.filter((i) => i > 0).length;
+    if (p.fuori) {
+      riposiziona(g.biglie);
+      g.turno = b2;
+      g.punti[b2] += punti;
+      g.esito = punti ? "Bianca in buca · " + punti + " all’avversario" : "Bianca in buca · Cambio turno";
+    } else {
+      g.punti[a] += punti;
+      g.esito = punti ? "In buca · +" + punti : "Cambio turno";
+      if (!punti) g.turno = b2;
+    }
+    if (Math.max(...g.punti) >= 4 || g.n === 60)
+      g.vittoria = g.punti[0] === g.punti[1] ? 2 : g.punti[0] > g.punti[1] ? 0 : 1;
+  }
+  return g;
+}
+
+// servizi/plaza/case.ts
+var NO = "Invito scaduto, annullato o non valido.";
+var errore = (motivo) => ({ ok: false, motivo });
+var maxPosti = 8;
+var pausa = 45e3;
+var durata3 = 12e4;
+function casePrivate(io, db, segreto, ora = Date.now) {
+  const stanze = /* @__PURE__ */ new Map();
+  const linea = io.of("/residenza");
+  const verifica2 = firmaCasa(segreto), amico = firmaContatto(segreto);
+  const pass = ingressi(db);
+  const online = /* @__PURE__ */ new Map();
+  db.exec(`CREATE TABLE IF NOT EXISTS attico (
+    utente TEXT PRIMARY KEY, rev INTEGER NOT NULL, interno TEXT NOT NULL, modo TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS permesso_attico(utente TEXT NOT NULL,altro TEXT NOT NULL,nome TEXT NOT NULL, PRIMARY KEY(utente,altro));`);
+  const casaDi = db.prepare("SELECT * FROM attico WHERE utente=?");
+  const contattiDi = db.prepare("SELECT altro,nome FROM permesso_attico WHERE utente=?");
+  const esclusi = db.prepare(
+    "SELECT 1 FROM blocco WHERE (io=? AND altro=?) OR (io=? AND altro=?) LIMIT 1"
+  );
+  const salva = db.prepare("UPDATE attico SET interno=?,rev=rev+1 WHERE utente=? AND rev=?");
+  const bloccato = (a, b2) => !!esclusi.get(a, b2, b2, a);
+  function apri(utente2) {
+    db.prepare("INSERT OR IGNORE INTO attico VALUES(?,0,?,'proprietario')").run(
+      utente2,
+      JSON.stringify(originale())
+    );
+    const record = casaDi.get(utente2);
+    const oggetti = convalida(JSON.parse(String(record.interno)), dotazione);
+    if (!oggetti) throw Error("Salvataggio da controllare");
+    const autorizzati = new Map(
+      contattiDi.all(utente2).map((v) => [String(v.altro), String(v.nome)])
+    );
+    const modo = accessi.includes(record.modo) ? record.modo : "proprietario";
+    const s = {
+      proprietario: utente2,
+      modo,
+      oggetti,
+      revisione: Number(record.rev),
+      autorizzati,
+      presenti: /* @__PURE__ */ new Map(),
+      inviti: /* @__PURE__ */ new Map(),
+      sfide: []
+    };
+    stanze.set(utente2, s);
+    return s;
+  }
+  function permesso(s, t) {
+    if (s.proprietario !== t.proprietario) return "nega";
+    if (t.id === s.proprietario) return "entra";
+    const host = s.presenti.get(s.proprietario);
+    const adesso = ora();
+    if (!host || !host.socket && host.fino <= adesso || s.modo === "proprietario" || [...s.presenti.keys()].some((id2) => bloccato(id2, t.id)))
+      return "nega";
+    if (s.modo === "amici" && !s.autorizzati.has(t.id)) return "nega";
+    if (s.modo === "gruppo" && (!t.gruppo || t.gruppo !== host.persona.gruppo)) return "nega";
+    const esiste = s.presenti.get(t.id);
+    if (esiste) {
+      if (!t.invito || t.invito !== esiste.persona.invito || !esiste.socket && esiste.fino <= adesso)
+        return "nega";
+      return host.socket ? "entra" : "attendi";
+    }
+    const invito = s.inviti.get(t.invito ?? "");
+    return host.socket && invito?.per === t.id && invito.scade > adesso && s.presenti.size < maxPosti ? "entra" : "nega";
+  }
+  const ingresso3 = (s, t) => permesso(s, t) === "entra";
+  function comunica(s) {
+    const elenco = [...s.presenti].map(([id2, p]) => ({
+      id: id2,
+      nome: p.persona.nome,
+      online: !!p.socket,
+      ballo: p.ballo
+    }));
+    for (const [id2, p] of s.presenti) {
+      if (!p.socket) continue;
+      const dati2 = {
+        io: id2,
+        proprietario: s.proprietario,
+        modalita: s.modo,
+        oggetti: s.oggetti,
+        revisione: s.revisione,
+        presenti: elenco,
+        partite: s.sfide,
+        radio: s.radio,
+        ...id2 === s.proprietario ? {
+          accessi: [...s.autorizzati].map(([id3, nome]) => ({ id: id3, nome })),
+          inviti: [...s.inviti.values()].map((i) => i.per)
+        } : {}
+      };
+      p.socket.emit("interno", dati2);
+    }
+  }
+  function via(s, id2, motivo) {
+    const p = s.presenti.get(id2);
+    if (!p) return;
+    s.presenti.delete(id2);
+    if (online.get(id2) === s) online.delete(id2);
+    s.sfide = s.sfide.filter((m) => !m.giocatori.includes(id2));
+    if (p.socket) {
+      p.socket.emit("fine", motivo);
+      p.socket.disconnect(false);
+    }
+    if (id2 === s.proprietario) {
+      stanze.delete(id2);
+      for (const altro of [...s.presenti.keys()]) via(s, altro, "L’host ha chiuso la visita.");
+      s.inviti.clear();
+    }
+  }
+  function ritira(s, id2) {
+    for (const [codice, i] of s.inviti) if (i.per === id2) s.inviti.delete(codice);
+  }
+  const annulla = (s, id2) => {
+    ritira(s, id2);
+    via(s, id2, "La visita è terminata.");
+  };
+  function revoca(s) {
+    for (const [id2, p] of s.presenti)
+      if (!ingresso3(s, p.persona)) via(s, id2, "I permessi sono cambiati.");
+  }
+  linea.use(async (socket, next) => {
+    try {
+      const t = await verifica2.leggi(socket.handshake.auth?.ticket);
+      if (socket.conn.readyState !== "open") throw Error();
+      const s = stanze.get(t.proprietario);
+      const accesso = t.id === t.proprietario ? "entra" : s && permesso(s, t);
+      if (!accesso || accesso === "nega" || !pass.accetta(t)) throw Error();
+      if (accesso === "attendi") {
+        next(Object.assign(Error(NO), { data: { attesa: "host" } }));
+        return;
+      }
+      socket.data.t = t;
+      next();
+    } catch {
+      next(Error(NO));
+    }
+  });
+  async function gestisci(s, p, socket, c) {
+    const id2 = p.persona.id;
+    const host = id2 === s.proprietario;
+    if (!c || typeof c !== "object" || s.presenti.get(id2)?.socket !== socket) return errore(NO);
+    if (c.azione === "lascia") {
+      via(s, id2, "Visita conclusa.");
+      return { ok: true };
+    }
+    if (!s.presenti.get(s.proprietario)?.socket) return errore("L’host si sta riconnettendo.");
+    if (c.azione === "ballo") {
+      if (c.ballo !== void 0) {
+        if (!balli.includes(c.ballo) || !p.ultima || p.ultima.walk > 0.08 || p.ultima.seat > 0.02 || Math.abs(p.ultima.x - 17.06) > 2.57 || Math.abs(p.ultima.z - 12.74) > 2.57)
+          return errore("Raggiungi la pista.");
+      }
+      p.ballo = c.ballo;
+      return { ok: true };
+    }
+    if (c.azione === "apri" || c.azione === "partecipa" || c.azione === "termina" || c.azione === "tira") {
+      const oraT = ora();
+      const occupato2 = s.sfide.some((m2) => m2.giocatori.includes(id2));
+      if (c.azione === "apri") {
+        if (!["biliardo", "freccette"].includes(c.tipo) || s.sfide.some((m2) => m2.gioco.tipo === c.tipo) || occupato2)
+          return errore("Postazione occupata.");
+        s.sfide.push({
+          id: crypto.randomUUID(),
+          giocatori: [id2],
+          gioco: sfida(c.tipo),
+          quando: oraT
+        });
+        return { ok: true };
+      }
+      const m = s.sfide.find((m2) => m2.id === c.partita);
+      if (!m) return errore("Sfida conclusa.");
+      if (c.azione === "termina" && (host || m.giocatori.includes(id2))) {
+        s.sfide = s.sfide.filter((f) => f !== m);
+        return { ok: true };
+      }
+      if (c.azione === "partecipa" && !occupato2 && m.giocatori.length === 1) {
+        m.giocatori.push(id2);
+        m.quando = oraT;
+        return { ok: true };
+      }
+      if (c.azione !== "tira" || m.giocatori.length !== 2 || !m.giocatori.every((id3) => s.presenti.get(id3)?.socket) || m.giocatori[m.gioco.turno] !== id2 || m.gioco.n !== c.n || oraT < m.quando)
+        return errore("Attendi il turno.");
+      let fotogrammi = 0;
+      const dopo = colpo(
+        m.gioco,
+        c.tiro,
+        m.gioco.tipo === "biliardo" ? () => {
+          fotogrammi++;
+        } : void 0
+      );
+      if (!dopo) return errore("Tiro non valido.");
+      const t = c.tiro;
+      const tiro = t.tipo === "biliardo" ? { tipo: t.tipo, angolo: t.angolo, forza: t.forza } : { tipo: t.tipo, x: t.x, y: t.y, forza: t.forza };
+      for (const altro of s.presenti.values())
+        altro.socket?.emit("colpo", { id: m.id, n: c.n, tiro, prima: m.gioco });
+      m.gioco = dopo;
+      m.quando = oraT + Math.max(500, Math.round(fotogrammi * 1e3 / 60));
+      return { ok: true };
+    }
+    if (!host) return errore("Solo il proprietario può farlo.");
+    switch (c.azione) {
+      case "chiudi": {
+        for (const altro of [...s.presenti.keys()]) if (altro !== id2) annulla(s, altro);
+        s.inviti.clear();
+        s.sfide = [];
+        s.radio = void 0;
+        db.prepare("UPDATE attico SET modo='proprietario' WHERE utente=?").run(id2);
+        s.modo = "proprietario";
+        return { ok: true };
+      }
+      case "accesso": {
+        if (!accessi.includes(c.modalita)) return errore(NO);
+        if (c.modalita === "gruppo" && !p.persona.gruppo)
+          return errore("Prima forma un gruppo in Plaza.");
+        db.prepare("UPDATE attico SET modo=? WHERE utente=?").run(c.modalita, id2);
+        s.modo = c.modalita;
+        s.inviti.clear();
+        revoca(s);
+        return { ok: true };
+      }
+      case "allontana":
+      case "ritira":
+      case "revoca": {
+        if (c.id === id2 || typeof c.id !== "string") return errore(NO);
+        if (c.azione === "revoca") {
+          db.prepare("DELETE FROM permesso_attico WHERE utente=? AND altro=?").run(id2, c.id);
+          s.autorizzati.delete(c.id);
+        }
+        if (c.azione === "ritira") ritira(s, c.id);
+        else annulla(s, c.id);
+        return { ok: true };
+      }
+      case "autorizza":
+      case "invita": {
+        const t = await amico.leggi(c.prova);
+        if (s.presenti.get(id2)?.socket !== socket || t.id !== id2) return errore(NO);
+        if (!pass.accetta(t)) throw Error("Permesso non valido.");
+        const { per, nome } = t.contatto;
+        if (bloccato(per, id2)) return errore("Contatto non disponibile.");
+        if (c.azione === "autorizza") {
+          if (s.autorizzati.size >= 64) return errore("Elenco completo.");
+          db.prepare("INSERT OR REPLACE INTO permesso_attico VALUES(?,?,?)").run(id2, per, nome);
+          s.autorizzati.set(per, nome);
+          return { ok: true };
+        }
+        if (s.modo === "proprietario" || s.modo === "amici" && !s.autorizzati.has(per))
+          return errore("Controlla i permessi della visita.");
+        if (s.presenti.has(per) || s.presenti.size >= maxPosti || s.inviti.size >= 16)
+          return errore("Nessun posto disponibile.");
+        ritira(s, per);
+        const codice = crypto.randomUUID();
+        s.inviti.set(codice, { per, scade: ora() + durata3 });
+        return { ok: true, codice };
+      }
+      case "salva": {
+        if (c.revisione !== s.revisione) return errore("La casa è cambiata. Riapri l’editor.");
+        const oggetti = convalida(c.casa, dotazione);
+        if (!oggetti) return errore("Posizione non disponibile. Lascia libero il passaggio.");
+        if ([...s.presenti.values()].some(
+          (q) => q.ultima && (q.ultima.seat > 0 || !aCasa(oggetti, q.ultima) || occupato(oggetti, q.ultima.x, q.ultima.z))
+        ))
+          return errore("Qualcuno è seduto o occupa lo spazio.");
+        if (salva.run(JSON.stringify(oggetti), id2, s.revisione).changes !== 1)
+          return errore("Salvataggio da aggiornare.");
+        s.oggetti = oggetti;
+        s.revisione++;
+        return { ok: true, revisione: s.revisione };
+      }
+      case "radio": {
+        if (!c.canale) {
+          s.radio = void 0;
+          return { ok: true };
+        }
+        if (!canali.includes(c.canale) || typeof c.pausa !== "boolean")
+          return errore("Stazione non disponibile.");
+        s.radio = {
+          canale: c.canale,
+          pausa: c.pausa,
+          passo: c.canale === s.radio?.canale ? s.radio.passo + Number(c.avanti === true) : 0
+        };
+        return { ok: true };
+      }
+      default:
+        return errore(NO);
+    }
+  }
+  linea.on("connection", (socket) => {
+    const t = socket.data.t;
+    let s;
+    try {
+      let esiste = stanze.get(t.proprietario);
+      const host = esiste?.presenti.get(t.proprietario);
+      if (esiste && host && !host.socket && host.fino <= ora()) {
+        via(esiste, t.proprietario, "Visita terminata.");
+        esiste = void 0;
+      }
+      if (!esiste && t.id !== t.proprietario) throw Error();
+      s = esiste ?? apri(t.proprietario);
+      if (!ingresso3(s, t)) throw Error();
+    } catch {
+      socket.emit("fine", NO);
+      socket.disconnect(false);
+      return;
+    }
+    const precedente = online.get(t.id);
+    if (precedente && precedente !== s) {
+      via(precedente, t.id, "Sei entrato in un’altra casa.");
+      comunica(precedente);
+    }
+    const prima = s.presenti.get(t.id);
+    const p = {
+      persona: t,
+      socket,
+      fino: Infinity,
+      visita: verificaContinua(
+        socket,
+        async (ticket, codice) => {
+          const prova = await firmaCasa(segreto, codice).leggi(ticket);
+          if (s.presenti.get(t.id) !== p || !p.visita.valida() || prova.id !== t.id || prova.proprietario !== t.proprietario || prova.invito !== t.invito || p.ultima && !prova.modelli.includes(p.ultima.pilot) || !ingresso3(s, prova) || !pass.accetta(prova))
+            return false;
+          t.modelli = prova.modelli;
+          const diverso = t.gruppo !== prova.gruppo;
+          const nome = t.nome !== prova.nome;
+          t.gruppo = prova.gruppo;
+          t.nome = prova.nome;
+          if (diverso && t.id === s.proprietario) revoca(s);
+          if (nome || diverso) comunica(s);
+          return true;
+        },
+        ora
+      ),
+      attesa: /* @__PURE__ */ new Map()
+    };
+    const svuota = () => {
+      if (s.presenti.get(t.id) !== p || !socket.connected) return;
+      for (const [id2, { mittente, marca, distacco }] of p.attesa) {
+        if (!socket.conn.transport.writable) break;
+        p.attesa.delete(id2);
+        if (s.presenti.get(id2) !== mittente || !mittente.socket || !mittente.ultima) continue;
+        if (marca === void 0) socket.volatile.emit("persona", id2, mittente.ultima);
+        else socket.volatile.emit("persona", id2, mittente.ultima, marca, distacco);
+      }
+    };
+    p.svuota = svuota;
+    socket.conn.transport.on("ready", svuota);
+    s.presenti.set(t.id, p);
+    online.set(t.id, s);
+    prima?.socket?.disconnect(false);
+    if (t.id === s.proprietario) revoca(s);
+    if (t.invito) s.inviti.delete(t.invito);
+    comunica(s);
+    for (const [id2, q] of s.presenti)
+      if (q.ultima && q.socket && id2 !== t.id) socket.emit("persona", id2, q.ultima);
+    let richieste = 0, inizio = ora(), frame = -Infinity, comandi = 0, inCorso = false;
+    socket.use((_, next) => {
+      const o = ora();
+      if (o - inizio >= 1e3) {
+        inizio = o;
+        richieste = comandi = 0;
+      }
+      if (!p.visita.valida() || ++richieste > 32) {
+        socket.disconnect(false);
+        return;
+      }
+      next();
+    });
+    const filtra = limiteGesti();
+    const tempoPosa = flusso();
+    let percorso = controlloCasa(() => s.oggetti);
+    socket.on("muovi", (v, relativo) => {
+      if (s.presenti.get(t.id) !== p || !s.presenti.get(s.proprietario)?.socket) return;
+      const adesso = ora();
+      const corpo = posaCasa(v);
+      if (v !== null && (!corpo || !t.modelli.includes(corpo.pilot))) return;
+      const marca = corpo ? tempoPosa(adesso, relativo) : void 0;
+      if (corpo && marca === void 0) return;
+      const tratta = corpo && percorso(corpo, adesso);
+      if (corpo && !tratta) return;
+      if (!corpo) percorso = controlloCasa(() => s.oggetti);
+      if (p.ballo && (!corpo || corpo.walk > 0.08 || corpo.seat > 0.02 || Math.abs(corpo.x - 17.06) > 2.57 || Math.abs(corpo.z - 12.74) > 2.57)) {
+        p.ballo = void 0;
+        comunica(s);
+      }
+      if (!corpo && !p.ultima) return;
+      if (corpo) {
+        filtra(corpo, adesso);
+        if (adesso - frame < 1350 && quiete(p.ultima, corpo)) return;
+      }
+      frame = adesso;
+      p.ultima = corpo;
+      for (const q of s.presenti.values()) {
+        if (q === p || !q.socket) continue;
+        if (!corpo) {
+          q.attesa.delete(t.id);
+          q.socket.emit("persona", t.id, null);
+          continue;
+        }
+        const attuale = q.attesa.get(t.id);
+        q.attesa.set(t.id, {
+          mittente: p,
+          marca: relativo === void 0 ? void 0 : marca,
+          distacco: tratta === "salto" || !!attuale?.distacco
+        });
+        q.svuota?.();
+      }
+    });
+    socket.on("azione", async (c, rispondi) => {
+      if (typeof rispondi !== "function") return;
+      if (++comandi > 12 || inCorso) return rispondi(errore("Attendi la risposta."));
+      inCorso = true;
+      try {
+        const r2 = await gestisci(s, p, socket, c);
+        rispondi(r2);
+        if (r2.ok) comunica(s);
+      } catch {
+        rispondi(errore("Richiesta non valida o scaduta."));
+      } finally {
+        inCorso = false;
+      }
+    });
+    socket.once("disconnect", () => {
+      socket.conn.transport.off("ready", svuota);
+      p.attesa.clear();
+      p.svuota = void 0;
+      for (const q of s.presenti.values())
+        if (q.attesa.get(t.id)?.mittente === p) q.attesa.delete(t.id);
+      if (s.presenti.get(t.id) !== p) return;
+      p.socket = void 0;
+      p.fino = ora() + pausa;
+      p.ballo = void 0;
+      comunica(s);
+    });
+  });
+  const manutenzione = () => {
+    const adesso = ora();
+    for (const s of stanze.values()) {
+      let mutata = false;
+      for (const [id2, i] of s.inviti)
+        if (i.scade <= adesso) {
+          mutata = true;
+          s.inviti.delete(id2);
+        }
+      for (const [id2, p] of s.presenti) {
+        if (p.socket && !p.visita.verifica()) {
+          p.socket.emit("rinnovo");
+          p.socket.disconnect(false);
+        } else if (!p.socket && adesso >= p.fino) {
+          via(s, id2, "Visita terminata.");
+          mutata = true;
+        }
+      }
+      if (mutata) comunica(s);
+    }
+  };
+  const timer = setInterval(manutenzione, 3e3);
+  return { chiudi: () => clearInterval(timer), manutenzione, numero: () => stanze.size };
+}
+
+// servizi/plaza/archivio.ts
+import { DatabaseSync } from "node:sqlite";
+import { createHmac } from "node:crypto";
+import { resolve } from "node:path";
+import { closeSync, constants, fstatSync, openSync, lstatSync } from "node:fs";
+var formato = 1348096055;
+var noti = /* @__PURE__ */ new Set([
+  "pass_consumato",
+  "album_personale",
+  "blocco",
+  "segnalazione",
+  "permesso_attico",
+  "attico",
+  "record_arcade",
+  "richiesta_supporto",
+  "prova_vault",
+  "registro_vault"
+]);
+function delNodo(s) {
+  return s.isFile() && s.nlink === 1 && (process.platform === "win32" || (s.mode & 63) === 0 && s.uid === process.getuid?.());
+}
+function stessoFile(percorso, prima) {
+  const adesso = lstatSync(percorso);
+  return delNodo(adesso) && adesso.dev === prima.dev && adesso.ino === prima.ino;
+}
+function privato(file, crea) {
+  const fd = openSync(
+    file,
+    constants.O_RDWR | (crea ? constants.O_CREAT : 0) | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    384
+  );
+  try {
+    const s = fstatSync(fd);
+    if (!delNodo(s)) throw Error("Il volume del Plaza richiede un file privato del servizio.");
+    if (!crea && s.size === 0) throw Error("Volume del Plaza vuoto.");
+    return s;
+  } finally {
+    closeSync(fd);
+  }
+}
+function esclusiva(file) {
+  const lato2 = file + ".nodo.sqlite";
+  const identita = privato(lato2, true);
+  const nodo = new DatabaseSync(lato2);
+  try {
+    nodo.exec("BEGIN EXCLUSIVE");
+    if (nodo.prepare("PRAGMA application_id").get()?.application_id || nodo.prepare("SELECT 1 FROM sqlite_schema LIMIT 1").get())
+      throw Error();
+    return { close: () => nodo.close(), presente: () => stessoFile(lato2, identita) };
+  } catch {
+    nodo.close();
+    throw Error("Nodo Plaza già attivo o volume non disponibile.");
+  }
+}
+function archivioPlaza(indirizzo, chiave, ripresa = false) {
+  const memoria = indirizzo === ":memory:";
+  if (memoria && ripresa) throw Error("La ripresa richiede un volume persistente.");
+  const file = memoria ? indirizzo : resolve(indirizzo);
+  const nodo = memoria ? void 0 : esclusiva(file);
+  let corrente;
+  try {
+    const posizione2 = memoria ? void 0 : privato(file, !ripresa);
+    const nuovo = !posizione2 || posizione2.size === 0;
+    const db = corrente = new DatabaseSync(file);
+    db.exec(
+      "PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA busy_timeout=350"
+    );
+    if (db.prepare("PRAGMA quick_check").get()?.quick_check !== "ok")
+      throw Error("Controllo del volume Plaza non riuscito.");
+    db.exec("BEGIN IMMEDIATE");
+    const id2 = db.prepare("PRAGMA application_id").get()?.application_id;
+    const versione2 = db.prepare("PRAGMA user_version").get()?.user_version;
+    const impronta = createHmac("sha256", chiave).update("pz7/volume/presenza/1").digest("hex");
+    const nomi = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r2) => String(r2.name));
+    if (id2 === formato && versione2 === 1) {
+      if (!nomi.includes("blocco") || !nomi.includes("segnalazione") || !nomi.includes("nodo_pz7"))
+        throw Error("Archivio del Plaza incompleto.");
+      if (db.prepare("SELECT verifica FROM nodo_pz7 WHERE id=1").get()?.verifica !== impronta)
+        throw Error("La configurazione del nodo non corrisponde al volume del Plaza.");
+    } else {
+      const legacy = nomi.includes("blocco") && nomi.includes("segnalazione") && nomi.every((n) => noti.has(n));
+      if (id2 || versione2 || !nuovo && !legacy || nuovo && nomi.length)
+        throw Error("Archivio incompatibile con il Plaza.");
+      if (legacy) {
+        db.prepare("SELECT io,altro,nome FROM blocco LIMIT 0").get();
+        db.prepare("SELECT io,altro,area,motivo,data FROM segnalazione LIMIT 0").get();
+      }
+      db.exec(`PRAGMA application_id=${formato}; PRAGMA user_version=1;
+      CREATE TABLE IF NOT EXISTS blocco (io TEXT, altro TEXT, nome TEXT, PRIMARY KEY(io,altro));
+      CREATE TABLE IF NOT EXISTS segnalazione (io TEXT, altro TEXT, area TEXT, motivo TEXT, data INTEGER, UNIQUE(io,altro,data));
+      CREATE TABLE nodo_pz7(id INTEGER PRIMARY KEY CHECK(id=1), verifica TEXT NOT NULL) STRICT;`);
+      db.prepare("INSERT INTO nodo_pz7 VALUES(1,?)").run(impronta);
+    }
+    db.exec("COMMIT");
+    const prova = db.prepare("SELECT 1 FROM nodo_pz7 WHERE id=1");
+    let attivo = true;
+    return {
+      db,
+      disponibile() {
+        if (!attivo) return false;
+        try {
+          if (posizione2 && (!stessoFile(file, posizione2) || !nodo?.presente())) return false;
+          return !!prova.get();
+        } catch {
+          return false;
+        }
+      },
+      chiudi() {
+        if (!attivo) return;
+        attivo = false;
+        try {
+          db.close();
+        } finally {
+          nodo?.close();
+        }
+      }
+    };
+  } catch (e) {
+    try {
+      corrente?.close();
+    } finally {
+      nodo?.close();
+    }
+    throw e;
+  }
+}
+
+// servizi/plaza/istanze.ts
+import { Server } from "socket.io";
+function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, residenze, arcade, supporto, album, vault }) {
+  if (!Number.isInteger(limite2) || limite2 < 2 || limite2 > 24 || !origini.length || origini.some((o) => new URL(o).origin !== o || !/^https?:\/\//.test(o)))
+    throw Error("Configurazione Plaza non valida");
+  const { leggi } = firmaPlaza(chiave);
+  const volume = archivioPlaza(archivio, chiave, ripresa);
+  const { db } = volume;
+  const chiusure = [];
+  let io;
+  let blocchi, pass;
+  let sportello;
+  let pronto = true;
+  const disponibile = () => pronto && volume.disponibile();
+  try {
+    pass = ingressi(db);
+    blocchi = db.prepare("SELECT altro AS id,nome FROM blocco WHERE io=?");
+    io = new Server(server, {
+      transports: ["websocket"],
+      serveClient: false,
+      maxHttpBufferSize: 8192,
+      allowRequest: (req, done) => done(null, origini.includes(req.headers.origin ?? "") && disponibile())
+    });
+    chiusure.push(() => void io.close());
+    if (vault) chiusure.push(laboratorio(io, db, chiave));
+    if (album) chiusure.push(albumPersonale(io, db, chiave));
+    if (supporto) {
+      sportello = archivioSupporto(db);
+      chiusure.push(assistenza(io, db, chiave, sportello));
+    }
+    if (arcade) chiusure.push(salaGiochi(io, db, chiave));
+    if (residenze) chiusure.push(casePrivate(io, db, chiave).chiudi);
+  } catch (e) {
+    for (const ferma of chiusure.reverse()) ferma();
+    volume.chiudi();
+    throw e;
+  }
+  chiusure.shift();
+  const online = /* @__PURE__ */ new Map();
+  const stanze = /* @__PURE__ */ new Map();
+  const ritorni = /* @__PURE__ */ new Map();
+  function sala({ id: id2, area, gruppo, preferiti }, esclusi) {
+    const prefisso = pianoPer(area).istanza;
+    const elenco = stanze.get(prefisso) ?? /* @__PURE__ */ new Set();
+    stanze.set(prefisso, elenco);
+    const prima = ritorni.get(id2);
+    ritorni.delete(id2);
+    let libera, valore = -1;
+    for (const sala2 of elenco) {
+      if (sala2.size >= limite2) continue;
+      let amici = 0, insieme = false;
+      for (const p of sala2) {
+        if (p.blocchi.has(id2) || esclusi.has(p.id)) continue;
+        if (p.gruppo === gruppo) insieme = true;
+        if (preferiti?.includes(p.id)) amici++;
+      }
+      const rientro = prima?.stanza === sala2 && prima.fine > Date.now();
+      const peso = (insieme ? 100 : 0) + (rientro ? 40 : 0) + amici;
+      if (peso > valore) {
+        libera = sala2;
+        valore = peso;
+      }
+    }
+    if (!libera) {
+      libera = /* @__PURE__ */ new Set();
+      elenco.add(libera);
+    }
+    return libera;
+  }
+  function visibili(a, b2) {
+    return a !== b2 && a.stanza === b2.stanza && !a.blocchi.has(b2.id) && !b2.blocchi.has(a.id);
+  }
+  function invia(b2, id2, corpo, marca, distacco) {
+    if (marca === void 0) b2.socket.volatile.emit("posa", id2, corpo);
+    else if (distacco) b2.socket.volatile.emit("posa", id2, corpo, marca, true);
+    else b2.socket.volatile.emit("posa", id2, corpo, marca);
+  }
+  function svuota(b2) {
+    for (const [a, coda] of b2.invii) {
+      if (!b2.socket.conn.transport.writable) break;
+      b2.invii.delete(a);
+      if (!a.socket.connected || !visibili(a, b2)) continue;
+      const v = coda.shift();
+      if (coda.length) b2.invii.set(a, coda);
+      invia(b2, a.id, v.corpo, v.marca, v.distacco);
+    }
+  }
+  function comunica(a, b2) {
+    if (!a.corpo) return;
+    if (!b2.invii.size && b2.socket.conn.transport.writable) {
+      invia(b2, a.id, a.corpo, a.marca, a.distacco);
+      return;
+    }
+    const coda = b2.invii.get(a) ?? [];
+    if (a.distacco) coda.length = 0;
+    if (coda.length >= 3 && coda.shift()?.distacco) coda[0].distacco = true;
+    coda.push({ corpo: a.corpo, marca: a.marca, distacco: a.distacco });
+    b2.invii.set(a, coda);
+    if (b2.socket.conn.transport.writable) svuota(b2);
+  }
+  function mostra(a, b2) {
+    if (!visibili(a, b2)) return;
+    b2.socket.emit("presente", { id: a.id, nome: a.nome, username: a.username });
+    if (a.corpo) comunica(a, b2);
+  }
+  io.use(async (socket, next) => {
+    try {
+      const t = await leggi(socket.handshake.auth?.ticket);
+      if (socket.conn.readyState !== "open" || !disponibile()) throw Error();
+      if (!pass.accetta(t)) throw Error("Permesso non valido.");
+      socket.data.t = t;
+      next();
+    } catch {
+      next(Error("Accesso Plaza scaduto o non valido"));
+    }
+  });
+  io.on("connection", (socket) => {
+    const t = socket.data.t;
+    online.get(t.id)?.socket.disconnect(true);
+    const elenco = blocchi.all(t.id);
+    const esclusi = new Set(elenco.map((r2) => String(r2.id)));
+    const stanza = sala(t, esclusi);
+    delete t.preferiti;
+    const me = {
+      ...t,
+      visita: verificaContinua(socket, async (ticket, codice) => {
+        const prova = await firmaPlaza(chiave, codice).leggi(ticket);
+        if (online.get(me.id) !== me || !me.visita.valida() || !disponibile() || prova.id !== me.id || prova.area !== me.area || prova.gruppo !== me.gruppo || me.corpo && !prova.modelli.includes(me.corpo.pilot) || !pass.accetta(prova))
+          return false;
+        me.modelli = prova.modelli;
+        if (me.nome !== prova.nome || me.username !== prova.username) {
+          me.nome = prova.nome;
+          me.username = prova.username;
+          for (const p of me.stanza)
+            if (p !== me && visibili(me, p))
+              p.socket.emit("presente", { id: me.id, nome: me.nome, username: me.username });
+        }
+        return true;
+      }),
+      socket,
+      stanza,
+      invii: /* @__PURE__ */ new Map(),
+      ultima: Date.now(),
+      blocchi: esclusi
+    };
+    online.set(t.id, me);
+    const pronto2 = () => svuota(me);
+    socket.conn.transport.on("ready", pronto2);
+    socket.emit("ingresso", elenco, { supporto: !!sportello });
+    for (const p of me.stanza) {
+      mostra(p, me);
+      mostra(me, p);
+    }
+    me.stanza.add(me);
+    let ultimo = -Infinity, gestione = 0, ultimoReport = 0, inizio = Date.now(), volume2 = 0;
+    socket.use((_, next) => {
+      const adesso = Date.now();
+      if (adesso - inizio > 1e3) {
+        inizio = adesso;
+        volume2 = 0;
+      }
+      if (!me.visita.valida() || ++volume2 > 32) {
+        socket.disconnect(true);
+        return;
+      }
+      next();
+    });
+    const filtra = limiteGesti();
+    const tempoPosa = flusso();
+    const percorso = controlloPercorso();
+    socket.on("posa", (dato, relativo) => {
+      const ora = Date.now();
+      const corpo = posizione(dato);
+      if (!corpo || corpo.wing !== me.area || !me.modelli.includes(corpo.pilot)) return;
+      const adesso = performance.now();
+      const marca = tempoPosa(adesso, relativo);
+      if (marca === void 0) return;
+      const tratto = percorso(corpo, adesso);
+      if (!tratto) return;
+      filtra(corpo, ora);
+      me.ultima = ora;
+      if (ora - ultimo < 1350 && quiete(me.corpo, corpo)) return;
+      ultimo = ora;
+      me.corpo = corpo;
+      me.distacco = tratto === "salto";
+      me.marca = relativo === void 0 ? void 0 : marca;
+      for (const p of me.stanza) if (visibili(me, p)) comunica(me, p);
+    });
+    socket.on("segnala", (motivo, id2, risposta) => {
+      if (typeof risposta !== "function") return;
+      if (!sportello || !disponibile()) return risposta({ ok: false, motivo: "servizio" });
+      const p = online.get(id2);
+      if (online.get(me.id) !== me || !socket.connected || !p?.socket.connected || !visibili(p, me) || !motivoPlaza(motivo))
+        return risposta({ ok: false, motivo: "dati" });
+      try {
+        risposta(sportello.dallaPlaza(me.id, p.id, me.area, motivo));
+      } catch {
+        risposta({ ok: false, motivo: "servizio" });
+      }
+    });
+    socket.on("gestisci", (azione2, id2, risposta) => {
+      if (typeof risposta !== "function") return;
+      const p = online.get(id2), ora = Date.now();
+      if (ora - gestione < 500 || id2 === me.id) return risposta(false);
+      gestione = ora;
+      try {
+        if (azione2 === "sblocca" && me.blocchi.has(id2)) {
+          db.prepare("DELETE FROM blocco WHERE io=? AND altro=?").run(me.id, id2);
+          me.blocchi.delete(id2);
+          if (p) {
+            mostra(p, me);
+            mostra(me, p);
+          }
+        } else if (!p || !visibili(p, me)) return risposta(false);
+        else if (azione2 === "blocca") {
+          db.prepare("INSERT OR IGNORE INTO blocco VALUES(?,?,?)").run(me.id, p.id, p.nome);
+          me.blocchi.add(id2);
+          me.invii.delete(p);
+          p.invii.delete(me);
+          p.socket.emit("uscita", me.id);
+          socket.emit("uscita", p.id);
+        } else if (motivoPlaza(azione2) && ora - ultimoReport > 3e4) {
+          db.prepare("INSERT OR IGNORE INTO segnalazione VALUES(?,?,?,?,?)").run(
+            me.id,
+            p.id,
+            me.area,
+            azione2,
+            Math.floor(ora / 864e5)
+          );
+          ultimoReport = ora;
+        } else return risposta(false);
+        risposta(true);
+      } catch {
+        risposta(false);
+      }
+    });
+    socket.once("disconnect", (motivo) => {
+      socket.conn.transport.off("ready", pronto2);
+      me.invii.clear();
+      me.stanza.delete(me);
+      for (const p of me.stanza) p.invii.delete(me);
+      for (const p of me.stanza) if (visibili(p, me)) p.socket.emit("uscita", me.id);
+      if (!me.stanza.size) stanze.get(pianoPer(me.area).istanza)?.delete(me.stanza);
+      if (online.get(me.id) === me) {
+        online.delete(me.id);
+        if (me.stanza.size && (motivo === "transport close" || motivo === "transport error" || motivo === "ping timeout")) {
+          ritorni.set(me.id, { stanza: me.stanza, fine: Date.now() + 3e4 });
+        }
+      }
+    });
+  });
+  const manutenzione = setInterval(() => {
+    const ora = Date.now();
+    try {
+      pass.pulisci();
+    } catch {
+    }
+    for (const [id2, r2] of ritorni) if (r2.fine <= ora || !r2.stanza.size) ritorni.delete(id2);
+    for (const p of online.values())
+      if (ora - p.ultima > 45e3 || !p.visita.verifica()) p.socket.disconnect(true);
+  }, 5e3);
+  let fermata;
+  async function chiudi2() {
+    pronto = false;
+    clearInterval(manutenzione);
+    try {
+      for (const ferma of chiusure.reverse()) ferma();
+      await io.close();
+    } finally {
+      volume.chiudi();
+    }
+  }
+  return Object.assign(() => fermata ??= chiudi2(), {
+    pronto: disponibile
+  });
+}
+
+// servizi/plaza/prova-integrata.ts
+function richiesta(url, corpo) {
+  const v = JSON.parse(corpo);
+  switch (url) {
+    case "/permesso/plaza":
+      return { tipo: "plaza", dati: ingressoPubblico(v) };
+    case "/permesso/casa":
+      return { tipo: "casa", dati: ingressoResidence(v) };
+    case "/permesso/ospite":
+      return { tipo: "ospite", dati: autorizzaOspite(v) };
+    case "/permesso/arcade":
+      return { tipo: "arcade", dati: visitaArcade(v) };
+    default:
+      throw Error();
+  }
+}
+async function utente(authorization) {
+  const origine = process.env.SUPABASE_URL;
+  const signal = AbortSignal.timeout(12e3);
+  let identita;
+  const supabase = createClient(origine, process.env.SUPABASE_PUBLISHABLE_KEY, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: {
+      headers: { Authorization: authorization },
+      fetch: async (url, init) => {
+        const u = new URL(String(url));
+        const metodo = init?.method ?? "GET";
+        const leggi = () => fetch(url, { ...init, signal, redirect: "error", cache: "no-store" });
+        if (u.origin !== origine) throw Error();
+        if (metodo === "GET" && u.pathname === "/auth/v1/user")
+          return (await (identita ??= leggi())).clone();
+        if (metodo === "GET" && ["/rest/v1/profiles", "/rest/v1/wallets", "/rest/v1/pz_model_purchases"].includes(
+          u.pathname
+        ))
+          return leggi();
+        if (metodo === "POST" && u.pathname === "/rest/v1/rpc/i_miei_amici") return leggi();
+        throw Error();
+      }
+    }
+  });
+  const { data, error } = await supabase.auth.getUser(authorization.slice(7));
+  if (error || !data.user) throw Error();
+  return { supabase, userId: data.user.id };
+}
+function collaudo(origini) {
+  const chiave = randomBytes(48).toString("base64url");
+  const canale = createServer();
+  const chiudi2 = istanze(canale, {
+    chiave,
+    origini,
+    limite: 12,
+    archivio: ":memory:",
+    residenze: true,
+    arcade: true
+  });
+  let pendenti = 0, avvio = 0, richieste = 0;
+  async function permesso(req, res) {
+    const fine = (s, body) => {
+      res.writeHead(s, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(body));
+    };
+    const origine = req.headers.origin;
+    if (!origine || !origini.includes(origine)) return fine(403);
+    res.setHeader("Access-Control-Allow-Origin", origine);
+    res.setHeader("Vary", "Origin");
+    res.setHeader("Cache-Control", "no-store");
+    if (req.method === "OPTIONS") {
+      res.setHeader("Access-Control-Allow-Methods", "POST");
+      res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+      return fine(204);
+    }
+    const token = req.headers.authorization;
+    if (req.method !== "POST" || req.headers["content-type"] !== "application/json" || !token || !/^Bearer [A-Za-z0-9._-]{1,16384}$/.test(token))
+      return fine(403);
+    const n = Number(req.headers["content-length"]);
+    if (!Number.isInteger(n) || n < 1 || n > 1024) return fine(413);
+    if (Date.now() - avvio > 1e4) {
+      avvio = Date.now();
+      richieste = 0;
+    }
+    if (!chiudi2.pronto() || pendenti >= 32 || ++richieste > 120) return fine(429);
+    pendenti++;
+    try {
+      let corpo = "";
+      req.setTimeout(15e3, () => req.destroy());
+      for await (const b2 of req) corpo += b2;
+      const t = richiesta(req.url, corpo);
+      const ctx = await utente(token);
+      switch (t.tipo) {
+        case "plaza":
+          return fine(200, await ingressoPubblico2(ctx, t.dati, chiave));
+        case "casa":
+          return fine(200, await ingressoResidence2(ctx, t.dati, chiave));
+        case "ospite":
+          return fine(200, await autorizzaOspite2(ctx, t.dati, chiave));
+        case "arcade":
+          return fine(200, await visitaArcade2(ctx, t.dati, chiave));
+      }
+    } catch {
+      if (!res.headersSent && !res.destroyed) fine(403);
+    } finally {
+      pendenti--;
+    }
+  }
+  return { canale, permesso, chiudi: chiudi2, pronto: chiudi2.pronto };
+}
+export {
+  collaudo
+};

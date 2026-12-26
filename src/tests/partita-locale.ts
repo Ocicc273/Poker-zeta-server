@@ -26,9 +26,10 @@ export async function attendi(condizione: () => boolean, motivo: string, tempo =
 
 export async function banco(
   prestigio?: (id: string) => number | null,
-  volume?: { percorso: string; etichetta: string; soloAllenamento?: string; automatici?:boolean },
+  volume?: { percorso: string; etichetta: string; soloAllenamento?: string; automatici?:boolean; integrata?: boolean },
 ) {
   const solo = volume?.soloAllenamento;
+  const integrata = solo && volume?.integrata;
   const chiamate: { path:string; metodo?:string; privilegiata:boolean }[]=[];
   let ripresa = false;
   const consultazioni: string[] = [];
@@ -77,7 +78,16 @@ export async function banco(
         return chiudi({}, 403);
       consultazioni.push(id);
       const xp = prestigio(id);
+      if (integrata && xp !== null && req.headers.accept?.includes('object+json'))
+        return chiudi({ zeta_prestige: xp });
       return xp === null ? chiudi([], 403) : chiudi([{ zeta_prestige: xp }]);
+    }
+    if (integrata && id) {
+      if (path === '/rest/v1/profiles' && req.headers.accept?.includes('object+json'))
+        return chiudi({ username: nomi.get(id) });
+      if (path === '/rest/v1/pz_model_purchases') return chiudi([]);
+      if (path === '/rest/v1/rpc/i_miei_amici')
+        return chiudi([...nomi].filter(([a]) => a !== id).map(([id,username]) => ({id,username})));
     }
     if (path === '/rest/v1/profiles' && id) return chiudi([{ username: nomi.get(id) }]);
     if (req.headers['x-match-server-secret'] !== segreto) return chiudi({}, 403);
@@ -122,7 +132,7 @@ export async function banco(
   let figlio: ReturnType<typeof spawn> | undefined;
   const url = 'http://' + qui + ':' + port;
   async function avvia() {
-    const p = spawn(process.execPath, ['--import', 'tsx', solo ? 'src/prova-lounge.ts' : 'src/index.ts'], {
+    const p = spawn(process.execPath, ['--import', 'tsx', integrata ? 'src/prova-7.ts' : solo ? 'src/prova-lounge.ts' : 'src/index.ts'], {
       cwd: fileURLToPath(new URL('../../', import.meta.url)),
       env: {
         PATH: process.env.PATH,
@@ -134,9 +144,9 @@ export async function banco(
         PZ_LOUNGE_ORIGINI: solo,
         PZ_LOUNGE_7: 'practice',
         PZ_LOUNGE_BOT_7: volume?.automatici ? 'practice' : undefined,
-        PZ_LOUNGE_DB: volume?.percorso,
-        PZ_LOUNGE_VOLUME: volume?.etichetta,
-        PZ_LOUNGE_RIPRESA: volume ? (ripresa ? '1' : '0') : undefined,
+        PZ_LOUNGE_DB: integrata ? undefined : volume?.percorso,
+        PZ_LOUNGE_VOLUME: integrata ? undefined : volume?.etichetta,
+        PZ_LOUNGE_RIPRESA: integrata ? undefined : volume ? (ripresa ? '1' : '0') : undefined,
         PZ_EMOTE_7: '1',
         PZ_VIAGGIO_7: prestigio ? 'livelli' : '',
       },
