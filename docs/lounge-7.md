@@ -85,3 +85,15 @@ Verifiche locali in `src/tests/lounge-circuito.test.ts` e `src/tests/lounge-sock
 ### Uscita dopo lo showdown
 
 La vista della mano conclusiva conserva soltanto nome al tavolo, posto, identificativo e stack dei finalisti per ricostruire il risultato finché la sala esiste. Dopo un'uscita cambia il numero di posti occupati, ma l'ordine di uscita non cancella il nome del vincitore dal resoconto. Il criterio per mostrare le carte è invariato. Questi dati aggiuntivi non finiscono nella classifica pubblica o nello storico privato. TypeScript e sette verifiche mirate della Lounge superati. Riscontro anche con due browser, uscendo prima con il vincitore e poi, in un'altra partita, con il secondo classificato.
+
+## Tavoli classici e Twister · ripresa 7
+
+Il server invia `resumeSeat: true` nel benvenuto autenticato. Per un ingresso confermato il client sceglie un nuovo `accessId` UUID v4. L’eventuale rientro usa `client:resume-seat` con i soli campi `variant` e `accessId`. Il profilo viene sempre dal canale autenticato. Vale per quella partita, su quel processo. Nessun recupero di denaro attraverso questo evento. Risposte ammesse:
+
+- `ok` dopo la nuova vista privata. Identico moltiplicatore, iscrizione e tempo del server. Se disponibile entro i 90 secondi di cortesia, il Twister rimanda anche il risultato.
+- `wait` durante una richiesta in corso. Il client può ritentare la sola ripresa.
+- `gone` per dati incompatibili, posto assente, partita sostituita o riavvio. Il client deve mostrare la scelta di un nuovo ingresso.
+
+Il riferimento non contiene l’identità e non sostituisce l’autenticazione. Il vecchio canale riceve `server:seat-moved`. I movimenti di gioco e l’uscita spettano al solo canale proprietario del posto. Il server rifiuta importi non interi, fuori fascia e varianti sconosciute prima di aprire una nuova sessione. I vecchi client possono ancora usare l’ingresso senza riferimento ma non godono della nuova protezione al rientro. Distribuire prima il server, poi il client. Nessuna modifica alle tabelle o alle autorizzazioni. Non configurare più processi indipendenti sullo stesso wallet. La riconciliazione all’avvio è ancora globale.
+
+La sonda `/readyz` risponde 503 mentre si svuotano gli ingressi. I segnali SIGTERM e SIGINT attendono il completamento delle aperture in corso e delle chiusure cash e Twister. Se l’accredito non viene confermato il messaggio chiede di controllare i movimenti. Il normale controllo `/health` resta disponibile. `PZ_MATCH_HOST` opzionale limita l’ascolto, nei test solo 127.0.0.1. La suite `src/tests/server-rientro.test.ts` usa il vero processo, identità sintetiche e HTTP locale, compreso lo spegnimento durante un ingresso. Per verificare token, ledger e tempi del servizio reale occorre un ambiente di collaudo autorizzato.

@@ -19,6 +19,7 @@ import type {
 /* ── Eventi ──────────────────────────────────────────────── */
 
 export const ClientEvent = {
+  ResumeSeat: 'client:resume-seat',
   JoinTable: 'client:join-table',
   JoinTwister: 'client:join-twister',
   Action: 'client:action',
@@ -34,6 +35,7 @@ export const ClientEvent = {
 
 export const ServerEvent = {
   Welcome: 'server:welcome',
+  SeatMoved: 'server:seat-moved',
   TableState: 'server:table-state',
   Error: 'server:error',
   TableClosed: 'server:table-closed',
@@ -44,6 +46,7 @@ export const ServerEvent = {
 /* ── Messaggi dal client ─────────────────────────────────── */
 
 export interface JoinTablePayload {
+  accessId?: string;
   buyIn: number;
   /**
    * Variante richiesta. Assente equivale a 'holdem': i client
@@ -53,9 +56,9 @@ export interface JoinTablePayload {
   variant?: 'holdem' | 'omaha';
 }
 
-
 export interface JoinTwisterPayload {
-  /** Verrà riportato al più vicino fra i sei livelli ammessi. */
+  accessId?: string;
+  /** Scegliere uno dei livelli ammessi. */
   buyIn: number;
 }
 export interface ActionPayload {
@@ -158,6 +161,8 @@ export interface TableView {
   format?: 'cash' | 'twister' | 'private'| 'omaha' | 'tournament';
   /** Solo nel Twister: il moltiplicatore estratto dal server. */
   twisterMultiplier?: number | null;
+  /** Quota di iscrizione realmente accettata, anche al rientro. */
+  twisterBuyIn?: number;
   /** Metadati dei tavoli privati, usati per lobby e reconnect. */
   privateTable?: {
     clubPhase3?: boolean;

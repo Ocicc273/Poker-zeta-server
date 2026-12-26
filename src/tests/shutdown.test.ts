@@ -13,6 +13,7 @@ function deferred() {
 }
 
 function harness() {
+  const ingresso = deferred();
   const cash = deferred();
   const twister = deferred();
   const privateTables = deferred();
@@ -22,6 +23,7 @@ function harness() {
   const listeners = new Map<string, () => void>();
   const context = createContext({
     console: { log() {}, error() {} },
+    seatGate: { ferma: () => ingresso.promise },
     activeRoomCount: () => 1,
     activeTwisterCount: () => 1,
     privateTableCount: () => 1,
@@ -45,7 +47,7 @@ function harness() {
     'async function shutdown(signal)',
   );
   runInContext(coordinator, context);
-  return { cash, twister, privateTables, tournaments, lounge, calls, listeners, context };
+  return { ingresso, cash, twister, privateTables, tournaments, lounge, calls, listeners, context };
 }
 
 test('shutdown: un solo gestore per SIGTERM e SIGINT', () => {
@@ -61,6 +63,10 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
     h.listeners.get(signal)!();
     h.listeners.get('SIGTERM')!();
     h.listeners.get('SIGINT')!();
+    assert.equal(h.calls.cash, 0);
+    assert.equal(h.calls.io, 0);
+    h.ingresso.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
     assert.equal(h.calls.cash, 1);
     assert.equal(h.calls.twister, 1);
     assert.equal(h.calls.privateTables, 1);

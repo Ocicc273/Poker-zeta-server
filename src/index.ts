@@ -22,8 +22,9 @@ import { authorizeClubMember } from './wallet/table-session.js';
 import { canaleGesti } from './game/gesti.js';
 import { gestiClub } from './game/club-room-manager.js';
 import { gestiPrivati } from './game/private-room-manager.js';
-import { gestiTwister } from './game/twister-room-manager.js';
-import { gestiCash } from './game/room-manager.js';
+import { attivoTwister, rientraTwister, gestiTwister } from './game/twister-room-manager.js';
+import { rientro } from './game/rientro.js';
+import { attivoCash, rientraCash, gestiCash } from './game/room-manager.js';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { actClub, startClub, leaveClub, reloadClub, assignClub, closeClub,
@@ -127,6 +128,11 @@ const httpServer = createServer((req, res) => {
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: (error as Error).message }));
       });
+    return;
+  }
+  if (req.url === '/readyz') {
+    res.writeHead(shuttingDown ? 503 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ pronto: !shuttingDown }));
     return;
   }
   if (req.url === '/health' || req.url === '/') {
@@ -254,7 +260,7 @@ io.on('connection', (socket) => {
   const label = player.username ?? '(senza nome)';
 
   console.log(`Giocatore autenticato: ${label} [${player.userId}]`);
-  socket.emit(ServerEvent.Welcome, player);
+  socket.emit(ServerEvent.Welcome, { ...player, resumeSeat: true });
   reazioni?.(socket, player.userId);
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
   socket.emit('server:lounge-capabilities', { attiva: !!lounge });
@@ -297,7 +303,43 @@ io.on('connection', (socket) => {
   socket.on(TournamentEvent.Next, (payload, reply) => tournamentRequest(() => tournaments.next(payload?.id), reply));
   socket.on(TournamentEvent.Action, (payload: TournamentAction, reply) => tournamentRequest(() => tournaments.action(player.userId, payload), reply));
 
+  // Non si consulta mai il wallet per riprendere una sessione.
+  socket.on(ClientEvent.ResumeSeat, (req: unknown, reply?: (esito: 'ok' | 'wait' | 'gone') => void) => {
+    if (typeof reply !== 'function') return;
+    if (!rientro(req) || shuttingDown) return reply('gone');
+    const id = player.userId;
+    if (seatGate.inCorso(id)) return reply('wait');
+    const ok = req.variant === 'twister'
+      ? rientraTwister(id, socket.id, req.accessId)
+      : rientraCash(id, socket.id, req.accessId, req.variant);
+    reply(ok ? 'ok' : 'gone');
+  });
+
+  // Un secondo dispositivo può avere un token valido, ma solo il collegamento
+  // che controlla il posto può muovere le carte o chiedere l'uscita.
+  socket.use(([event, ...args], next) => {
+    const id = player.userId;
+    const classico = event === ClientEvent.Action || event === ClientEvent.LeaveTable ||
+      event === ClientEvent.NextHand;
+    const privato = event === ClientEvent.Action || event === ClientEvent.StartPrivateTable ||
+      event === ClientEvent.LeavePrivateTable || event === ClientEvent.RechargePlayer;
+    if ((classico && ((getRoomByPlayer(id) && !attivoCash(id, socket.id)) ||
+        (getTwisterByPlayer(id) && !attivoTwister(id, socket.id)))) ||
+        (privato && (getPrivateTableByPlayer(id) || clubRoomByPlayer(id)) &&
+          !gestiClub(id, socket.id) && !gestiPrivati(id, socket.id))) {
+      socket.emit(ServerEvent.Error, { message: 'Questo posto è attivo su un altro collegamento.' });
+      const reply = args.at(-1);
+      if (typeof reply === 'function') reply({ ok: false });
+      return;
+    }
+    next();
+  });
+
   socket.on(ClientEvent.JoinTable, async (payload: JoinTablePayload) => {
+    if (getPrivateTableByPlayer(player.userId) || clubRoomByPlayer(player.userId)) {
+      socket.emit(ServerEvent.Error, { message: 'Lascia prima il tavolo privato.' });
+      return;
+    }
     // Un Twister in corso non si può abbandonare: il buy-in è già
     // speso e il piazzamento si decide giocando.
     if (getTwisterByPlayer(player.userId)) {
@@ -314,7 +356,9 @@ io.on('connection', (socket) => {
         player.username ?? 'Tu',
         payload?.buyIn,
         payload?.variant,
+        payload?.accessId,
       ));
+      if (!socket.connected) detachSocket(player.userId, socket.id);
 
       if (reattached) {
         console.log(`${label} è rientrato al tavolo`);
@@ -357,7 +401,9 @@ io.on('connection', (socket) => {
         player.userId,
         player.username ?? 'Tu',
         payload?.buyIn,
+        payload?.accessId,
       ));
+      if (!socket.connected) detachTwisterSocket(player.userId, socket.id);
 
       // A differenza del cash la partita si avvia dentro
       // joinTwister: il moltiplicatore va annunciato prima della
@@ -446,12 +492,17 @@ io.on('connection', (socket) => {
       return;
     }
 
+    if (!room) {
+      socket.emit(ServerEvent.Error, { message: 'Nessun posto attivo da lasciare.' });
+      return;
+    }
     const returned = await closeRoom(player.userId);
 
     socket.emit(ServerEvent.TableClosed, {
+      daVerificare: returned === null,
       reason:
         returned === null
-          ? 'Hai lasciato il tavolo.'
+          ? 'Tavolo chiuso. Riaccredito da verificare nei movimenti del wallet.'
           : `Hai lasciato il tavolo con ${returned.toLocaleString('it-IT')} Z-Coins.`,
     });
   });
@@ -667,7 +718,7 @@ console.log(
     : 'Riconciliazione: nessuna sessione orfana.',
 );
 
-httpServer.listen(env.PORT, () => {
+httpServer.listen({ port: env.PORT, host: process.env.PZ_MATCH_HOST || undefined }, () => {
   console.log(
     `Match Server in ascolto sulla porta ${env.PORT} — motore: ${engineExports} export`,
   );
@@ -726,6 +777,7 @@ async function shutdown(signal: string): Promise<void> {
   const startedAt = Date.now();
 
   try {
+    await seatGate.ferma();
     await Promise.allSettled([
       closeAllRooms(),
       closeAllTwisterRooms(),

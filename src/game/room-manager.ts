@@ -10,6 +10,7 @@
  */
 
 import type { Server } from 'socket.io';
+import { riferimento, riprendi } from './rientro.js';
 import { BOT_COUNT, Room, type RoomOptions } from './room.js';
 import { sanitizeBuyIn } from './table-config.js';
 import {
@@ -45,6 +46,7 @@ interface ActiveRoom {
   variant: Variant;
   /** null quando nessun socket è collegato in questo momento. */
   socketId: string | null;
+  accessId?: string;
   abandonTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -97,11 +99,15 @@ export async function joinRoom(
   playerName: string,
   requestedBuyIn: unknown,
   requestedVariant?: unknown,
+  accessId?: string,
 ): Promise<JoinResult> {
-  // La variante arriva dal client come qualsiasi altro dato:
-  // tutto ciò che non è esattamente 'omaha' è Hold'em.
+  if (accessId !== undefined && !riferimento(accessId)) throw new WalletError('Ingresso non valido.');
+  if (requestedVariant !== undefined && requestedVariant !== 'holdem' && requestedVariant !== 'omaha')
+    throw new WalletError('Scegli una variante disponibile.');
+  // I client senza variante continuano a chiedere Hold'em.
   const variant: Variant = requestedVariant === 'omaha' ? 'omaha' : 'holdem';
 
+  if (uscite.has(playerId)) throw new WalletError('È in corso la chiusura del tuo ultimo tavolo.');
   const existing = rooms.get(playerId);
 
   if (existing) {
@@ -117,15 +123,16 @@ export async function joinRoom(
     }
 
     cancelAbandonTimer(existing);
-    existing.socketId = socketId;
-    existing.room.resendState();
+    riprendi(io, existing, socketId, accessId);
     return { room: existing.room, reattached: true };
   }
 
   // Lo stesso valore normalizzato viene addebitato e usato come
   // stack: se i due divergessero, il giocatore pagherebbe una
   // cifra e ne riceverebbe un'altra.
-  const buyIn = sanitizeBuyIn(requestedBuyIn);
+  if (typeof requestedBuyIn !== 'number' || !Number.isSafeInteger(requestedBuyIn) || requestedBuyIn !== sanitizeBuyIn(requestedBuyIn))
+    throw new WalletError('Controlla il buy-in e conferma un importo disponibile.');
+  const buyIn = requestedBuyIn;
 
   // L'addebito viene prima: se fallisce, nessuna stanza deve
   // esistere.
@@ -218,6 +225,7 @@ export async function joinRoom(
     buyIn,
     variant,
     socketId,
+    accessId,
     abandonTimer: null,
   });
 
@@ -262,7 +270,16 @@ export function detachSocket(playerId: PlayerId, socketId: string): void {
  * fallisce, la sessione resta aperta nel database e le fiche sono
  * recuperabili — per questo esiste la tabella table_sessions.
  */
-export async function closeRoom(playerId: PlayerId): Promise<number | null> {
+const uscite = new Map<PlayerId, Promise<number | null>>();
+export function closeRoom(playerId: PlayerId): Promise<number | null> {
+  const chiusura = uscite.get(playerId);
+  if (chiusura) return chiusura;
+  const esito = restituisci(playerId).finally(() => uscite.delete(playerId));
+  uscite.set(playerId, esito);
+  return esito;
+}
+
+async function restituisci(playerId: PlayerId): Promise<number | null> {
   const entry = rooms.get(playerId);
   if (!entry) return null;
 
@@ -355,7 +372,7 @@ export function waitingRoomCount(): number {
  */
 export async function closeAllRooms(): Promise<void> {
   const players = [...rooms.keys()];
-  await Promise.allSettled(players.map((playerId) => closeRoom(playerId)));
+  await Promise.allSettled([...uscite.values(), ...players.map((playerId) => closeRoom(playerId))]);
 }
 
 // I bot non ricevono emote e non cambiano strategia.
@@ -363,4 +380,17 @@ export function gestiCash(id: string, socket: string) {
   const entry = rooms.get(id);
   if (!entry || entry.socketId !== socket) return;
   return { tavolo: entry.room.roomId, collegati: [socket] };
+}
+
+// Percorso senza creazione, iscrizione, addebito o ricalcolo dello stack.
+export function rientraCash(id: PlayerId, socketId: string, accessId: string, variant: Variant) {
+  const posto = rooms.get(id);
+  if (!posto || posto.accessId !== accessId || posto.variant !== variant) return false;
+  cancelAbandonTimer(posto);
+  riprendi(io, posto, socketId, accessId);
+  return true;
+}
+
+export function attivoCash(id: PlayerId, socketId: string) {
+  return rooms.get(id)?.socketId === socketId;
 }

@@ -1,0 +1,160 @@
+// Banco di integrazione. Il figlio non eredita l'ambiente di Railway.
+// Anche i rimborsi e l'abbandono attraversano unicamente l'interfaccia locale.
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { setTimeout as pausa } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const qui = '127.0.0.1';
+async function ascolta(http: ReturnType<typeof createServer>) {
+  http.listen(0, qui);
+  await once(http, 'listening');
+  const a = http.address();
+  if (!a || typeof a === 'string') throw Error('Porta locale mancante');
+  return a.port;
+}
+
+export async function attendi(condizione: () => boolean, motivo: string, tempo = 4800) {
+  const fine = Date.now() + tempo;
+  while (!condizione()) {
+    if (Date.now() > fine) throw Error(motivo);
+    await pausa(10);
+  }
+}
+
+export async function banco() {
+  const identita = new Map<string, string>();
+  function apri(id: string = randomUUID()) {
+    const token = randomUUID();
+    identita.set(token, id);
+    return { id, token };
+  }
+  const incassi: { userId: string; buyIn: number; sessionId: string }[] = [];
+  const rientri: { sessionId: string; finalStack: number }[] = [];
+  let sblocca: (() => void) | undefined;
+  let ritardo: Promise<void> | undefined;
+  const segreto = randomUUID();
+  const srv = createServer(async (req, res) => {
+    const path = req.url?.split('?')[0];
+    const chiudi = (value: unknown, status = 200) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(value));
+    };
+    const id = identita.get(req.headers.authorization?.replace(/^Bearer /, '') ?? '');
+    if (path === '/auth/v1/user')
+      return id
+        ? chiudi({
+            id,
+            email: 'sara@example.invalid',
+            aud: 'authenticated',
+            role: 'authenticated',
+            app_metadata: {},
+            user_metadata: {},
+          })
+        : chiudi({ message: 'Sessione scaduta' }, 401);
+    if (path === '/rest/v1/profiles' && id) return chiudi([{ username: 'Sara' }]);
+    if (req.headers['x-match-server-secret'] !== segreto) return chiudi({}, 403);
+    let body = '';
+    for await (const b of req) body += b;
+    const msg = JSON.parse(body || '{}');
+    if (path === '/functions/v1/mtt-session') return chiudi([]);
+    if (path === '/functions/v1/progress') return chiudi({});
+    if (path !== '/functions/v1/table-session') return chiudi({}, 404);
+    switch (msg.action) {
+      case 'reconcile':
+        return chiudi({ reconciled: 0 });
+      case 'open': {
+        const sessionId = randomUUID();
+        incassi.push({ sessionId, userId: msg.userId, buyIn: msg.buyIn });
+        await ritardo;
+        return chiudi({ sessionId });
+      }
+      case 'close':
+        rientri.push({ sessionId: msg.sessionId, finalStack: msg.finalStack });
+        return chiudi({ returned: msg.finalStack });
+      case 'bot-draw':
+        return chiudi({ drawn: msg.amount });
+      case 'bot-return':
+        return chiudi({ balance: msg.amount });
+      case 'record-rake':
+      case 'mission-event':
+      case 'private-close':
+        return chiudi({});
+      case 'private-open':
+        return chiudi({ code: 'PZ7LOC' });
+      case 'club-recover':
+        return chiudi([]);
+      default:
+        return chiudi({ error: 'Operazione non prevista dal banco' }, 400);
+    }
+  });
+  const porta = await ascolta(srv);
+  const segnaposto = createServer();
+  const port = await ascolta(segnaposto);
+  await new Promise<void>((ok) => segnaposto.close(() => ok()));
+  let figlio: ReturnType<typeof spawn> | undefined;
+  const url = 'http://' + qui + ':' + port;
+  async function avvia() {
+    const p = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+      env: {
+        PATH: process.env.PATH,
+        PZ_MATCH_HOST: qui,
+        PORT: String(port),
+        SUPABASE_URL: 'http://' + qui + ':' + porta,
+        SUPABASE_PUBLISHABLE_KEY: randomUUID(),
+        MATCH_SERVER_SECRET: segreto,
+        PZ_LOUNGE_7: 'practice',
+        PZ_EMOTE_7: '1',
+      },
+    });
+    figlio = p;
+    let pronto = false;
+    p.stdout.on('data', (d) => {
+      if (String(d).includes('Match Server in ascolto')) pronto = true;
+    });
+    p.stderr.resume();
+    await attendi(() => pronto || p.exitCode !== null, 'Non è partito il Match Server locale', 13000);
+    if (!pronto) throw Error('Match Server di prova terminato prima dell’ascolto');
+  }
+  async function ferma() {
+    const p = figlio;
+    if (!p || p.exitCode !== null || p.signalCode !== null) return;
+    const uscita = once(p, 'exit');
+    p.kill('SIGTERM');
+    const scadenza = setTimeout(() => p.kill('SIGKILL'), 5800);
+    try {
+      await uscita;
+    } finally {
+      clearTimeout(scadenza);
+    }
+    if (p.exitCode !== 0) throw Error('Uscita imprevista dal server di prova');
+  }
+  async function fine() {
+    sblocca?.();
+    try {
+      await ferma();
+    } finally {
+      srv.closeAllConnections();
+      srv.close();
+    }
+  }
+  return {
+    url,
+    avvia,
+    ferma,
+    fine,
+    apri,
+    incassi,
+    rientri,
+    rallenta() {
+      ritardo = new Promise<void>((r) => (sblocca = r));
+    },
+    libera() {
+      sblocca?.();
+      ritardo = undefined;
+    },
+  };
+}
