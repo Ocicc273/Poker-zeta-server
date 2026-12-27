@@ -62,7 +62,7 @@ const http = createServer((req, res) => {
         valuta: 'fiches',
         pronto: disponibile,
         ...(cartellaProva && { archivio: true }),
-        ...(simulazioni && mondo && { vault: true, versione: "SL2.1 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
+        ...(simulazioni && mondo && { vault: true, versione: "SL2.1 PZ4 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
       }),
     );
     return;
@@ -134,6 +134,15 @@ io.on('connection', (socket) => {
 
 await canale.avvia();
 await copia?.avvia();
+// Il servizio è innestato sullo stesso endpoint, dopo la verifica della firma.
+// Unico proprietario del volume di collaudo, replica già avviata.
+let fermaPz: (()=>Promise<void>)|undefined
+if (simulazioni && cartellaProva && copia && mondo?.chiudi.sportL2 && mondo.chiudi.cassa &&
+    process.env.RENDER_SERVICE_NAME==='pz7-sala-prova-709c' && process.env.PZ_SPORT_SOURCE!=='odds-api') {
+ const {collega}=await import('./odds/servizio.js')
+ fermaPz=collega(mondo.chiudi.sportL2,mondo.chiudi.cassa,cartellaProva,copia.conferma)
+ console.info('PZ4 motore attivo',!!process.env.API_FOOTBALL_KEY?.trim(),!!process.env.PZ_ADMIN_USER_ID)
+}
 tris?.riprendi();
 // I due motori Socket.IO ricevono soltanto i propri upgrade, così nessuno
 // dei due può chiudere per errore una connessione in corso sull’altro.
@@ -164,7 +173,7 @@ async function ferma() {
     try {
       await Promise.all([io.close(), mondo?.chiudi()]);
     } finally {
-      await copia?.chiudi();
+      try { await fermaPz?.() } finally { await copia?.chiudi() }
     }
   }
 }

@@ -7,6 +7,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "test:prova4": "node --import tsx src/odds/test-prova.ts",
+    "postinstall": "node staging/verifica-pz4.mjs",
     "typecheck:club": "tsc --project tsconfig.club.json",
     "test": "tsx src/tests/index.test.ts",
     "build": "tsc --noEmit && tsx src/tests/index.test.ts",
