@@ -158,11 +158,18 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       edizione: album.edizione,
       voci,
     });
-    const sim = await invia(a, 'vault', {
-      tipo: 'apri',
-      chiave: randomUUID(),
-      versione: 0,
-    });
+    const giro={tipo:'orbita',posta:2,chiave:randomUUID(),versione:0};
+    const sim = await abito(a,giro,200,'gioco');
+    assert.equal(sim.ok,true);
+    const quote=await abito(a,null,200,'pronostici');
+    assert.equal(quote.saldo,sim.stato.punti);
+    assert.ok(quote.simulato);
+    const partita=quote.eventi.filter((e:{quote?:number[]})=>e.quote).at(-1);
+    const schedina={evento:partita.id,inizio:partita.inizio,quota:partita.quote[0],segno:'1',posta:2,chiave:randomUUID()};
+    const [primaCopia,secondaCopia]=await Promise.all([1,2].map(()=>abito(a,schedina,200,'pronostici')));
+    assert.equal(primaCopia.saldo,quote.saldo-2);
+    assert.equal(secondaCopia.saldo,primaCopia.saldo);
+    assert.equal((await abito(d,null,200,'estratto')).registro.length,0);
     await invia(a, 'supporto', { azione: 'storico' });
     // Rientro prima della mano, stesso sorteggio e stessa partita.
     const SocketTest = WebSocket as typeof WebSocket & {
@@ -219,7 +226,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       return {
         s,
         dati,
-        ultimo: () => dati.at(-1)?.[1],
+        ultimo: () => (canale==='tavoli-l2'?dati.filter(d=>d[0]==='quadro').at(-1):dati.at(-1))?.[1],
         azione: (nome: string, d: object) =>
           s.send('42' + prefix + JSON.stringify([nome, d])),
       };
@@ -330,7 +337,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         const sedi = await Promise.all(
           amici.map(async (u) =>
             canale(u, 'tavoli-l2', {
-              ...(await abito(u, 'tavolo', 200, 'vault')),
+              ...(await abito(u, 'tavolo-z', 200, 'vault')),
               tavolo,
             }),
           ),
@@ -345,7 +352,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
           assert.ok(s.posti.every((p:any)=>typeof p.modello==='string' && !('alias' in p)));
         }
         const prima = sedi[0].ultimo(),
-          m = { tipo: 'Punta', rev: prima.rev, zona: 'rosso', posta: 2 };
+          m = { tipo: 'Punta', chiave:randomUUID(),rev: prima.rev, zona: 'rosso', posta: 2 };
         sedi[0].azione('mossa', m);
         sedi[0].azione('mossa', m);
         await attendi(
@@ -353,12 +360,12 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
           'Avvio tavolo',
         );
         assert.equal(
-          sedi[1].ultimo().posti.find((p: any) => p.posto === prima.io).punti,
+          sedi[0].ultimo().posti.find((p: any) => p.posto === prima.io).punti,
           prima.posti.find((p: any) => p.posto === prima.io).punti - 2,
         );
         sedi[0].s.close();
         sedi[0] = canale(a, 'tavoli-l2', {
-          ...(await abito(a, 'tavolo', 200, 'vault')),
+          ...(await abito(a, 'tavolo-z', 200, 'vault')),
           tavolo,
         });
         await attendi(
@@ -379,7 +386,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         ) {
           assert.equal(sedi[1].ultimo().banco.length,1);
           assert.equal(sedi[1].ultimo().gesto,sedi[0].ultimo().gesto);
-          sedi[0].azione('mossa', { tipo: 'Stai', rev: sedi[0].ultimo().rev });
+          sedi[0].azione('mossa', { tipo: 'Stai',chiave:randomUUID(), rev: sedi[0].ultimo().rev });
           await attendi(
             () => sedi.every((v) => v.ultimo().fase === 'risultati'),
             'Esito blackjack',
@@ -401,11 +408,12 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     assert.equal(gioco.round, intro.round);
     assert.equal(gioco.quota, intro.quota);
     assert.equal(gioco.view.twisterMultiplier, intro.quota);
+    const baseShop=await abito(a,null,200,'emporio');
     const ordine = {
       azione: 'compra',
       id: 'maze',
       prezzo: 10000,
-      revisione: 0,
+      revisione: baseShop.revisione,
     };
     const shop = (d: unknown) => abito(a, d, 200, 'emporio');
     const saldo = (await shop(null)).saldo;
@@ -419,7 +427,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       azione: 'installa',
       posto: 2,
       id: 'maze',
-      revisione: 1,
+      revisione: baseShop.revisione+1,
     });
     assert.equal(installati.saldo, saldo - 10000);
     assert.deepEqual(installati.posti, { maze: 2 });
@@ -450,9 +458,14 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     );
     assert.deepEqual((await invia(d, 'album', { azione: 'collega' })).voci, []);
     assert.equal(
-      (await invia(a, 'vault', { tipo: 'leggi' })).stato.versione,
+      (await abito(a,{tipo:'leggi'},200,'gioco')).stato.versione,
       sim.stato.versione,
     );
+    const storico=await abito(a,null,200,'estratto');
+    assert.equal(storico.registro.filter((m:{operazione:string})=>m.operazione===giro.chiave).length,1);
+    assert.equal((await abito(a,giro,200,'gioco')).stato.punti,storico.saldo);
+    assert.equal((await abito(a,null,200,'pronostici')).storico[0].chiave,schedina.chiave);
+    assert.equal(storico.saldo,(await shop(null)).saldo);
     assert.equal(b.incassi.length + b.rientri.length, 0);
   } finally {
     await b.fine();

@@ -1,0 +1,15 @@
+# L2 · server di prova
+
+Il sorgente è in `servizi/plaza` nel client. Eseguire dal client `node servizi/plaza/esporta.mjs /percorso/poker-zeta-server/staging` per ricostruire il modulo. Avviare soltanto il servizio di collaudo con archivio, Vault abilitata e origine consentita. Il server di produzione non importa questo modulo.
+
+## Migrazione automatica e ripristino
+
+L'avvio aggiunge le tabelle SQLite `l2_ricevute`, `l2_sessioni`, `l2_tavoli`, `l2_eventi` e `l2_pronostici` e due indici tramite `CREATE IF NOT EXISTS`. La replica esistente salva la base in PostgreSQL nel campo plaza di sala_prova_7.archivi. Nessun DDL sul database ufficiale. La risposta di conferma delle operazioni segue il salvataggio remoto. Un movimento modifica solo prova_credito, condiviso con l'Emporio di prova. Nessuna conversione dei punti storici.
+
+Per tornare a 8b1b459, interrompere gli ingressi, attendere il saldo dei turni aperti e la replica, salvare una copia dell’archivio e ripristinare insieme client a6d7212 e modulo precedente. Le cinque tabelle possono rimanere inattive senza alterare la cronologia. Per scollegarle fisicamente a servizio fermo su una copia SQLite usare `vault-7-down.sql` e per ricollegarle `vault-7-up.sql` prima del successivo avvio. Mai eseguire questi script sulla replica PostgreSQL. Evitare di ripristinare una vecchia copia dei saldi sopra le operazioni successive. Il limite della replica esistente è 32 MiB per file. Monitorare la crescita del registro.
+
+## Sport
+
+Solo il server legge `THE_ODDS_API_KEY`. Quando manca, la fonte è il calendario dimostrativo. Per la verifica esterna servono accesso agli endpoint Serie A odds e scores e diritti d’uso. Non stampare URL delle richieste. Il log riporta solo i contatori di consumo. L’aggiornamento avviene a richiesta o con esiti pendenti, con una cache comune di 60 secondi. Una lettura completa può costare tre crediti del provider. Non attivare con una chiave reale senza pianificare la quota.
+
+Verifiche locali su database effimero isolato con `TEST_PG7`, `PGLITE_MODULE` e `MTT_MIGRATION`. Lasciare assente la chiave sportiva nei test.

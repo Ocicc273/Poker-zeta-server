@@ -66,7 +66,8 @@ test('Prova 7 · due presenze, pass monouso, casa, arcade e Lounge senza movimen
     await entra(await permesso(a.token, 'arcade', 0), 'arcade')('40/arcade,');
     await entra(a.token, 'tavolo')('server:lounge-capabilities');
     b.scadi(a.token);
-    await permesso(a.token, 'casa', {}, 403);
+    // Un bearer scaduto avvia il rinnovo. Un’origine o un’area vietata resta 403.
+    await permesso(a.token, 'casa', {}, 401);
     assert.equal(b.incassi.length + b.rientri.length, 0);
     assert(
       b.chiamate.every(

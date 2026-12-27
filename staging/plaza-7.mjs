@@ -982,7 +982,7 @@ function riga(e) {
     punteggio
   };
 }
-async function palinsesto(settore2, fonte, ora = Date.now()) {
+async function palinsesto(settore2, fonte2, ora = Date.now()) {
   if (settore2 === "corsa" || settore2 === "virtuale") {
     const oggi = Math.floor(ora / 864e5) * 864e5;
     return {
@@ -995,9 +995,9 @@ async function palinsesto(settore2, fonte, ora = Date.now()) {
       }))
     };
   }
-  if (!fonte || !(fonte.autorizzataFinoA > ora))
+  if (!fonte2 || !(fonte2.autorizzataFinoA > ora))
     return { simulato: false, eventi: [], disponibile: false };
-  const elenco = await fonte.leggi(settore2, AbortSignal.timeout(3500));
+  const elenco = await fonte2.leggi(settore2, AbortSignal.timeout(3500));
   const mappa = /* @__PURE__ */ new Map();
   for (const e of elenco) {
     if (!e || e.settore !== settore2 || !Number.isSafeInteger(e.inizio) || Math.abs(e.inizio) > 864e13 || typeof e.id !== "string" || e.id.length > 96 || !e.id.trim() || typeof e.titolo !== "string" || !e.titolo.trim() || e.stato !== void 0 && !stati.includes(e.stato) || !Number.isSafeInteger(e.revisione ?? 0))
@@ -1011,30 +1011,30 @@ async function palinsesto(settore2, fonte, ora = Date.now()) {
   const eventi = Array.from(mappa.values()).sort((a, b2) => a.inizio - b2.inizio).slice(0, 100).map(riga);
   return { simulato: false, eventi, disponibile: true };
 }
-function tabellone(fonte) {
+function tabellone(fonte2) {
   const memoria = /* @__PURE__ */ new Map();
   let prossimo2 = 0, fallimenti = 0;
   return async (settore2) => {
     const ora = Date.now();
     if (settore2 === "corsa" || settore2 === "virtuale")
       return { ...await palinsesto(settore2), stato: "simulazione" };
-    if (!fonte || ora >= fonte.autorizzataFinoA) return { stato: "scollegato", eventi: [] };
+    if (!fonte2 || ora >= fonte2.autorizzataFinoA) return { stato: "scollegato", eventi: [] };
     const esistente = memoria.get(settore2);
     if (ora < prossimo2) return { stato: "riconnessione", eventi: [] };
     try {
       let r2 = esistente;
-      const versione2 = fonte.versione?.();
+      const versione2 = fonte2.versione?.();
       if (!r2 || r2.fino <= ora || r2.versione !== versione2) {
         r2 = {
           versione: versione2,
           fino: ora + (settore2 === "diretta" ? 5e3 : 6e4),
-          risposta: palinsesto(settore2, fonte, ora)
+          risposta: palinsesto(settore2, fonte2, ora)
         };
         memoria.set(settore2, r2);
       }
       const data = await r2.risposta;
-      if (Date.now() >= fonte.autorizzataFinoA) throw Error();
-      if (memoria.get(settore2) !== r2 || fonte.versione?.() !== versione2)
+      if (Date.now() >= fonte2.autorizzataFinoA) throw Error();
+      if (memoria.get(settore2) !== r2 || fonte2.versione?.() !== versione2)
         return { stato: "aggiornamento", eventi: [] };
       fallimenti = 0;
       return { ...data, stato: "collegato" };
@@ -1476,51 +1476,14 @@ async function keyFor(id2) {
   return Array.from(new Uint8Array(bits), (n) => n.toString(16).padStart(2, "0")).join("");
 }
 
-// src/features/carte/collezione.ts
-var incisioni = [
-  ["neon-core", "PZ Neon Core", "Ciano e ametista su circuiti incisi", "#62f5fb"],
-  ["royal-gold", "Royal Gold", "Filigrana d’oro su lacca borgogna", "#ffd77d"],
-  ["black-diamond", "Black Diamond", "Taglio a brillante su onice lucida", "#dce9ff"],
-  ["cosmic-vault", "Cosmic Vault", "Un astrolabio tra le stelle", "#61e1eb"],
-  ["zeta-eclipse", "Zeta Eclipse", "Corona di luce su ossidiana", "#ff947a"],
-  ["championship", "Championship Edition", "Alloro e smalto blu notte", "#fce5a4"]
-];
-var indiceDorso = (d) => incisioni.findIndex(([id2]) => id2 === d);
-var dorsoValido = (x) => indiceDorso(x) >= 0;
-
-// servizi/plaza/mazzo.ts
-function mazzo(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS prova_dorsi (
-    alias TEXT PRIMARY KEY, dorso TEXT, versione INTEGER NOT NULL CHECK(versione>0)
-  ) STRICT`);
-  const leggi = db.prepare("SELECT dorso,versione FROM prova_dorsi WHERE alias=?");
-  const inizia = db.prepare("INSERT OR IGNORE INTO prova_dorsi VALUES(?,?,1)");
-  const cambia = db.prepare(
-    "UPDATE prova_dorsi SET dorso=?,versione=versione+1 WHERE alias=? AND versione=?"
-  );
-  return (alias, richiesta2) => {
-    const row = leggi.get(alias);
-    const corrente = {
-      dorso: dorsoValido(row?.dorso) ? row.dorso : null,
-      versione: Number(row?.versione ?? 0)
-    };
-    if (richiesta2 === null) return corrente;
-    if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
-    const r2 = richiesta2;
-    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.dorso !== null && !dorsoValido(r2.dorso))
-      throw Error();
-    if (corrente.dorso === r2.dorso) return corrente;
-    if (r2.versione !== corrente.versione) return { ...corrente, conflitto: true };
-    const esito = row ? cambia.run(r2.dorso, alias, corrente.versione) : inizia.run(alias, r2.dorso);
-    if (!esito.changes) throw Error();
-    return { dorso: r2.dorso, versione: corrente.versione + 1 };
-  };
-}
+// src/features/vault/serie.ts
+var esiti = ["1", "X", "2"];
 
 // servizi/plaza/emporio.ts
+var creditoProva = articoli.reduce((s, k) => s + listino[k][1], 0);
 function emporio(db) {
   const prezzi = Object.fromEntries(articoli.map((k) => [k, listino[k][1]]));
-  const credito = articoli.reduce((s, k) => s + prezzi[k], 0);
+  const credito = creditoProva;
   db.exec(`CREATE TABLE IF NOT EXISTS prova_credito (
    utente TEXT PRIMARY KEY, saldo INTEGER NOT NULL CHECK(saldo>=0), revisione INTEGER NOT NULL) STRICT;
  CREATE TABLE IF NOT EXISTS prova_beni (
@@ -1589,6 +1552,389 @@ function emporio(db) {
   return { esegui, posti };
 }
 
+// servizi/plaza/vault/conto.ts
+function contoL2(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS l2_ricevute (
+ utente TEXT NOT NULL, operazione TEXT NOT NULL, gioco TEXT NOT NULL, istante INTEGER NOT NULL,
+ addebito INTEGER NOT NULL CHECK(addebito>=0), accredito INTEGER NOT NULL CHECK(accredito>=0),
+ saldo INTEGER NOT NULL CHECK(saldo>=0), causale TEXT NOT NULL, PRIMARY KEY(utente,operazione)) STRICT;
+ CREATE INDEX IF NOT EXISTS l2_estratto ON l2_ricevute(utente,istante DESC);
+ CREATE TABLE IF NOT EXISTS l2_sessioni(utente TEXT PRIMARY KEY, dati TEXT NOT NULL) STRICT;
+ CREATE TABLE IF NOT EXISTS l2_tavoli(id TEXT PRIMARY KEY,dati TEXT NOT NULL) STRICT;`);
+  const primo = db.prepare("INSERT OR IGNORE INTO prova_credito VALUES(?,?,0)");
+  const saldo = db.prepare("SELECT saldo FROM prova_credito WHERE utente=?");
+  const usa = db.prepare(
+    "UPDATE prova_credito SET saldo=saldo-?+?,revisione=revisione+1 WHERE utente=? AND saldo>=?"
+  );
+  const ricevuta = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
+  const verifica2 = db.prepare("SELECT causale FROM l2_ricevute WHERE utente=? AND operazione=?");
+  const storico = db.prepare(
+    "SELECT operazione, gioco, istante, addebito, accredito, saldo, causale FROM l2_ricevute WHERE utente=? ORDER BY istante DESC,rowid DESC LIMIT 40"
+  );
+  const pausa2 = db.prepare(
+    "SELECT json_extract(dati,'$.prossima') AS fine FROM l2_sessioni WHERE utente=? AND json_extract(dati,'$.fine')='pausa'"
+  );
+  function leggi(u) {
+    primo.run(u, creditoProva);
+    return Number(saldo.get(u).saldo);
+  }
+  function movimento(u, key, gioco, costo, ritorno, nota, ora = Date.now()) {
+    if (!db.isTransaction || ![costo, ritorno].every((v) => Number.isSafeInteger(v) && v >= 0))
+      throw Error("Movimento non valido");
+    const prima = leggi(u);
+    if (costo > prima || !Number.isSafeInteger(prima - costo + ritorno))
+      throw Error("Saldo di prova insufficiente");
+    if ((costo || ritorno) && usa.run(costo, ritorno, u, costo).changes !== 1)
+      throw Error("Operazione non confermata");
+    ricevuta.run(u, key, gioco, ora, costo, ritorno, prima - costo + ritorno, nota);
+    return prima - costo + ritorno;
+  }
+  function transazione(azione2) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const r2 = azione2();
+      db.exec("COMMIT");
+      return r2;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  return {
+    leggi,
+    movimento,
+    transazione,
+    pausa: (u) => Number(pausa2.get(u)?.fine ?? 0),
+    usata: (u, k) => verifica2.get(u, k)?.causale,
+    storico: (u) => storico.all(u)
+  };
+}
+var codice = (k) => typeof k === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(k);
+
+// servizi/plaza/vault/fonte.ts
+var competizioni = {
+  serieA: "soccer_italy_serie_a",
+  champions: "soccer_uefa_champs_league",
+  premier: "soccer_epl",
+  liga: "soccer_spain_la_liga",
+  serieB: "soccer_italy_serie_b"
+};
+var campionato = competizioni.serieA;
+var esempi = {
+  simulato: true,
+  async leggi(ora) {
+    return [-1, 0, 1, 2].map((n) => {
+      const inizio = (Math.floor(ora / 3e5) + n) * 3e5;
+      const i = inizio / 3e5 % 3;
+      const squadre = [
+        ["Zeta Viola", "Club Ciano"],
+        ["Orbite", "Comete"],
+        ["Aurora", "Eclisse"]
+      ][i];
+      const stato = inizio > ora ? "aperto" : ora - inizio < 12e4 ? "in corso" : "finale";
+      return {
+        id: "esempio-" + inizio,
+        casa: squadre[0],
+        ospite: squadre[1],
+        inizio,
+        stato,
+        aggiornato: ora,
+        fonte: "Calendario dimostrativo",
+        ...stato === "aperto" ? { quote: [2120, 3100, 3460] } : stato === "finale" ? { gol: [i, 1] } : {}
+      };
+    });
+  }
+};
+function normalizza(linee, risultati, ora) {
+  const m = /* @__PURE__ */ new Map();
+  for (const p of [...linee, ...risultati]) {
+    if (p.sport_key !== campionato || !/^\w{1,100}$/.test(p.id) || ![p.home_team, p.away_team].every((s) => typeof s === "string" && s.length && s.length <= 100))
+      continue;
+    const inizio = Date.parse(p.commence_time);
+    if (!Number.isFinite(inizio)) continue;
+    const id2 = campionato + "-" + p.id;
+    let e = m.get(id2);
+    if (!e || e.inizio !== inizio || e.casa !== p.home_team || e.ospite !== p.away_team) {
+      e = {
+        id: id2,
+        casa: p.home_team,
+        ospite: p.away_team,
+        inizio,
+        aggiornato: ora,
+        fonte: "The Odds API",
+        stato: inizio > ora ? "sospeso" : "in corso"
+      };
+      m.set(id2, e);
+    }
+    for (const b2 of p.bookmakers ?? []) {
+      const h = b2.markets.find((k) => k.key === "h2h");
+      if (!h || h.outcomes.length !== 3 || inizio <= ora) continue;
+      const quando = Date.parse(h.last_update ?? b2.last_update);
+      if (!(quando <= ora && ora - quando <= 12e4) || e.quote && quando <= e.aggiornato)
+        continue;
+      const prezzi = [e.casa, "Draw", e.ospite].map(
+        (n) => h.outcomes.find((o) => o.name === n)?.price
+      );
+      if (!prezzi.every(
+        (v) => typeof v === "number" && v > 1 && v <= 1e3 && Math.round(v * 1e3) / 1e3 === v
+      ))
+        continue;
+      e.quote = prezzi.map((v) => Math.round(v * 1e3));
+      e.stato = "aperto";
+      e.aggiornato = quando;
+      e.fonte = "The Odds API · " + b2.key;
+    }
+    if (p.scores?.length === 2) {
+      const reti = [e.casa, e.ospite].map((n) => p.scores.find((x) => x.name === n)?.score);
+      if (reti.every((v) => typeof v === "string" && /^\d{1,2}$/.test(v)))
+        e.gol = [Number(reti[0]), Number(reti[1])];
+    }
+    const status = p.status?.toLowerCase();
+    if (status === "postponed") e.stato = "rinviato";
+    else if (["canceled", "cancelled", "abandoned"].includes(status ?? "")) e.stato = "annullato";
+    else if (status === "suspended") e.stato = "sospeso";
+    else if (p.completed) e.stato = e.gol ? "finale" : "sospeso";
+    else if (e.gol) e.stato = "in corso";
+    if (e.stato !== "aperto") delete e.quote;
+  }
+  return Array.from(m.values());
+}
+var Limite = class extends Error {
+  constructor(attesa) {
+    super("Aggiornamenti sospesi");
+    this.attesa = attesa;
+  }
+  attesa;
+};
+function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
+  if (!chiave?.trim()) return esempi;
+  const feed = {
+    simulato: false,
+    async leggi(ora) {
+      const odds = await ottieni("odds", { regions: "eu", markets: "h2h", oddsFormat: "decimal" });
+      const scores = await ottieni("scores", { daysFrom: "3" });
+      return normalizza(odds, scores, ora);
+    }
+  };
+  async function ottieni(tipo, extra) {
+    const url = new URL("https://api.the-odds-api.com/v4/sports/" + campionato + "/" + tipo + "/");
+    url.search = new URLSearchParams({ ...extra, dateFormat: "iso", apiKey: chiave }).toString();
+    try {
+      const r2 = await trasporto(url, { redirect: "error", signal: AbortSignal.timeout(4900) });
+      const numero2 = (k) => Number(r2.headers.get("x-requests-" + k) ?? -1);
+      feed.crediti = {
+        residui: numero2("remaining"),
+        usati: numero2("used"),
+        ultimi: numero2("last")
+      };
+      if (r2.status === 429 || feed.crediti.residui === 0 || [401, 403].includes(r2.status))
+        throw new Limite(
+          feed.crediti.residui === 0 || r2.status !== 429 ? 36e5 : Math.max(6e4, (Number(r2.headers.get("retry-after")) || 60) * 1e3)
+        );
+      if (!r2.ok) throw Error();
+      const dati2 = await r2.json();
+      if (!Array.isArray(dati2)) throw Error();
+      return dati2;
+    } catch (err) {
+      if (err instanceof Limite) throw err;
+      throw Error("Fonte non disponibile");
+    }
+  }
+  return feed;
+}
+
+// servizi/plaza/vault/pronostici.ts
+var giorno = 864e5;
+function sospendi(e, ora) {
+  if (e.stato === "aperto" && (e.inizio <= ora || ora - e.aggiornato > 12e4 || e.aggiornato > ora))
+    return {
+      ...e,
+      stato: e.inizio <= ora ? "in corso" : "sospeso",
+      quote: void 0
+    };
+  return e;
+}
+function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
+  db.exec(`CREATE TABLE IF NOT EXISTS l2_eventi(id TEXT PRIMARY KEY,dati TEXT NOT NULL) STRICT;
+ CREATE TABLE IF NOT EXISTS l2_pronostici(utente TEXT NOT NULL,chiave TEXT NOT NULL,evento TEXT NOT NULL,aperto INTEGER NOT NULL,dati TEXT NOT NULL,PRIMARY KEY(utente,chiave)) STRICT;
+ CREATE INDEX IF NOT EXISTS l2_pendenti ON l2_pronostici(aperto,evento);`);
+  const aggiorna = db.prepare("INSERT OR REPLACE INTO l2_eventi VALUES(?,?)");
+  const leggi = db.prepare("SELECT dati FROM l2_eventi WHERE id=?");
+  const leggiEvento = (id2) => JSON.parse(String(leggi.get(id2)?.dati ?? "null"));
+  const registra = db.prepare("INSERT INTO l2_pronostici VALUES(?,?,?,1,?)");
+  const pendenti = db.prepare("SELECT utente,dati FROM l2_pronostici WHERE aperto=1");
+  const aperti = db.prepare("SELECT 1 FROM l2_pronostici WHERE aperto=1 LIMIT 1");
+  const chiudi2 = db.prepare(
+    "UPDATE l2_pronostici SET aperto=0,dati=? WHERE utente=? AND chiave=? AND aperto=1"
+  );
+  const miei = db.prepare(
+    "SELECT dati FROM l2_pronostici WHERE utente=? ORDER BY aperto DESC,rowid DESC LIMIT 50"
+  );
+  let lista = [], prossima = 0, errore2 = "", fermo = false, inVolo;
+  function liquida(ora) {
+    for (const r2 of pendenti.all()) {
+      const p = JSON.parse(String(r2.dati)), u = String(r2.utente);
+      const e = leggiEvento(p.evento);
+      const rimborso = e && (e.inizio !== p.inizio || e.stato === "annullato" || e.stato === "rinviato" || p.titolo !== titolo(e));
+      if (!rimborso && e?.stato === "finale" && e.gol) {
+        const [a, b2] = e.gol;
+        p.gol = e.gol;
+        p.stato = (a > b2 ? "1" : a === b2 ? "X" : "2") === p.segno ? "vinto" : "perso";
+        p.ritorno = p.stato === "vinto" ? Math.floor(p.posta * p.quota / 1e3) : 0;
+      } else if (rimborso || ora >= p.inizio + 3 * giorno) {
+        p.stato = "rimborso";
+        p.ritorno = p.posta;
+      } else continue;
+      if (chiudi2.run(JSON.stringify(p), u, p.chiave).changes === 1)
+        c.movimento(
+          u,
+          "esito/" + p.chiave,
+          "Serie A",
+          0,
+          p.ritorno,
+          p.titolo + " · " + p.stato,
+          ora
+        );
+    }
+  }
+  async function scarica() {
+    let dati2 = [];
+    try {
+      dati2 = await provider.leggi(tempo());
+      errore2 = "";
+      prossima = tempo() + (provider.simulato ? 1e4 : 6e4);
+    } catch (e) {
+      errore2 = e instanceof Limite ? "Limite del provider. Mercati sospesi." : "Dati non disponibili. Mercati sospesi.";
+      prossima = tempo() + (e instanceof Limite ? e.attesa : 6e4);
+    }
+    if (fermo) return;
+    const ora = tempo();
+    c.transazione(() => {
+      lista = dati2.map((r2) => {
+        const vecchio = leggiEvento(r2.id);
+        if (vecchio?.stato === "finale" || vecchio?.stato === "annullato") return vecchio;
+        const e = sospendi(r2, ora);
+        aggiorna.run(e.id, JSON.stringify(e));
+        return e;
+      });
+      liquida(ora);
+    });
+    if (provider.crediti) console.info("The Odds API · crediti", provider.crediti);
+    await conferma?.();
+  }
+  function sincronizza() {
+    if (inVolo) return inVolo;
+    if (tempo() < prossima || fermo) return Promise.resolve();
+    return inVolo = scarica().finally(() => {
+      inVolo = void 0;
+    });
+  }
+  function titolo(e) {
+    return e.casa + " – " + e.ospite;
+  }
+  function confermaSegno(u, p, ora) {
+    if (!p || !codice(p.chiave) || ![2, 4, 6].includes(p.posta) || !esiti.includes(p.segno))
+      return "Richiesta non valida.";
+    if (c.usata(u, p.chiave) !== void 0) {
+      const dati2 = db.prepare("SELECT dati FROM l2_pronostici WHERE utente=? AND chiave=?").get(u, p.chiave)?.dati;
+      const vecchio = dati2 ? JSON.parse(String(dati2)) : void 0;
+      if (!vecchio || vecchio.posta !== p.posta || vecchio.segno !== p.segno || vecchio.quota !== p.quota || vecchio.inizio !== p.inizio || vecchio.evento !== p.evento)
+        return "Codice già utilizzato. Nessun nuovo addebito.";
+      return "Pronostico già registrato. Controlla lo storico.";
+    }
+    if (c.pausa(u) > ora) return "Pausa attiva.";
+    const r2 = lista.find((x) => x.id === p.evento);
+    if (!r2) return "Mercato chiuso.";
+    const e = sospendi(r2, ora);
+    if (e.stato !== "aperto" || !e.quote) return "Mercato sospeso o partita iniziata.";
+    if (e.inizio !== p.inizio || e.quote[esiti.indexOf(p.segno)] !== p.quota)
+      return "Orario o quota cambiati. Seleziona e conferma di nuovo.";
+    if (c.leggi(u) < p.posta) return "Saldo di prova insufficiente.";
+    const s = {
+      chiave: p.chiave,
+      evento: e.id,
+      segno: p.segno,
+      quota: p.quota,
+      posta: p.posta,
+      inizio: e.inizio,
+      registrato: ora,
+      fonte: e.fonte,
+      titolo: titolo(e),
+      stato: "in attesa"
+    };
+    registra.run(u, s.chiave, e.id, JSON.stringify(s));
+    c.movimento(u, p.chiave, "Serie A", p.posta, 0, s.titolo + " · " + p.segno, ora);
+    return "Pronostico registrato.";
+  }
+  return {
+    async consulta(u, p) {
+      await sincronizza();
+      if (fermo) throw Error();
+      const ora = tempo();
+      const messaggio = p === null ? void 0 : c.transazione(() => confermaSegno(u, p, ora));
+      const risposta = {
+        ora,
+        simulato: provider.simulato,
+        errore: errore2,
+        messaggio,
+        eventi: lista.map((e) => sospendi(e, ora)).sort((a, b2) => a.inizio - b2.inizio),
+        storico: miei.all(u).map((r2) => JSON.parse(String(r2.dati))),
+        saldo: c.leggi(u),
+        pausa: c.pausa(u)
+      };
+      if (p !== null) await conferma?.();
+      return risposta;
+    },
+    async aggiorna() {
+      if (!fermo && aperti.get()) await sincronizza();
+    },
+    chiudi() {
+      fermo = true;
+    }
+  };
+}
+
+// src/features/carte/collezione.ts
+var incisioni = [
+  ["neon-core", "PZ Neon Core", "Ciano e ametista su circuiti incisi", "#62f5fb"],
+  ["royal-gold", "Royal Gold", "Filigrana d’oro su lacca borgogna", "#ffd77d"],
+  ["black-diamond", "Black Diamond", "Taglio a brillante su onice lucida", "#dce9ff"],
+  ["cosmic-vault", "Cosmic Vault", "Un astrolabio tra le stelle", "#61e1eb"],
+  ["zeta-eclipse", "Zeta Eclipse", "Corona di luce su ossidiana", "#ff947a"],
+  ["championship", "Championship Edition", "Alloro e smalto blu notte", "#fce5a4"]
+];
+var indiceDorso = (d) => incisioni.findIndex(([id2]) => id2 === d);
+var dorsoValido = (x) => indiceDorso(x) >= 0;
+
+// servizi/plaza/mazzo.ts
+function mazzo(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS prova_dorsi (
+    alias TEXT PRIMARY KEY, dorso TEXT, versione INTEGER NOT NULL CHECK(versione>0)
+  ) STRICT`);
+  const leggi = db.prepare("SELECT dorso,versione FROM prova_dorsi WHERE alias=?");
+  const inizia = db.prepare("INSERT OR IGNORE INTO prova_dorsi VALUES(?,?,1)");
+  const cambia = db.prepare(
+    "UPDATE prova_dorsi SET dorso=?,versione=versione+1 WHERE alias=? AND versione=?"
+  );
+  return (alias, richiesta2) => {
+    const row = leggi.get(alias);
+    const corrente = {
+      dorso: dorsoValido(row?.dorso) ? row.dorso : null,
+      versione: Number(row?.versione ?? 0)
+    };
+    if (richiesta2 === null) return corrente;
+    if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
+    const r2 = richiesta2;
+    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.dorso !== null && !dorsoValido(r2.dorso))
+      throw Error();
+    if (corrente.dorso === r2.dorso) return corrente;
+    if (r2.versione !== corrente.versione) return { ...corrente, conflitto: true };
+    const esito = row ? cambia.run(r2.dorso, alias, corrente.versione) : inizia.run(alias, r2.dorso);
+    if (!esito.changes) throw Error();
+    return { dorso: r2.dorso, versione: corrente.versione + 1 };
+  };
+}
+
 // servizi/plaza/guardaroba.ts
 function guardaroba(db) {
   db.exec(
@@ -1602,8 +1948,8 @@ function guardaroba(db) {
   return (alias, disponibili, richiesta2) => {
     const attuale = leggi.get(alias);
     const versione2 = Number(attuale?.versione ?? 0);
-    const codice = attuale?.modello;
-    const modello = isModel(codice) && disponibili.includes(codice) ? codice : null;
+    const codice2 = attuale?.modello;
+    const modello = isModel(codice2) && disponibili.includes(codice2) ? codice2 : null;
     if (richiesta2 === null) return { versione: versione2, modello };
     if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
     const r2 = richiesta2;
@@ -1628,10 +1974,10 @@ function verificaContinua(socket, accetta2, ora = Date.now) {
   async function controlla() {
     inCorso = true;
     try {
-      const codice = crypto.randomUUID();
-      const risposta = await socket.timeout(1e4).emitWithAck(CONFERMA, codice);
+      const codice2 = crypto.randomUUID();
+      const risposta = await socket.timeout(1e4).emitWithAck(CONFERMA, codice2);
       if (!valida2() || typeof risposta !== "string") return;
-      if (!await accetta2(risposta, codice)) {
+      if (!await accetta2(risposta, codice2)) {
         scadenza2 = 0;
         return;
       }
@@ -1883,10 +2229,10 @@ function aTerra(p) {
   }
   return false;
 }
-var attici = dati.attici.map(({ plan, foliage, codice, sedute }, i) => {
+var attici = dati.attici.map(({ plan, foliage, codice: codice2, sedute }, i) => {
   if (plan !== Math.floor(i / 2) || foliage !== i % 2 * 2 || sedute.length !== 6)
     throw Error("Attico incoerente");
-  return { mappa: decodifica(codice), sedute };
+  return { mappa: decodifica(codice2), sedute };
 });
 if (attici.length !== 6) throw Error("Configurazione della Residence incompleta");
 function siSiede(p, x, y, z, yaw) {
@@ -2064,7 +2410,7 @@ function crea(id2) {
     mazzo: []
   };
 }
-function esiti(t, ora) {
+function esiti2(t, ora) {
   t.fase = "risultati";
   t.turno = void 0;
   t.scade = ora + 8e3;
@@ -2104,7 +2450,7 @@ function prossimo(t, ora, pesca) {
     }
   }
   while (totale(t.banco) < 17) t.banco.push(pesca());
-  esiti(t, ora);
+  esiti2(t, ora);
 }
 function scadenza(t, ora, estrai = (n) => randomInt(n)) {
   if (!t.scade || ora < t.scade) return false;
@@ -2125,7 +2471,7 @@ function scadenza(t, ora, estrai = (n) => randomInt(n)) {
     prossimo(t, ora, pesca);
   } else if (t.id.startsWith("roulette")) {
     t.uscito = estrai(37);
-    esiti(t, ora);
+    esiti2(t, ora);
   } else {
     t.mazzo = Array.from({ length: 52 }, (_, i) => i);
     for (let i = 51; i > 0; i--) {
@@ -2136,7 +2482,7 @@ function scadenza(t, ora, estrai = (n) => randomInt(n)) {
       for (const p of t.posti) if (p.mani.length) p.mani[0].carte.push(pesca());
       t.banco.push(pesca());
     }
-    if (totale(t.banco) === 21) esiti(t, ora);
+    if (totale(t.banco) === 21) esiti2(t, ora);
     else prossimo(t, ora, pesca);
   }
   t.gesto = ora;
@@ -2147,8 +2493,16 @@ function gioca(t, p, m, ora) {
   if (!m || m.rev !== t.rev || !t.posti.includes(p) || !p.online || t.scade && ora >= t.scade)
     return false;
   if (t.fase === "attesa" || t.fase === "puntate") {
-    if (m.tipo !== "Punta" || !verificaPosta(m.posta) || m.posta > p.punti || ora >= p.fine || !p.puntate.length && !p.restano)
-      return false;
+    if (m.tipo === "Annulla" && t.fase === "puntate" && t.id.startsWith("roulette") && p.puntate.length) {
+      p.punti += p.puntate.pop().posta;
+      if (t.posti.every((g) => !g.puntate.length)) {
+        t.scade = 0;
+        t.fase = "attesa";
+      }
+      t.rev++;
+      return true;
+    }
+    if (m.tipo !== "Punta" || !verificaPosta(m.posta) || m.posta > p.punti) return false;
     if (t.id.startsWith("roulette")) {
       if (!m.zona || typeof m.zona !== "string" || !Object.hasOwn(zoneEuropee, m.zona) || p.puntate.length >= 6)
         return false;
@@ -2162,7 +2516,6 @@ function gioca(t, p, m, ora) {
       t.scade = ora + 13e3;
       t.fase = "puntate";
     }
-    if (p.puntate.length <= 1) p.restano--;
     p.punti -= m.posta;
   } else {
     if (t.fase !== "turno" || p.posto !== t.turno || !opzioni(p, t.mano).includes(m.tipo))
@@ -2187,148 +2540,225 @@ function gioca(t, p, m, ora) {
   t.rev++;
   return true;
 }
-function tavoli(io, db, chiave) {
-  const spazio = io.of("/tavoli-l2"), pass = ingressi(db), firma = firmaVault(chiave);
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS sale_l2(id TEXT PRIMARY KEY,dati TEXT NOT NULL); CREATE TABLE IF NOT EXISTS ospiti_l2(alias TEXT PRIMARY KEY,punti INTEGER,restano INTEGER,fine INTEGER,nuova INTEGER)"
-  );
-  const leggi = db.prepare("SELECT dati FROM sale_l2 WHERE id=?"), salva = db.prepare("INSERT OR REPLACE INTO sale_l2 VALUES(?,?)");
-  const saldo = db.prepare("SELECT * FROM ospiti_l2 WHERE alias=?"), scrivi = db.prepare("INSERT OR REPLACE INTO ospiti_l2 VALUES(?,?,?,?,?)");
-  const sale = /* @__PURE__ */ new Map(), utenti = /* @__PURE__ */ new Map();
-  for (const id2 of ["blackjack1", "blackjack2", "roulette1", "roulette2"]) {
-    const row = leggi.get(id2);
-    const t = row ? JSON.parse(String(row.dati)) : crea(id2);
-    for (const p of t.posti) {
-      p.online = false;
-      p.assente ??= Date.now();
-    }
-    sale.set(id2, t);
+var impegno = (p) => [...p.mani, ...p.puntate].reduce((s, m) => s + m.posta, 0);
+function sala(db, c, id2) {
+  const r2 = db.prepare("SELECT dati FROM l2_tavoli WHERE id=?").get(id2);
+  const salva = db.prepare("INSERT OR REPLACE INTO l2_tavoli VALUES(?,?)");
+  let attuale = r2 ? JSON.parse(String(r2.dati)) : crea(id2);
+  for (const p of attuale.posti) {
+    p.online = false;
+    p.assente ??= Date.now();
   }
+  function modifica(fn, ora = Date.now(), azione2, estrai) {
+    const t = structuredClone(attuale);
+    const risultato = c.transazione(() => {
+      const prima = /* @__PURE__ */ new Map();
+      for (const p of t.posti) {
+        p.punti = c.leggi(p.alias);
+        prima.set(p.alias, p.punti);
+      }
+      let costo = 0, nota = "";
+      if (azione2) {
+        const { u, m } = azione2;
+        if (!m || !codice(m.chiave) || typeof m.tipo !== "string" || m.tipo.length > 12)
+          return "dati";
+        nota = JSON.stringify([id2, m.rev, m.tipo, m.zona, m.posta]);
+        const gia = c.usata(u, m.chiave);
+        if (gia !== void 0) return gia === nota ? "duplicata" : "dati";
+        const p = t.posti.find((g) => g.alias === u);
+        if (!p || m.rev !== t.rev) return "aggiorna";
+        if (["Punta", "Dividi", "Raddoppia"].includes(m.tipo) && c.pausa(u) > ora) return "pausa";
+        if (m.tipo === "Punta" && verificaPosta(m.posta) && p.punti < m.posta) return "credito";
+        const pre = impegno(p);
+        if (!gioca(t, p, m, ora)) return "turno";
+        costo = Math.max(0, impegno(p) - pre);
+      } else if (!fn(t) && !scadenza(t, ora, estrai)) return "invariata";
+      const chiusura = t.fase === "risultati" && attuale.fase !== "risultati";
+      for (const p of t.posti) {
+        const u = p.alias, io = azione2?.u === u, spesa = io ? costo : 0;
+        const delta2 = p.punti - (prima.get(u) ?? p.punti);
+        if (io)
+          c.movimento(u, azione2.m.chiave, id2, spesa, chiusura ? 0 : delta2 + spesa, nota, ora);
+        if (chiusura && impegno(p)) {
+          const dettagli = t.uscito !== void 0 ? "N° " + t.uscito : "Banco " + totale(t.banco) + " · " + p.mani.map((m) => totale(m.carte) + " " + m.esito).join(", ");
+          c.movimento(u, id2 + "/" + t.giro, id2, 0, delta2 + spesa, dettagli, ora);
+        }
+      }
+      salva.run(id2, JSON.stringify(t));
+      return "ok";
+    });
+    if (risultato === "ok") attuale = t;
+    return risultato;
+  }
+  return {
+    get stato() {
+      return attuale;
+    },
+    modifica
+  };
+}
+function tavoli(io, db, chiave, c, conferma) {
+  const spazio = io.of("/tavoli-l2"), pass = ingressi(db), firma = firmaVault(chiave);
+  const sale = new Map(
+    ["blackjack1", "blackjack2", "roulette1", "roulette2"].map((id2) => [id2, sala(db, c, id2)])
+  );
+  const utenti = /* @__PURE__ */ new Map();
+  let attivo = true;
   function comunica(t) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      salva.run(t.id, JSON.stringify(t));
-      for (const p of t.posti)
-        scrivi.run(p.alias, p.punti, p.restano, p.fine, p.fine - durata + intervallo);
-      db.exec("COMMIT");
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
     const { mazzo: mazzo2, posti, banco, ...pubblico } = t;
     for (const g of posti) {
+      const s = utenti.get(g.alias);
+      if (!s || s.data.tavolo !== t.id) continue;
       const vista = {
         ...pubblico,
         ora: Date.now(),
         io: g.posto,
-        fine: g.fine,
-        restano: g.restano,
+        pausa: c.pausa(g.alias),
         banco: t.fase === "turno" ? banco.slice(0, 1) : banco,
-        posti: posti.map(({ alias, assente, fine, restano, ...p }) => p)
+        posti: posti.map(({ alias, assente, ...p }) => ({
+          ...p,
+          punti: alias === g.alias ? c.leggi(alias) : 0
+        }))
       };
-      utenti.get(g.alias)?.emit("quadro", vista);
+      s.emit("quadro", vista);
+    }
+  }
+  async function confermato(x) {
+    try {
+      await conferma?.();
+      if (attivo) comunica(x.stato);
+      return true;
+    } catch {
+      if (attivo) spazio.disconnectSockets(true);
+      return false;
     }
   }
   spazio.use(async (s, next) => {
     try {
       const p = await firma.leggi(s.handshake.auth?.ticket), id2 = s.handshake.auth?.tavolo;
-      if (!sale.has(id2) || p.scade <= Date.now() || !pass.accetta(p) || s.conn.readyState !== "open")
+      if (!p.cassa || !p.modello || !sale.has(id2) || p.scade <= Date.now() || !pass.accetta(p) || s.conn.readyState !== "open")
         throw Error();
-      s.data.id = p.id;
-      s.data.modello = p.modello;
-      s.data.tavolo = id2;
+      s.data = { id: p.id, modello: p.modello, tavolo: id2 };
       next();
     } catch {
       next(Error("Accesso non disponibile"));
     }
   });
   spazio.on("connection", (s) => {
-    const alias = s.data.id, t = sale.get(s.data.tavolo);
+    const u = s.data.id, x = sale.get(s.data.tavolo);
     function nega(m) {
       s.emit("avviso", m);
       s.disconnect(true);
     }
-    if (!t) return nega("Tavolo non disponibile");
-    for (const x of sale.values())
-      if (x !== t) {
-        const p2 = x.posti.find((v) => v.alias === alias);
-        if (!p2) continue;
-        if ((p2.mani.length || p2.puntate.length) && x.fase !== "risultati")
-          return nega("Concludi il turno a " + x.id);
-        x.posti = x.posti.filter((v) => v !== p2);
-        x.rev++;
-        comunica(x);
+    if (!x.stato.posti.some((p) => p.alias === u) && x.stato.posti.length >= 3)
+      return nega("Tavolo al completo. Prova il secondo tavolo.");
+    for (const altro of sale.values())
+      if (altro !== x) {
+        const p = altro.stato.posti.find((g) => g.alias === u);
+        if (!p) continue;
+        if (impegno(p) && altro.stato.fase !== "risultati")
+          return nega("Turno in corso a " + altro.stato.id + ". Rientra al tuo tavolo.");
+        altro.modifica((t) => {
+          t.posti = t.posti.filter((p2) => p2.alias !== u);
+          t.rev++;
+          return true;
+        });
+        comunica(altro.stato);
       }
-    let p = t.posti.find((g) => g.alias === alias);
-    if (!p) {
-      if (t.posti.length >= 3) return nega("Tavolo al completo");
-      const ora = Date.now(), prima = saldo.get(alias);
-      const dati2 = prima && Number(prima.nuova) > ora ? prima : { punti: dotazione, restano: capienza, fine: ora + durata };
-      p = {
-        alias,
-        posto: [1, 2, 3].find((n) => t.posti.every((v) => v.posto !== n)),
-        punti: Number(dati2.punti),
-        restano: Number(dati2.restano),
-        fine: Number(dati2.fine),
-        online: true,
-        mani: [],
-        puntate: []
-      };
-      t.posti.push(p);
-      t.posti.sort((a, b2) => a.posto - b2.posto);
-    }
-    const ex = utenti.get(alias);
-    utenti.set(alias, s);
+    const ex = utenti.get(u);
+    utenti.set(u, s);
     ex?.disconnect(true);
-    p.modello = s.data.modello ?? "ocicc";
-    p.online = true;
-    p.assente = void 0;
-    t.rev++;
-    comunica(t);
-    const max = setTimeout(() => s.disconnect(true), durata + 12e4);
-    let ultima = 0;
-    s.on("mossa", (m) => {
-      const ora = Date.now();
-      if (utenti.get(alias) !== s) return;
-      if (ora - ultima < 100) {
-        s.emit("avviso", "Attendi la conferma della puntata.");
-        return;
+    x.modifica((t) => {
+      let p = t.posti.find((p2) => p2.alias === u);
+      if (!p) {
+        p = {
+          alias: u,
+          posto: [1, 2, 3].find((n) => t.posti.every((g) => g.posto !== n)),
+          punti: c.leggi(u),
+          online: true,
+          mani: [],
+          puntate: []
+        };
+        t.posti.push(p);
+        t.posti.sort((a, b2) => a.posto - b2.posto);
       }
-      ultima = ora;
-      if (gioca(t, p, m, ora)) comunica(t);
-      else s.emit("avviso", "Azione non valida o turno aggiornato.");
+      p.online = true;
+      p.modello = s.data.modello;
+      p.assente = void 0;
+      t.rev++;
+      return true;
     });
-    let alzato = false;
+    comunica(x.stato);
+    const max = setTimeout(() => {
+      s.emit("rinnova");
+      s.disconnect(true);
+    }, 12 * 6e4);
+    let alzato = false, ultima = 0;
+    s.on("mossa", async (m, ack) => {
+      if (utenti.get(u) !== s) return;
+      const ora = Date.now();
+      const rispondi = (r2) => {
+        if (typeof ack === "function") ack(r2);
+        else if (r2 !== "ok" && r2 !== "duplicata")
+          s.emit("avviso", "Azione non confermata. Verifica il tavolo.");
+      };
+      if (ora - ultima < 100) return rispondi("attesa");
+      ultima = ora;
+      try {
+        const r2 = x.modifica(() => false, ora, { u, m });
+        if (r2 === "ok" || r2 === "duplicata") {
+          if (!await confermato(x)) return rispondi("servizio");
+        } else comunica(x.stato);
+        rispondi(r2);
+      } catch {
+        rispondi("servizio");
+      }
+    });
+    s.on("aggiorna", () => {
+      if (Date.now() - ultima > 900) {
+        ultima = Date.now();
+        comunica(x.stato);
+      }
+    });
     s.once("alzati", () => {
-      if (utenti.get(alias) !== s) return;
       alzato = true;
       s.disconnect();
     });
     s.once("disconnect", () => {
       clearTimeout(max);
-      if (utenti.get(alias) !== s) return;
-      utenti.delete(alias);
-      p.online = false;
-      p.assente = alzato ? 0 : Date.now();
-      if (alzato && (t.fase === "risultati" || !p.mani.length && !p.puntate.length))
-        t.posti = t.posti.filter((other) => other !== p);
-      t.rev++;
-      comunica(t);
+      if (utenti.get(u) !== s) return;
+      utenti.delete(u);
+      x.modifica((t) => {
+        const p = t.posti.find((g) => g.alias === u);
+        if (!p) return false;
+        p.online = false;
+        p.assente = alzato ? 0 : Date.now();
+        if (alzato && (t.fase === "risultati" || !impegno(p)))
+          t.posti = t.posti.filter((g) => g !== p);
+        t.rev++;
+        return true;
+      });
+      comunica(x.stato);
     });
   });
   const timer = setInterval(() => {
     const ora = Date.now();
-    for (const t of sale.values()) {
-      const prima = t.posti.length;
-      const cambia = scadenza(t, ora);
-      t.posti = t.posti.filter(
-        (p) => p.online || ora - (p.assente ?? ora) < 45e3 || !!(p.mani.length || p.puntate.length)
-      );
-      if (prima !== t.posti.length) t.rev++;
-      if (cambia || prima !== t.posti.length) comunica(t);
+    for (const x of sale.values()) {
+      const t = x.stato;
+      const esce = (p) => !p.online && ora - (p.assente ?? ora) >= 45e3 && !impegno(p);
+      if (!(t.scade && ora >= t.scade) && !t.posti.some(esce)) continue;
+      if (x.modifica((s) => {
+        const n = s.posti.length;
+        s.posti = s.posti.filter((p) => !esce(p));
+        if (n === s.posti.length) return false;
+        s.rev++;
+        return true;
+      }, ora) === "ok")
+        void confermato(x);
     }
-  }, 300);
+  }, 200);
   return () => {
+    attivo = false;
     clearInterval(timer);
     spazio.disconnectSockets(true);
   };
@@ -2513,102 +2943,63 @@ function muovi(s, m, ora, estrai) {
   }
 }
 
-// servizi/plaza/vault/archivio.ts
-function archivioVault(db, ora = Date.now, estrai = sorteggio) {
-  db.exec(`CREATE TABLE IF NOT EXISTS prova_vault(
-   alias TEXT PRIMARY KEY, payload TEXT NOT NULL, aggiornata INTEGER NOT NULL);
-   CREATE TABLE IF NOT EXISTS registro_vault(
-   alias TEXT NOT NULL, chiave TEXT NOT NULL, data INTEGER NOT NULL, versione INTEGER NOT NULL,
-   comando TEXT NOT NULL, prima INTEGER NOT NULL, dopo INTEGER NOT NULL, esito TEXT,
-   PRIMARY KEY(alias,chiave), UNIQUE(alias,versione),CHECK(dopo>=0));
-   CREATE INDEX IF NOT EXISTS periodo_vault ON registro_vault(data);`);
-  const cerca = db.prepare("SELECT payload FROM prova_vault WHERE alias=?");
-  const salva = db.prepare(
-    "INSERT INTO prova_vault VALUES (?,?,?) ON CONFLICT(alias) DO UPDATE SET payload=excluded.payload,aggiornata=excluded.aggiornata"
+// servizi/plaza/vault/singolo.ts
+function singolo(db, c, ora = Date.now, estrai = sorteggio) {
+  const cerca = db.prepare("SELECT dati FROM l2_sessioni WHERE utente=?");
+  const salva = db.prepare("INSERT OR REPLACE INTO l2_sessioni VALUES(?,?)");
+  const scadute = db.prepare(
+    "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.scade')<=? AND json_extract(dati,'$.turni[#-1].premio') IS NULL AND json_extract(dati,'$.turni[#-1].punto')='blackjack'"
   );
-  const mov = db.prepare("INSERT INTO registro_vault VALUES(?,?,?,?,?,?,?,?)");
-  const usata = db.prepare("SELECT comando FROM registro_vault WHERE alias=? AND chiave=?");
-  const archivia = db.prepare("DELETE FROM registro_vault WHERE data<?");
-  const elimina = db.prepare("DELETE FROM prova_vault WHERE aggiornata<?");
-  const passate = db.prepare(
-    "SELECT alias FROM prova_vault WHERE aggiornata<=? AND json_extract(payload,'$.fine')='' AND json_extract(payload,'$.scade')<=? LIMIT 200"
-  );
-  function aggiorna(id2, v) {
-    if (!valida(v)) return { ok: false, motivo: "dati" };
-    const adesso = ora(), r2 = cerca.get(id2);
-    let stato = r2 ? JSON.parse(String(r2.payload)) : null;
-    function scrivi(s, chiave, comando2, prima2) {
-      s.versione++;
-      const risultato = s.turni.at(-1) ?? null;
-      mov.run(id2, chiave, adesso, s.versione, comando2, prima2, s.punti, JSON.stringify(risultato));
-      salva.run(id2, JSON.stringify(s), adesso);
-    }
-    if (stato && !stato.fine && stato.scade <= adesso) {
-      const prima2 = stato.punti;
-      chiudi(stato, "tempo", adesso, estrai);
-      scrivi(stato, "tempo/" + stato.iniziata, "tempo", prima2);
-    }
-    if (v.tipo === "leggi") return { ok: true, stato, ora: adesso };
-    const comando = JSON.stringify(v, Object.keys(v).sort());
-    const precedente = usata.get(id2, v.chiave);
-    if (precedente)
-      return precedente.comando === comando ? { ok: true, stato, ora: adesso } : { ok: false, motivo: "dati" };
-    const versione2 = stato?.versione ?? 0, prima = stato?.punti ?? 0;
-    if (versione2 !== v.versione && v.tipo !== "pausa")
-      return { ok: false, motivo: "aggiorna", stato, ora: adesso };
-    if (v.tipo === "apri") {
-      if (stato && adesso < stato.prossima)
-        return { ok: false, motivo: "pausa", stato, ora: adesso };
-      stato = sessione(adesso, versione2);
-    } else {
-      if (!stato) {
-        if (v.tipo !== "pausa") return { ok: false, motivo: "turno", stato, ora: adesso };
-        stato = sessione(adesso, versione2);
-        stato.punti = 0;
+  function richiesta2(u, m) {
+    if (!valida(m)) return { ok: false, motivo: "dati" };
+    return c.transazione(() => {
+      const r2 = cerca.get(u), adesso = ora(), s = r2 ? JSON.parse(String(r2.dati)) : sessione(adesso, 0);
+      s.punti = c.leggi(u);
+      function registra(id2, nome, costo2, nota2) {
+        const accredito = s.punti - c.leggi(u) + costo2;
+        c.movimento(u, id2, nome, costo2, accredito, nota2, adesso);
+        s.versione++;
+        salva.run(u, JSON.stringify(s));
       }
-      const errore2 = muovi(stato, v, adesso, estrai);
-      if (errore2) return { ok: false, motivo: errore2, stato, ora: adesso };
-    }
-    scrivi(stato, v.chiave, comando, prima);
-    return { ok: true, stato, ora: adesso };
-  }
-  function richiesta2(id2, v) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const esito = aggiorna(id2, v);
-      db.exec("COMMIT");
-      return esito;
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
-    }
+      if (s.scade <= adesso && azione(s.turni.at(-1))) {
+        chiudi(s, "tempo", adesso, estrai);
+        registra("termine/" + s.versione, "blackjack", 0, "Fine tempo · banco");
+      }
+      if (s.fine !== "pausa" || s.prossima <= adesso) {
+        s.fine = "";
+        s.prossima = 0;
+      }
+      if (!azione(s.turni.at(-1))) s.scade = adesso + durata;
+      function vista() {
+        return { ok: true, ora: adesso, stato: s };
+      }
+      if (m.tipo === "leggi") return vista();
+      const nota = JSON.stringify(m, Object.keys(m).sort()), vecchia = c.usata(u, m.chiave);
+      if (vecchia !== void 0) return vecchia === nota ? vista() : { ok: false, motivo: "dati" };
+      if (m.versione !== s.versione || m.tipo === "apri")
+        return { ok: false, motivo: "aggiorna", stato: s, ora: adesso };
+      if (s.fine === "pausa") return { ok: false, motivo: "pausa", stato: s, ora: adesso };
+      const mano = azione(s.turni.at(-1));
+      const costo = "posta" in m ? m.posta : m.tipo === "dividi" || m.tipo === "raddoppia" ? mano?.mani?.[mano.attiva ?? 0]?.posta ?? mano?.posta ?? 0 : 0;
+      if (s.turni.length >= capienza && !mano) s.turni.shift();
+      const errore2 = muovi(s, m, adesso, estrai);
+      if (errore2)
+        return {
+          ok: false,
+          motivo: errore2,
+          stato: r2 ? { ...JSON.parse(String(r2.dati)), punti: c.leggi(u) } : s,
+          ora: adesso
+        };
+      if (["limite", "punti", "uscita"].includes(s.fine)) s.fine = "";
+      if (m.tipo === "fine") s.prossima = 0;
+      registra(m.chiave, mano ? "blackjack" : m.tipo, costo, nota);
+      return vista();
+    });
   }
   function manutenzione() {
-    const data = ora();
-    for (const q of passate.all(data, data)) richiesta2(String(q.alias), { tipo: "leggi" });
-    const limite2 = data - 30 * intervallo;
-    archivia.run(limite2);
-    elimina.run(limite2);
+    for (const r2 of scadute.all(ora())) richiesta2(String(r2.utente), { tipo: "leggi" });
   }
   return { richiesta: richiesta2, manutenzione };
-}
-function laboratorio(io, db, chiave) {
-  const { richiesta: richiesta2, manutenzione } = archivioVault(db);
-  const fermaTavoli = tavoli(io, db, chiave);
-  const chiudiCanale = unaRichiesta(
-    io,
-    db,
-    "/vault",
-    firmaVault(chiave).leggi,
-    (t, v) => richiesta2(t.id, v)
-  );
-  manutenzione();
-  const timer = setInterval(manutenzione, 6e4);
-  return () => {
-    fermaTavoli();
-    chiudiCanale();
-    clearInterval(timer);
-  };
 }
 
 // src/features/supporto/regole.ts
@@ -2659,7 +3050,7 @@ function accetta(r2) {
 
 // servizi/plaza/supporto.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-var giorno = 864e5;
+var giorno2 = 864e5;
 function archivioSupporto(db, ora = Date.now) {
   db.exec(`CREATE TABLE IF NOT EXISTS richiesta_supporto(
   codice TEXT PRIMARY KEY,contatto TEXT NOT NULL,chiave TEXT NOT NULL, tipo TEXT NOT NULL, testo TEXT, nome TEXT, diagnosi TEXT,
@@ -2689,9 +3080,9 @@ function archivioSupporto(db, ora = Date.now) {
     "UPDATE richiesta_supporto SET stato='ritirata',testo=NULL,nome=NULL,diagnosi=NULL,risposta=NULL,aggiornata=? WHERE codice=? AND contatto=? AND stato NOT IN ('ritirata','chiusa')"
   );
   const pulisci = db.prepare("DELETE FROM richiesta_supporto WHERE creata<=?");
-  const scadenza2 = () => pulisci.run(ora() - validitaGiorni * giorno);
+  const scadenza2 = () => pulisci.run(ora() - validitaGiorni * giorno2);
   function limite2(id2, t) {
-    const uso = quota3.get(id2, t - giorno);
+    const uso = quota3.get(id2, t - giorno2);
     return Number(uso.n) >= 5 || uso.ultima !== null && t - Number(uso.ultima) < 3e4;
   }
   function dallaPlaza(id2, altro, area, tipo) {
@@ -2699,7 +3090,7 @@ function archivioSupporto(db, ora = Date.now) {
       return { ok: false, motivo: "dati" };
     const t = ora();
     scadenza2();
-    const prima = stessaPersona.get(id2, altro, Math.floor(t / giorno) * giorno);
+    const prima = stessaPersona.get(id2, altro, Math.floor(t / giorno2) * giorno2);
     if (prima) return { ok: true, ricevuta: String(prima.codice), esistente: true };
     if (limite2(id2, t)) return { ok: false, motivo: "limite" };
     const ricevuta = randomUUID2();
@@ -3790,7 +4181,7 @@ function casePrivate(io, db, segreto, ora = Date.now, impianti) {
     }
   }
   function ritira(s, id2) {
-    for (const [codice, i] of s.inviti) if (i.per === id2) s.inviti.delete(codice);
+    for (const [codice2, i] of s.inviti) if (i.per === id2) s.inviti.delete(codice2);
   }
   const annulla = (s, id2) => {
     ritira(s, id2);
@@ -3936,9 +4327,9 @@ function casePrivate(io, db, segreto, ora = Date.now, impianti) {
         if (s.presenti.has(per) || s.presenti.size >= maxPosti || s.inviti.size >= 16)
           return errore("Nessun posto disponibile.");
         ritira(s, per);
-        const codice = crypto.randomUUID();
-        s.inviti.set(codice, { per, scade: ora() + durata3 });
-        return { ok: true, codice };
+        const codice2 = crypto.randomUUID();
+        s.inviti.set(codice2, { per, scade: ora() + durata3 });
+        return { ok: true, codice: codice2 };
       }
       case "salva": {
         if (c.revisione !== s.revisione) return errore("La casa è cambiata. Riapri l’editor.");
@@ -4002,8 +4393,8 @@ function casePrivate(io, db, segreto, ora = Date.now, impianti) {
       fino: Infinity,
       visita: verificaContinua(
         socket,
-        async (ticket, codice) => {
-          const prova = await firmaCasa(segreto, codice).leggi(ticket);
+        async (ticket, codice2) => {
+          const prova = await firmaCasa(segreto, codice2).leggi(ticket);
           if (s.presenti.get(t.id) !== p || !p.visita.valida() || prova.id !== t.id || prova.proprietario !== t.proprietario || prova.invito !== t.invito || p.ultima && !prova.modelli.includes(p.ultima.pilot) || !ingresso3(s, prova) || !pass.accetta(prova))
             return false;
           t.modelli = prova.modelli;
@@ -4283,7 +4674,19 @@ function archivioPlaza(indirizzo, chiave, ripresa = false) {
 
 // servizi/plaza/istanze.ts
 import { Server } from "socket.io";
-function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, residenze, arcade, supporto, album, vault }) {
+function istanze(server, {
+  chiave,
+  origini,
+  limite: limite2,
+  archivio,
+  ripresa,
+  residenze,
+  arcade,
+  supporto,
+  album,
+  vault,
+  conferma
+}) {
   if (!Number.isInteger(limite2) || limite2 < 2 || limite2 > 24 || !origini.length || origini.some((o) => new URL(o).origin !== o || !/^https?:\/\//.test(o)))
     throw Error("Configurazione Plaza non valida");
   const { leggi } = firmaPlaza(chiave);
@@ -4296,6 +4699,9 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   const dorsi = album ? mazzo(db) : void 0;
   const vesti = album ? guardaroba(db) : void 0;
   const beni = album ? emporio(db) : void 0;
+  const cassa = vault && beni ? contoL2(db) : void 0;
+  const sportL2 = cassa ? mercato(db, cassa, conferma) : void 0;
+  const individuale = cassa ? singolo(db, cassa) : void 0;
   let casa;
   let pronto = true;
   const disponibile = () => pronto && volume.disponibile();
@@ -4309,7 +4715,22 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
       allowRequest: (req, done) => done(null, origini.includes(req.headers.origin ?? "") && disponibile())
     });
     chiusure.push(() => void io.close());
-    if (vault) chiusure.push(laboratorio(io, db, chiave));
+    if (sportL2) {
+      const verifica2 = setInterval(() => {
+        if (disponibile())
+          void sportL2.aggiorna().catch(() => console.warn("Sincronizzazione esiti in attesa"));
+      }, 15e3);
+      chiusure.push(() => {
+        clearInterval(verifica2);
+        sportL2.chiudi();
+      });
+    }
+    if (cassa && individuale) {
+      chiusure.push(tavoli(io, db, chiave, cassa, conferma));
+      individuale.manutenzione();
+      const timer = setInterval(individuale.manutenzione, 3e4);
+      chiusure.push(() => clearInterval(timer));
+    }
     if (album) chiusure.push(albumPersonale(io, db, chiave));
     if (supporto) {
       sportello = archivioSupporto(db);
@@ -4338,25 +4759,25 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   const online = /* @__PURE__ */ new Map();
   const stanze = /* @__PURE__ */ new Map();
   const ritorni = /* @__PURE__ */ new Map();
-  function sala({ id: id2, area, gruppo, preferiti }, esclusi) {
+  function sala2({ id: id2, area, gruppo, preferiti }, esclusi) {
     const prefisso = pianoPer(area).istanza;
     const elenco = stanze.get(prefisso) ?? /* @__PURE__ */ new Set();
     stanze.set(prefisso, elenco);
     const prima = ritorni.get(id2);
     ritorni.delete(id2);
     let libera, valore = -1;
-    for (const sala2 of elenco) {
-      if (sala2.size >= limite2) continue;
+    for (const sala3 of elenco) {
+      if (sala3.size >= limite2) continue;
       let amici = 0, insieme = false;
-      for (const p of sala2) {
+      for (const p of sala3) {
         if (p.blocchi.has(id2) || esclusi.has(p.id)) continue;
         if (p.gruppo === gruppo) insieme = true;
         if (preferiti?.includes(p.id)) amici++;
       }
-      const rientro = prima?.stanza === sala2 && prima.fine > Date.now();
+      const rientro = prima?.stanza === sala3 && prima.fine > Date.now();
       const peso = (insieme ? 100 : 0) + (rientro ? 40 : 0) + amici;
       if (peso > valore) {
-        libera = sala2;
+        libera = sala3;
         valore = peso;
       }
     }
@@ -4418,15 +4839,15 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
     online.get(t.id)?.socket.disconnect(true);
     const elenco = blocchi.all(t.id);
     const esclusi = new Set(elenco.map((r2) => String(r2.id)));
-    const stanza = sala(t, esclusi);
+    const stanza = sala2(t, esclusi);
     const occupati = new Set(Array.from(stanza, (p) => p.varco));
     let varco = 0;
     while (occupati.has(varco)) varco++;
     delete t.preferiti;
     const me = {
       ...t,
-      visita: verificaContinua(socket, async (ticket, codice) => {
-        const prova = await firmaPlaza(chiave, codice).leggi(ticket);
+      visita: verificaContinua(socket, async (ticket, codice2) => {
+        const prova = await firmaPlaza(chiave, codice2).leggi(ticket);
         if (online.get(me.id) !== me || !me.visita.valida() || !disponibile() || prova.id !== me.id || prova.area !== me.area || prova.gruppo !== me.gruppo || me.corpo && !prova.modelli.includes(me.corpo.pilot) || !pass.accetta(prova))
           return false;
         me.modelli = prova.modelli;
@@ -4575,6 +4996,9 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   }
   return Object.assign(() => fermata ??= chiudi2(), {
     pronto: disponibile,
+    individuale,
+    cassa,
+    sportL2,
     vesti,
     dorsi,
     interno(u) {
@@ -4616,8 +5040,14 @@ function richiesta(url, corpo) {
       if (typeof v !== "string" || !/^[a-f0-9]{64}$/.test(v)) throw Error();
       return { tipo: "album", dati: v };
     case "/permesso/vault":
-      if (v !== null && v !== "tavolo") throw Error();
-      return { tipo: "vault", seduto: v === "tavolo" };
+      if (v !== "tavolo-z") throw Error();
+      return { tipo: "vault" };
+    case "/permesso/pronostici":
+      return { tipo: "pronostici", dati: v };
+    case "/permesso/gioco":
+      return { tipo: "gioco", dati: v };
+    case "/permesso/estratto":
+      return { tipo: "estratto" };
     case "/permesso/supporto":
       if (v !== null) throw Error();
       return { tipo: "supporto" };
@@ -4655,7 +5085,7 @@ async function utente(authorization, tempo = 12e3) {
   const tester = !!process.env.PZ7_COLLAUDO && !!id2 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id2) && data.user.id === id2;
   return { supabase, userId: data.user.id, tester };
 }
-function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
+function collaudo(origini, volume, simulazioni = false, conferma, fonte2) {
   const chiave = volume?.chiave ?? randomBytes(48).toString("base64url");
   const canale = createServer();
   const chiudi2 = istanze(canale, {
@@ -4665,6 +5095,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
     archivio: volume?.file ?? ":memory:",
     ripresa: volume?.ripresa,
     vault: simulazioni,
+    conferma,
     album: !!volume,
     supporto: !!volume,
     residenze: true,
@@ -4677,7 +5108,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
     return chiudi2.vesti(alias, owned, null).modello ?? "ocicc";
   }
   let pendenti = 0, avvio = 0, richieste = 0;
-  const eventi = tabellone(simulazioni ? fonte : void 0);
+  const eventi = tabellone(simulazioni ? fonte2 : void 0);
   async function permesso(req, res) {
     const fine = (s, body) => {
       res.writeHead(s, { "Content-Type": "application/json" });
@@ -4709,8 +5140,31 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
       req.setTimeout(15e3, () => req.destroy());
       for await (const b2 of req) corpo += b2;
       const t = richiesta(req.url, corpo);
-      const ctx = await utente(token);
+      const ctx = await utente(token).catch(() => null);
+      if (!ctx) return fine(401);
       switch (t.tipo) {
+        case "vault":
+        case "pronostici":
+        case "gioco":
+        case "estratto": {
+          if (!simulazioni || !volume || !chiudi2.cassa || !chiudi2.individuale) throw Error();
+          const id2 = await firmaAlbum(chiave).alias(ctx.userId);
+          if (t.tipo === "vault") {
+            const modello = await personaggio(ctx);
+            return fine(200, {
+              ticket: await firmaVault(chiave).emetti({ id: id2, modello, cassa: true })
+            });
+          }
+          if (t.tipo === "pronostici") {
+            if (!chiudi2.sportL2) throw Error();
+            return fine(200, await chiudi2.sportL2.consulta(id2, t.dati));
+          }
+          if (t.tipo === "estratto")
+            return fine(200, { saldo: chiudi2.cassa.leggi(id2), registro: chiudi2.cassa.storico(id2) });
+          const dato = chiudi2.individuale.richiesta(id2, t.dati);
+          await conferma?.();
+          return fine(200, dato);
+        }
         case "sport":
           if (!simulazioni) throw Error();
           return fine(200, await eventi(t.dati));
@@ -4753,18 +5207,13 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
           return fine(200, ctx.tester ? { ...scelta, provaModelli: utente2.inventario } : scelta);
         }
         case "album":
-        case "supporto":
-        case "vault": {
-          if (t.tipo === "vault" ? !simulazioni : !volume) throw Error();
+        case "supporto": {
+          if (!volume) throw Error();
           if (t.tipo === "album" && t.dati !== await keyFor(ctx.userId)) throw Error();
           const f = { album: firmaAlbum, supporto: firmaSupporto, vault: firmaVault }[t.tipo](
             chiave
           );
           const id2 = await f.alias((t.tipo === "supporto" ? "" : t.tipo + "/") + ctx.userId);
-          if (t.tipo === "vault" && t.seduto) {
-            const modello = await personaggio(ctx);
-            return fine(200, { ticket: await firmaVault(chiave).emetti({ id: id2, modello }) });
-          }
           return fine(200, { ticket: await f.emetti({ id: id2 }) });
         }
         case "plaza":
