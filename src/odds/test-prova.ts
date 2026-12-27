@@ -44,6 +44,20 @@ export async function verifica(){
  const ciclo=sincronizzatore(kv,()=>[],'solo-fixture',mock)
  await Promise.all(Array.from({length:10},()=>ciclo()))
  assert.equal(chiamate,1)
+ // Un solo rinnovo dopo il cambio di trasporto, nessuna richiesta per utente, neanche dopo riapertura.
+ cache.clear()
+ kv.put('stato',{msg:'Chiave rifiutata',prossimo:Date.now()+3600000})
+ let tentativi=0
+ const rifiuto:typeof fetch=async(_input,init)=>{
+   tentativi++
+   assert.deepEqual(Object.keys(init!.headers!),['x-apisports-key'])
+   return Response.json({errors:{token:'invalid key'},response:[]})
+ }
+ for(let i=0;i<2;i++)await sincronizzatore(kv,()=>[],'solo-fixture',rifiuto)()
+ assert.equal(tentativi,1)
+ assert.equal(kv.get('stato').msg,'Chiave rifiutata')
+ assert.equal(kv.get('budget').voci.diagnostica,1)
+ cache.clear()
  const dir=mkdtempSync(join(tmpdir(),'prova-pz4-'))
  let db=new DatabaseSync(join(dir,'fixture.sqlite'))
  try{

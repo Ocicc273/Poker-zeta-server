@@ -57,7 +57,7 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  async function get(path:string,voce:string){
   const b=prenota(k,Date.now(),path.split('?')[0],voce)
   await k.salva()
-  const r=await richiedi(new URL(path,'https://v3.football.api-sports.io/').href,{headers:{'Accept':'application/json','x-apisports-key':chiave.trim()},signal:AbortSignal.timeout(12000),redirect:'error'})
+  const r=await richiedi(new URL(path,'https://v3.football.api-sports.io/').href,{headers:{'x-apisports-key':chiave.trim()},signal:AbortSignal.timeout(12000),redirect:'error'})
   const rimaste=r.headers.get('x-ratelimit-requests-remaining')
   if(rimaste!==null&&Number.isInteger(Number(rimaste)))b.residue=Math.min(b.residue,Number(rimaste))
   k.put('budget',b)
@@ -70,6 +70,7 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
      [/too many|rate.?limit|per minute/i,'Limite per minuto'],
      [/quota|daily|per day|for the day/i,'Limite giornaliero'],
      [/allow|whitelist|not authorized|forbidden|blocked/i,'Accesso non autorizzato'],
+     [/missing|not sent|not provided/i,'Autenticazione mancante'],
      [/token|api.?key|application key|suspended|invalid key/i,'Chiave rifiutata'],
      [/endpoint|parameter|field|invalid request/i,'Parametro rifiutato'],
      [/plan|subscription/i,'Restrizione del piano'],
@@ -173,14 +174,18 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  return async function aggiorna(){
    const now=Date.now()
    const passato=k.get('stato')
-   if(attivo||!chiave||now<(passato?.prossimo??0))return
+   if(attivo||!chiave)return
+   // Una sola riconvalida del trasporto diretto. I deploy successivi rispettano la scadenza salvata.
+   const profilo='api-sports-v3-diretto'
+   if(now<(passato?.prossimo??0)&&!(passato.msg==='Chiave rifiutata'&&!k.get('profiloHTTP')))return
+   k.put('profiloHTTP',profilo)
    attivo=true
    try{
     let stato:{msg:string;intervallo:number;errore?:boolean}
     try{stato=await lavoro(now)}catch(e){
-     const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Limite per minuto|Limite giornaliero|Accesso non autorizzato|Chiave rifiutata|Parametro rifiutato|Restrizione del piano|Servizio indisponibile|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
+     const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Limite per minuto|Limite giornaliero|Accesso non autorizzato|Autenticazione mancante|Chiave rifiutata|Parametro rifiutato|Restrizione del piano|Servizio indisponibile|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
      if(richiedi===fetch)console.info("PZ4 avviso",msg,e instanceof TypeError?"tipo":e instanceof SyntaxError?"formato":e instanceof Error&&e.name==="TimeoutError"?"timeout":"risposta")
-     stato={msg,errore:true,intervallo:/Chiave|autorizzato|giornaliero|HTTP 40[13]/.test(msg)?giorno:msg==='Budget sospeso'?ora:2*ora}
+     stato={msg,errore:true,intervallo:/Chiave|Autenticazione|autorizzato|giornaliero|HTTP 40[13]/.test(msg)?giorno:msg==='Budget sospeso'?ora:2*ora}
     }
     const a=k.get('archivio')
     k.put('stato',{...stato,ultimo:now,prossimo:now+stato.intervallo})
