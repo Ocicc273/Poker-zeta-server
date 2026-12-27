@@ -136,6 +136,13 @@ await canale.avvia();
 await copia?.avvia();
 // Il servizio è innestato sullo stesso endpoint, dopo la verifica della firma.
 // Unico proprietario del volume di collaudo, replica già avviata.
+let chiudiExtra:(()=>void)|undefined
+if(simulazioni && cartellaProva && copia && mondo?.chiudi.individuale && process.env.RENDER_SERVICE_NAME==='pz7-sala-prova-709c'){
+ const {DatabaseSync}=await import('node:sqlite')
+ const {innesta}=await import('./vault/estensioni.js')
+ chiudiExtra=innesta(mondo.chiudi.individuale,new DatabaseSync(cartellaProva.file))
+ console.info("PZ4 blackjack individuale ed eclisse")
+}
 let fermaPz: (()=>Promise<void>)|undefined
 if (simulazioni && cartellaProva && copia && mondo?.chiudi.sportL2 && mondo.chiudi.cassa &&
     process.env.RENDER_SERVICE_NAME==='pz7-sala-prova-709c' && process.env.PZ_SPORT_SOURCE!=='odds-api') {
@@ -173,7 +180,7 @@ async function ferma() {
     try {
       await Promise.all([io.close(), mondo?.chiudi()]);
     } finally {
-      try { await fermaPz?.() } finally { await copia?.chiudi() }
+      try { chiudiExtra?.(); await fermaPz?.() } finally { await copia?.chiudi() }
     }
   }
 }
