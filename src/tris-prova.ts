@@ -1,7 +1,7 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Socket } from 'socket.io';
-import { TwisterRoom, TWISTER_BUY_INS } from './game/twister-room.js';
+import { TwisterRoom, TWISTER_BUY_INS, TWISTER_INIZIO } from './game/twister-room.js';
 import {
   drawMultiplier,
   MULTIPLIER_TABLE,
@@ -13,10 +13,13 @@ type Posto = {
   nome: string;
   s?: Socket;
   vista?: TableView;
+  scadenza?: number;
   rev: number;
   esito?: string;
 };
 type Sala = {
+  banco?: 8 | 9;
+  livello?: string;
   codice: string;
   privata: boolean;
   ingresso: number;
@@ -41,10 +44,34 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
   );
   const stanze = new Map<string, Sala>(),
     giocatori = new Map<string, Sala>();
+  // Le due posizioni in sala sono uniche. I tavoli aperti da PLAY che
+  // non corrispondono a una posizione fisica restano in matchmaking.
+  const pubblico = new Set<Socket>();
+  const fisico=(n:8|9)=>[...stanze.values()].find(t=>t.banco===n);
+  function sale() {
+    return ([8,9] as const).map(n=>{
+      const t=fisico(n);
+      const bui=t?.posti[0]?.vista?.blinds;
+      return {
+        n, stato:!t?'Libero':t.privata?'Privato':t.chiusa?'Concluso':t.turno?'In partita':'In attesa',
+        ...(t?.privata?{}:{
+          posti:(t?.posti.length??0)+'/3',
+          min:t?.ingresso??TWISTER_BUY_INS[0],max:t?.ingresso??TWISTER_BUY_INS.at(-1),
+          sb:bui?.smallBlind??TWISTER_INIZIO.sb,bb:bui?.bigBlind??TWISTER_INIZIO.bb
+        })
+      };
+    });
+  }
+  function annuncia(){
+    if(!pubblico.size)return;
+    const dati=sale();
+    for(const s of pubblico)s.emit('tw:sale',dati);
+  }
   function chiudi(t: Sala) {
     clearTimeout(t.timer);
     t.turno?.close();
     stanze.delete(t.codice);
+    if(t.banco)annuncia();
     for (const p of t.posti) {
       if (giocatori.get(p.id) === t) giocatori.delete(p.id);
       p.s?.removeAllListeners('tw:azione');
@@ -54,6 +81,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
     if (!p.vista) return;
     p.s?.emit('tw:stato', {
       round: t.round,
+      banco:t.banco,
       revisione: p.rev,
       esito: p.esito,
       ingresso: t.ingresso,
@@ -62,6 +90,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
       attesa: p.vista.handId ? 0 : Math.max(1, t.fine! - Date.now()),
       view: {
         ...p.vista,
+        turnMillisLeft:p.scadenza==null?null:Math.max(0,p.scadenza-Date.now()),
         format: 'twister',
         twisterMultiplier: t.quota,
         twisterBuyIn: t.ingresso,
@@ -69,6 +98,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
     });
   }
   function aggiorna(t: Sala) {
+    if(t.banco&&t.posti.length!==3)annuncia();
     if (t.posti.length !== 3) {
       for (const p of t.posti)
         p.s?.emit('tw:coda', {
@@ -94,6 +124,11 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
       sendState(view) {
         const p = t.posti.find((x) => x.id === view.yourPlayerId)!;
         p.vista = view;
+        p.scadenza=view.turnMillisLeft===null?undefined:Date.now()+view.turnMillisLeft;
+        if(t.banco && p===a && t.livello!==String(view.blinds.bigBlind)) {
+          t.livello=String(view.blinds.bigBlind);
+          annuncia();
+        }
         p.rev++;
         invia(t, p);
       },
@@ -103,6 +138,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
       async onFinish(r) {
         if (t.chiusa) return;
         t.chiusa = true;
+        if(t.banco)annuncia();
         try {
           db.exec('BEGIN IMMEDIATE');
           for (const p of r.prizes)
@@ -138,7 +174,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
     s: Socket,
     id: string,
     nome: string,
-    d: { ingresso: number; modo: string; codice?: string },
+    d: { ingresso: number; modo: string; codice?: string; banco?: 8|9 },
   ) {
     function rifiuta() {
       s.emit(
@@ -149,6 +185,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
     if (
       !d ||
       !TWISTER_BUY_INS.includes(d.ingresso) ||
+      (d.banco!==undefined&&d.banco!==8&&d.banco!==9) ||
       !['coda', 'invita', 'entra'].includes(d.modo)
     )
       return rifiuta();
@@ -159,16 +196,19 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
         if (!tavolo?.privata || tavolo.ingresso !== d.ingresso || tavolo.turno)
           return rifiuta();
       } else {
-        if (d.modo === 'coda')
-          tavolo = [...stanze.values()].find(
-            (t) => !t.turno && !t.privata && t.ingresso === d.ingresso,
-          );
+        if(d.banco){
+          tavolo=fisico(d.banco);
+          if(tavolo && (d.modo!=='coda'||tavolo.privata||tavolo.turno||tavolo.ingresso!==d.ingresso))return rifiuta();
+        }else if(d.modo==='coda'){
+          tavolo=[...stanze.values()].find(t=>!t.turno&&!t.privata&&t.ingresso===d.ingresso);
+        }
         if (!tavolo) {
           if (stanze.size >= 64) return rifiuta();
           const codice = randomBytes(5).toString('hex').toUpperCase();
           if (stanze.has(codice)) return rifiuta();
           tavolo = {
             ingresso: d.ingresso,
+            banco: d.banco,
             codice,
             privata: d.modo === 'invita',
             posti: [],
@@ -214,7 +254,17 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
   }
   return {
     collega,
+    segui(s:Socket) {
+      // Un solo abbonamento per socket già autenticato. Nessuna carta,
+      // posizione personale o chiave degli inviti sulla bacheca pubblica.
+      s.once('tw:bacheca',()=>{
+        pubblico.add(s);
+        s.emit('tw:sale',sale());
+        s.once('disconnect',()=>pubblico.delete(s));
+      });
+    },
     ferma() {
+      pubblico.clear();
       for (const t of stanze.values()) chiudi(t);
       db.close();
     },

@@ -199,13 +199,13 @@ test('Lounge · ogni banco L1 appartiene alla sede scelta, nessuna consultazione
   assert.equal(catalogo(false).banchi, undefined);
   assert.equal(catalogo(true, true).banchi, undefined);
   const tavoli = new Set<string>();
-  for (const numero of [1, 2, 3, 4] as const) {
+  for (const numero of [1, 2, 3, 4, 5, 6, 7] as const) {
     const p = giocatore(),
       ospite = giocatore();
     for (const io of [p, ospite]) sala.presenza(io.id, true);
-    const r = { ...base, numero, arena: c.banchi[numero], privata: numero === 4 };
-    if (numero === 3) r.variante = 'omaha';
-    if (numero === 2)
+    const r = { ...base, numero, arena: c.banchi[numero]!, privata: numero === 4 };
+    if (numero === 3 || numero===7) r.variante = 'omaha';
+    if (numero === 2 || numero===6)
       Object.assign(r, {
         modo: 'sng',
         ante: 0,
@@ -219,7 +219,7 @@ test('Lounge · ogni banco L1 appartiene alla sede scelta, nessuna consultazione
     const spenta = new Lounge();
     spenta.presenza(p.id, true);
     await assert.rejects(spenta.invia(p, crea));
-    await assert.rejects(sala.invia(p, { ...crea, regole: { ...r, arena: c.banchi[numero === 1 ? 2 : 1] } }));
+    await assert.rejects(sala.invia(p, { ...crea, regole: { ...r, arena: c.banchi[numero === 1 ? 2 : 1]! } }));
     const id = await sala.invia(p, crea, undefined, async () => {
       throw Error('Nessuna lettura XP per L1');
     });
@@ -233,6 +233,6 @@ test('Lounge · ogni banco L1 appartiene alla sede scelta, nessuna consultazione
     });
     assert.equal(sala.vista(ospite.id)!.regole.arena, 'poker-lounge-' + numero);
   }
-  assert.equal(tavoli.size, 4);
+  assert.equal(tavoli.size, 7);
   await sala.ferma();
 });

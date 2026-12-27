@@ -213,9 +213,25 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     };
     const amici = [a, d, riservato];
     try {
-      const invito = { modo: 'invita', ingresso: 2000 };
+      const invito = { modo: 'invita', ingresso: 2000, banco: 8 };
+      const vigila = canale(b.apri(), '', {});
+      await attendi(()=>vigila.dati.some(q=>q[0]==='server:lounge-capabilities'),'Collegamento bacheca');
+      vigila.azione('tw:bacheca',{});
+      const sale = ()=>vigila.dati.filter(q=>q[0]==='tw:sale').at(-1)?.[1];
+      await attendi(()=>sale()?.length===2,'Coppia Twister');
+      assert.deepEqual(sale().map((q:{n:number})=>q.n),[8,9]);
       const h = canale(a, '', { tris: invito });
       await attendi(() => !!h.ultimo()?.codice, 'codice tris');
+      await attendi(()=>sale()?.[0].stato==='Privato','Targa Twister');
+      assert.deepEqual(sale()[0],{n:8,stato:'Privato'});
+      const altro=canale(b.apri(),'',{tris:{modo:'coda',ingresso:2000,banco:9}});
+      await attendi(()=>sale()?.[1].posti==='1/3','Seconda targa');
+      const doppio=canale(b.apri(),'',{tris:{modo:'coda',ingresso:5000,banco:9}});
+      await attendi(()=>doppio.dati.some(q=>q[0]==='tw:errore'),'Nessun cambio di quota');
+      assert(!JSON.stringify(sale()).includes(h.ultimo().codice));
+      altro.s.close();
+      doppio.s.close();
+      vigila.s.close();
       const entra = { ...invito, modo: 'entra', codice: h.ultimo().codice };
       const gioco = [
         h,
@@ -226,6 +242,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         'Tre giocatori',
       );
       assert.equal(new Set(gioco.map((g) => g.ultimo().quota)).size, 1);
+      assert(gioco.every(g=>g.ultimo().banco===8));
       const round = h.ultimo().round;
       gioco[1].s.close();
       gioco[1] = canale(d, '', { tris: entra });
@@ -244,7 +261,16 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         assert.equal(view.players.filter((p: any) => p.isBot).length, 0);
         assert.equal(view.players.filter((p: any) => p.holeCards).length, 1);
       }
-      const attivo = gioco.find((g) => g.ultimo().view.isYourTurn)!;
+      const indice = gioco.findIndex((g) => g.ultimo().view.isYourTurn);
+      const iniziale=gioco[indice].ultimo();
+      gioco[indice].s.close();
+      await new Promise(resolve=>setTimeout(resolve,148));
+      const attivo=gioco[indice]=canale(amici[indice], '', { tris: entra });
+      await attendi(()=>!!attivo.ultimo()?.view?.isYourTurn,'Stesso turno dopo la riconnessione');
+      assert.equal(attivo.ultimo().round,iniziale.round);
+      assert.equal(attivo.ultimo().revisione,iniziale.revisione);
+      assert.ok(attivo.ultimo().view.turnMillisLeft<iniziale.view.turnMillisLeft-90);
+      assert.deepEqual(attivo.ultimo().view.players,iniziale.view.players);
       const prima = attivo.ultimo().revisione;
       const fold = attivo
         .ultimo()

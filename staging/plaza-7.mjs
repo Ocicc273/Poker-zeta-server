@@ -3294,6 +3294,37 @@ function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
   return () => clearInterval(manutenzione);
 }
 
+// src/features/plaza/padiglioni.ts
+var padiglioni = [
+  { id: "cash", nome: "Texas Hold’em", indice: 3, tinta: 13209087, tavoli: [1, 5], segno: "♠" },
+  { id: "omaha", nome: "Omaha", indice: 1, tinta: 6485489, tavoli: [3, 7], segno: "♦" },
+  { id: "twister", nome: "Twister", indice: 15, tinta: 16745106, tavoli: [8, 9], segno: "♥" },
+  { id: "tournament", nome: "Tournaments", indice: 13, tinta: 16764025, tavoli: [2, 6], segno: "♣" }
+];
+var limiteL1 = 29;
+var corridoioL1 = 16.48;
+var pareteL1 = 27.24;
+var fiancoL1 = 6.546;
+var centroL1 = (corridoioL1 + pareteL1) / 2;
+var stanzeL1 = padiglioni.map((p) => {
+  const a = p.indice * Math.PI / 8;
+  const s = Math.sin(a), c = Math.cos(a);
+  return { ...p, a, s, c, x: -s * centroL1, z: -c * centroL1 };
+});
+function salaIn(x, z, r2 = 0) {
+  for (const p of stanzeL1) {
+    const d = -p.s * x - p.c * z;
+    if (d < 10.37 || d > pareteL1 - r2) continue;
+    const u = Math.abs(p.c * x - p.s * z);
+    if (u < 1.65 - r2 || d > corridoioL1 + r2 && u < fiancoL1 - r2) return p;
+  }
+}
+var isoleL1 = stanzeL1.flatMap((p) => p.tavoli.map((n, i) => {
+  const k = i === 0 ? -1 : 1;
+  const centro3 = k * 3.262;
+  return { x: p.x + p.c * centro3, z: p.z - p.s * centro3, yaw: p.a - k * Math.PI / 2, n, ala: p, indice: i };
+}));
+
 // src/features/plaza/gallerie.ts
 var ala = {
   sports: { indice: 4, nome: "Sports Lounge", tinta: "#66ecff" },
@@ -3324,15 +3355,15 @@ function dentroGalleria(x, z, r2 = 0) {
   return galleriaIn(x, z, r2) !== void 0;
 }
 function pianoGalleria(id2, p) {
-  return id2 === "future" && Math.abs(p.y) < 0.03 && dentroGalleria(p.x, p.z);
+  return Math.abs(p.y) < 0.03 && (id2 === "future" && dentroGalleria(p.x, p.z) || id2 === "club" && !!salaIn(p.x, p.z));
 }
 
 // src/features/plaza/posizione.ts
 var azioni = /* @__PURE__ */ new Set(["", ...Object.keys(durate)]);
 var limiti = {
-  x: [-fondo, fondo],
+  x: [-limiteL1, limiteL1],
   y: [-0.1, 17.94],
-  z: [-fondo, 16.9],
+  z: [-limiteL1, 16.9],
   yaw: [-3.142, 3.142],
   phase: [0, 1],
   walk: [0, 1],

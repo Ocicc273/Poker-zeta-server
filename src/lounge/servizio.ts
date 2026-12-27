@@ -205,7 +205,7 @@ export class Lounge {
           ? { circuito: this.archivio.risultati.memoria }
           : {}),
       },
-      tavoli: numeri.map((numero) => {
+      tavoli: (this.archivio.monete ? numeri.slice(0,4) : numeri).map((numero) => {
         const gruppi = this.gruppi(numero);
         if (!gruppi.length) return { numero };
         const proprio = gruppi.find((s) => s.posti.some((p) => p.id === io));

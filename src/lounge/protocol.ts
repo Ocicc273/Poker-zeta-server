@@ -21,7 +21,7 @@ export const comandi = {
   emote: 'lounge:emote',
   chiudi: 'lounge:unwatch',
 } as const;
-export type Postazione = 1 | 2 | 3 | 4;
+export type Postazione = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 export type Modalita = 'ring' | 'sng' | 'torneo';
 export type Regole = {
   numero: Postazione;
@@ -53,7 +53,7 @@ export type Catalogo = {
   monete: boolean;
   secondiInvito?: number;
   massimoBot?: number;
-  banchi?: Readonly<Record<Postazione, string>>;
+  banchi?: Readonly<Record<1 | 2 | 3 | 4, string> & Partial<Record<5 | 6 | 7, string>>>;
   circuito?: 'sessione' | 'volume';
   arene: readonly string[];
   // Presente solo se il server richiede all'host lo sblocco Journey.

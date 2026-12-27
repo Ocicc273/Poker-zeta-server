@@ -108,6 +108,7 @@ io.on('connection', (socket) => {
     socket.disconnect(true);
     return;
   }
+  tris?.segui(socket);
   socket.emit('server:lounge-capabilities', {
     attiva: true,
     promemoria: true,

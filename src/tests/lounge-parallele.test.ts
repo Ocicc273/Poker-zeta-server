@@ -10,7 +10,7 @@ import type { Regole } from '../lounge/protocol.js';
 import { catalogo } from '../lounge/regole.js';
 import { base, richiesta, giocatore } from './lounge.test.js';
 
-test('Lounge · 24 persone in otto partite e soli quattro punti di accesso', async () => {
+test('Lounge · 24 persone in otto partite sui quattro ID storici e tre banchi liberi', async () => {
   const t = catalogo(false).torneo;
   const regole: Regole[] = [
     base,
@@ -52,7 +52,8 @@ test('Lounge · 24 persone in otto partite e soli quattro punti di accesso', asy
   );
   assert.equal(new Set(tavoli.map((p) => p.codice)).size, 8);
   const visibile = lounge.elenco('passante').tavoli;
-  assert.equal(visibile.length, 4);
+  assert.equal(visibile.length, 7);
+  assert.deepEqual(visibile.slice(4),[{numero:5},{numero:6},{numero:7}]);
   assert.deepEqual(visibile[3], { numero: 4, riservata: true });
   assert.equal(visibile.flatMap((t) => t.altre ?? []).length, 3);
   assert(!visibile.some((t) => t.nuova));
@@ -158,4 +159,39 @@ test(
 test('Lounge · un limite non valido o un archivio economico non può moltiplicare le partite', () => {
   for (const contemporanee of [0, 2.1, 9, NaN]) assert.throws(() => new Lounge({ contemporanee }));
   assert.throws(() => new Lounge({ contemporanee: 2, archivio: { ...memoria(), monete: true } }));
+});
+
+test('L1 · seconda sala fisica, mani e repliche leggibili anche dopo il riavvio', {
+  skip: !isBuiltin('node:sqlite'),
+}, async()=>{
+  const radice=mkdtempSync(join(tmpdir(),'pz-sala-l1-'));
+  const crea=()=>new Lounge({contemporanee:2,viaggio:true,archivio:allenamento(join(radice,'partite.sqlite'))});
+  const gruppi=Array.from({length:3},()=>[giocatore(),giocatore()] as const);
+  let sala=crea();
+  const ids:string[]=[];
+  try {
+    await sala.avvia();
+    for(const [i,[a,b]] of gruppi.entries()) {
+      const n=i===0?1:5;
+      for(const utente of [a,b])sala.presenza(utente.id,true);
+      const r:Regole={...base,posti:2,numero:n,arena:'poker-lounge-'+n};
+      const id=await sala.invia(a,{richiesta:richiesta(),tipo:'crea',regole:r,importo:r.minimo});
+      ids.push(id);
+      await sala.invia(b,{richiesta:richiesta(),tipo:'siedi',id,importo:r.massimo});
+      for(const p of [a,b])await sala.invia(p,{richiesta:richiesta(),tipo:'pronto',id});
+      await sala.invia(a,{richiesta:richiesta(),tipo:'inizia',id});
+    }
+    const prima=gruppi.map(([a])=>sala.vista(a.id)!.mano);
+    assert(prima.every(h=>h?.handId));
+    await sala.ferma();
+    sala=crea();await sala.avvia();
+    for(const [i,[a,b]] of gruppi.entries()){
+      sala.presenza(a.id,true);sala.presenza(b.id,true);
+      const q=sala.vista(a.id)!;
+      assert.equal(q.id,ids[i]);
+      assert.equal(q.mano!.handId,prima[i]!.handId);
+      assert.deepEqual(q.mano!.players.map(p=>p.holeCards),prima[i]!.players.map(p=>p.holeCards));
+      assert.equal(q.mano!.players.filter(p=>p.holeCards?.length).length,1);
+    }
+  }finally{await sala.ferma();rmSync(radice,{recursive:true,force:true});}
 });

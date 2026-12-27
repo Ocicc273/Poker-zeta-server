@@ -35,7 +35,7 @@ export const arene = [
   'dublino',
   'tokyo',
 ] as const;
-export const numeri: readonly Postazione[] = [1, 2, 3, 4];
+export const numeri: readonly Postazione[] = [1, 2, 3, 4, 5, 6, 7];
 export const durataInvito = 120_000;
 // Un ambiente per banco fisico, fuori dalle destinazioni e dalle soglie XP.
 export const banchi = Object.freeze({
@@ -43,6 +43,9 @@ export const banchi = Object.freeze({
   2: 'poker-lounge-2',
   3: 'poker-lounge-3',
   4: 'poker-lounge-4',
+  5: 'poker-lounge-5',
+  6: 'poker-lounge-6',
+  7: 'poker-lounge-7',
 });
 const viaggio = Object.keys(soglie);
 export const catalogo = (monete: boolean, livelli = false, automatici = false): Catalogo => ({
@@ -96,7 +99,7 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
     'Scegli un nome da 3 a 40 caratteri.',
   );
   verifica(
-    numeri.includes(x.numero) &&
+    numeri.includes(x.numero) && (!monete || x.numero<=4) &&
       intero(x.posti, 2, MAX_SEATS_PRIVATE) &&
       (c.arene.includes(x.arena) || (!!c.banchi && x.arena === c.banchi[x.numero])),
   );
@@ -107,9 +110,9 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
     'Sono disponibili solo fiches di allenamento.',
   );
   verifica(
-    (x.numero !== 1 || (x.variante === 'holdem' && x.modo === 'ring')) &&
-      (x.numero !== 2 || x.modo !== 'ring') &&
-      (x.numero !== 3 || (x.modo === 'ring' && x.variante === 'omaha')) &&
+    ((x.numero !== 1 && x.numero !== 5) || (x.variante === 'holdem' && x.modo === 'ring')) &&
+      ((x.numero !== 2 && x.numero !== 6) || x.modo !== 'ring') &&
+      ((x.numero !== 3 && x.numero !== 7) || (x.modo === 'ring' && x.variante === 'omaha')) &&
       (x.numero !== 4 || x.privata),
   );
   if (x.bot !== undefined)

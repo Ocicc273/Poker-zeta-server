@@ -36,12 +36,15 @@ function configura(db: DatabaseSync, vuoto: boolean) {
   transazione(db, () => {
     const tipo = db.prepare('PRAGMA application_id').get()?.application_id;
     const versione = db.prepare('PRAGMA user_version').get()?.user_version;
-    if (tipo === applicazione && (versione === 1 || versione === 2)) {
+    if (tipo === applicazione && (versione === 1 || versione === 2 || versione === 3)) {
       const repliche = db
         .prepare("SELECT 1 FROM sqlite_schema WHERE name='parallele' AND type='table'")
         .get();
       const occupate = repliche && db.prepare('SELECT 1 FROM parallele LIMIT 1').get();
-      if (!!occupate !== (versione === 2)) throw Error('Archivio delle partite parallele incoerente.');
+      const sale = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='padiglioni' AND type='table'").get();
+      const aggiunte = sale && db.prepare('SELECT 1 FROM padiglioni LIMIT 1').get();
+      if (versione !== (aggiunte ? 3 : occupate ? 2 : 1))
+        throw Error('Archivio delle partite parallele incoerente.');
       return;
     }
     if (!vuoto || tipo || versione || db.prepare('SELECT name FROM sqlite_schema LIMIT 1').get())
@@ -124,6 +127,14 @@ export function allenamento(
           revisione INTEGER NOT NULL CHECK(revisione >= 1),
           istante INTEGER NOT NULL, stato TEXT NOT NULL
         ) STRICT`);
+        // Additivo. Il vincolo originale 1–4 resta intatto. La chiave qui è
+        // la partita, come per le repliche, per conservare le sale concorrenti.
+        db.exec(`CREATE TABLE IF NOT EXISTS padiglioni (
+          numero INTEGER NOT NULL CHECK(numero BETWEEN 5 AND 7),
+          partita TEXT PRIMARY KEY, codice TEXT NOT NULL UNIQUE,
+          revisione INTEGER NOT NULL CHECK(revisione >= 1),
+          istante INTEGER NOT NULL, stato TEXT NOT NULL
+        ) STRICT`);
         db.exec(`CREATE TABLE IF NOT EXISTS risultati (
            utente TEXT NOT NULL, partita TEXT NOT NULL,
            istante INTEGER NOT NULL, dati TEXT NOT NULL,
@@ -134,7 +145,7 @@ export function allenamento(
         db.prepare('DELETE FROM risultati WHERE istante <= ?').run(ora() - durata);
         db.prepare('DELETE FROM conferme WHERE istante < ?').run(ora() - giorno);
         return db
-          .prepare('SELECT * FROM tavoli UNION ALL SELECT * FROM parallele ORDER BY numero')
+          .prepare('SELECT * FROM tavoli UNION ALL SELECT * FROM parallele UNION ALL SELECT * FROM padiglioni ORDER BY numero')
           .all()
           .map((row) => {
             const s = JSON.parse(String(row.stato)) as Stato;
@@ -180,8 +191,8 @@ export function allenamento(
       scrivi(d, () => {
         const principale = d.prepare('SELECT * FROM tavoli WHERE numero=?').get(n);
         const replica = d.prepare('SELECT * FROM parallele WHERE partita=?').get(s.id);
-        const tabella = replica || (principale && principale.partita !== s.id) ? 'parallele' : 'tavoli';
-        const prima = tabella === 'parallele' ? replica : principale;
+        const tabella = n>4 ? 'padiglioni' : replica || (principale && principale.partita !== s.id) ? 'parallele' : 'tavoli';
+        const prima = tabella === 'padiglioni' ? d.prepare('SELECT * FROM padiglioni WHERE partita=?').get(s.id) : tabella === 'parallele' ? replica : principale;
         const dopo = JSON.stringify(s);
         const esito = d.prepare('SELECT * FROM conferme WHERE operazione=?').get(v.operazione);
         if (esito) {
@@ -216,10 +227,10 @@ export function allenamento(
         } else d.prepare(`DELETE FROM ${tabella} WHERE partita=?`).run(s.id);
         // Un vecchio processo deve rifiutare l'archivio finché esistono
         // partite che non saprebbe ripristinare. La revisione è atomica con la modifica.
-        if (tabella === 'parallele') {
-          if (!prima && s.posti.length) d.exec('PRAGMA user_version=2');
-          if (!s.posti.length && !d.prepare('SELECT 1 FROM parallele LIMIT 1').get())
-            d.exec('PRAGMA user_version=1');
+        if (tabella !== 'tavoli' && (!prima || !s.posti.length)) {
+          if(d.prepare('SELECT 1 FROM padiglioni LIMIT 1').get()) d.exec('PRAGMA user_version=3');
+          else if(d.prepare('SELECT 1 FROM parallele LIMIT 1').get()) d.exec('PRAGMA user_version=2');
+          else d.exec('PRAGMA user_version=1');
         }
         // I timer non sono ritrasmissibili dal client. Mai conservare qui
         // nomi, carte, codice privato, righe della chat o payload.

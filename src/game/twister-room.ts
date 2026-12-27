@@ -68,6 +68,7 @@ const BLINDS: readonly { small: number; big: number }[] = [
 ] as const;
 
 const SALITA_OGNI = 3;
+export const TWISTER_INIZIO = { stack: STARTING_CHIPS, sb:BLINDS[0]!.small, bb:BLINDS[0]!.big, cambio:SALITA_OGNI } as const;
 
 /** Buy-in ammessi, in Z-Coins. Scala per dieci dell'8 agosto. */
 export const TWISTER_BUY_INS: readonly number[] = [

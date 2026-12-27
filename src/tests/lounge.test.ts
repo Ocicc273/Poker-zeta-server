@@ -166,7 +166,10 @@ test('Lounge · solo livelli reali, nessuna conversione, niente opzioni fittizie
     { rake: 1 },
     { posti: 9 },
     { ante: 501 },
-    { numero: 5 },
+    { numero: 8 }, // Le postazioni 8 e 9 sono riservate al protocollo Twister.
+    { numero: 5, variante:"omaha" },
+    { numero: 6, modo:"ring" },
+    { numero: 7, variante:"holdem" },
     { modo: 'sng' },
     { arena: 'privata' },
     { straddle: true },
