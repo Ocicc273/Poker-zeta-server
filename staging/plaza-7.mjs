@@ -904,6 +904,12 @@ function ingombri(posti) {
 
 // src/features/vault/regole.ts
 var cabinet = (t) => t === "orbita" || t === "marea" || t === "khepri" || t === "jungle";
+var piloti = ["Maestrale", "Aurora", "Saetta", "Eclisse"];
+var virtuali = {
+  navette: { titolo: "Navette", esiti: piloti },
+  calcio: { titolo: "Calcio", esiti: ["1 · Nord PZ", "X · Pareggio", "2 · Sud PZ"] },
+  cavalli: { titolo: "Cavalli", esiti: ["Levante", "Fulmine", "Rubino", "Cometa"] }
+};
 var programma = ["Atene", "Roma", "Monaco", "Tokyo"];
 var pagamenti = [5, 8, 11, 16, 25];
 var rapide = [100, 500, 1e3, 5e3, 1e4];
@@ -1013,6 +1019,7 @@ var capienza = 12;
 var dotazione = 40;
 var intervallo = 24 * 36e5;
 var durata = minuti * 6e4;
+var fineOfferta = (ora) => (Math.floor(ora / durata) + 1) * durata;
 var respiro = 2200;
 function totale(carte) {
   let somma = 0, asso = false;
@@ -1729,6 +1736,7 @@ function normalizza(linee, risultati, ora) {
       const h = b2.markets.find((k) => k.key === "h2h");
       if (!h || h.outcomes.length !== 3 || inizio <= ora) continue;
       const quando = Date.parse(h.last_update ?? b2.last_update);
+      if (quando <= ora && ora - quando > 12e4 && !e.quote) e.scadute = true;
       if (!(quando <= ora && ora - quando <= 12e4) || e.quote && quando <= e.aggiornato)
         continue;
       const prezzi = [e.casa, "Draw", e.ospite].map(
@@ -1739,6 +1747,7 @@ function normalizza(linee, risultati, ora) {
       ))
         continue;
       e.quote = prezzi.map((v) => Math.round(v * 1e3));
+      delete e.scadute;
       e.stato = "aperto";
       e.aggiornato = quando;
       e.fonte = "The Odds API · " + b2.key;
@@ -1759,14 +1768,17 @@ function normalizza(linee, risultati, ora) {
   return Array.from(m.values());
 }
 var Limite = class extends Error {
-  constructor(attesa) {
+  attesa;
+  motivo;
+  constructor(attesa, motivo = "frequenza") {
     super("Aggiornamenti sospesi");
     this.attesa = attesa;
+    this.motivo = motivo;
   }
-  attesa;
 };
 function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
-  if (!chiave?.trim()) return esempi;
+  const apiKey = chiave?.trim();
+  if (!apiKey) return esempi;
   const feed = {
     simulato: false,
     async leggi(ora) {
@@ -1777,7 +1789,7 @@ function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
   };
   async function ottieni(tipo, extra) {
     const url = new URL("https://api.the-odds-api.com/v4/sports/" + campionato + "/" + tipo + "/");
-    url.search = new URLSearchParams({ ...extra, dateFormat: "iso", apiKey: chiave }).toString();
+    url.search = new URLSearchParams({ ...extra, dateFormat: "iso", apiKey }).toString();
     try {
       const r2 = await trasporto(url, { redirect: "error", signal: AbortSignal.timeout(4900) });
       const numero2 = (k) => Number(r2.headers.get("x-requests-" + k) ?? -1);
@@ -1786,11 +1798,18 @@ function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
         usati: numero2("used"),
         ultimi: numero2("last")
       };
-      if (r2.status === 429 || feed.crediti.residui === 0 || [401, 403].includes(r2.status))
-        throw new Limite(
-          feed.crediti.residui === 0 || r2.status !== 429 ? 36e5 : Math.max(6e4, (Number(r2.headers.get("retry-after")) || 60) * 1e3)
-        );
-      if (!r2.ok) throw Error();
+      if (!r2.ok) {
+        const codice2 = (await r2.json().catch(() => null))?.error_code;
+        if (codice2 === "OUT_OF_USAGE_CREDITS" || feed.crediti.residui === 0)
+          throw new Limite(36e5, "crediti");
+        if (r2.status === 429 || codice2 === "EXCEEDED_FREQ_LIMIT") {
+          const secondi = Number(r2.headers.get("retry-after"));
+          throw new Limite(Number.isFinite(secondi) ? Math.max(6e4, secondi * 1e3) : 6e4);
+        }
+        if ([401, 403].includes(r2.status) || ["INVALID_KEY", "DEACTIVATED_KEY", "MISSING_KEY"].includes(codice2))
+          throw new Limite(36e5, "accesso");
+        throw Error();
+      }
       const dati2 = await r2.json();
       if (!Array.isArray(dati2)) throw Error();
       return dati2;
@@ -1804,11 +1823,18 @@ function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
 
 // servizi/plaza/vault/pronostici.ts
 var giorno = 864e5;
+var blocchi = {
+  accesso: "Accesso rifiutato dal fornitore. Quote sospese.",
+  crediti: "Crediti del fornitore esauriti. Quote sospese.",
+  frequenza: "Limite di richieste al fornitore. Quote temporaneamente sospese.",
+  indisponibile: "Dati esterni non disponibili. Quote sospese."
+};
 function sospendi(e, ora) {
   if (e.stato === "aperto" && (e.inizio <= ora || ora - e.aggiornato > 12e4 || e.aggiornato > ora))
     return {
       ...e,
       stato: e.inizio <= ora ? "in corso" : "sospeso",
+      scadute: e.inizio > ora,
       quote: void 0
     };
   return e;
@@ -1829,7 +1855,19 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
   const miei = db.prepare(
     "SELECT dati FROM l2_pronostici WHERE utente=? ORDER BY aperto DESC,rowid DESC LIMIT 50"
   );
-  let lista = [], prossima = 0, errore2 = "", fermo = false, inVolo;
+  let lista = [], prossima = 0, blocco, lettura, ultimoStato, fermo = false, inVolo;
+  console.info(
+    "Sports Zone ·",
+    provider.simulato ? "calendario dimostrativo" : "fonte esterna configurata"
+  );
+  function statoFonte(eventi) {
+    if (blocco) return blocco;
+    if (provider.crediti?.residui === 0 && !eventi.some((e) => e.quote)) return "crediti";
+    if (provider.simulato) return "demo";
+    if (!eventi.length) return "vuoto";
+    if (eventi.some((e) => e.stato === "aperto" && e.quote)) return "collegato";
+    return eventi.some((e) => e.scadute && e.inizio > tempo()) ? "scadute" : "senza-quote";
+  }
   function liquida(ora) {
     for (const r2 of pendenti.all()) {
       const p = JSON.parse(String(r2.dati)), u = String(r2.utente);
@@ -1860,10 +1898,16 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
     let dati2 = [];
     try {
       dati2 = await provider.leggi(tempo());
-      errore2 = "";
-      prossima = tempo() + (provider.simulato ? 1e4 : 6e4);
+      blocco = void 0;
+      lettura = tempo();
+      const adesso = lettura;
+      const vicina = dati2.some(
+        (e) => e.stato === "in corso" || e.inizio > adesso && e.inizio - adesso <= 2 * 36e5
+      );
+      const attesa = provider.simulato ? 1e4 : provider.crediti?.residui === 0 ? 36e5 : vicina ? 6e4 : dati2.some((e) => e.inizio > adesso) ? 9e5 : 36e5;
+      prossima = lettura + attesa;
     } catch (e) {
-      errore2 = e instanceof Limite ? "Limite del provider. Mercati sospesi." : "Dati non disponibili. Mercati sospesi.";
+      blocco = e instanceof Limite ? e.motivo : "indisponibile";
       prossima = tempo() + (e instanceof Limite ? e.attesa : 6e4);
     }
     if (fermo) return;
@@ -1878,6 +1922,11 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
       });
       liquida(ora);
     });
+    const stato = statoFonte(lista);
+    if (stato !== ultimoStato) {
+      console.info("Sports Zone ·", stato);
+      ultimoStato = stato;
+    }
     if (provider.crediti) console.info("The Odds API · crediti", provider.crediti);
     await conferma?.();
   }
@@ -1931,12 +1980,16 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
       if (fermo) throw Error();
       const ora = tempo();
       const messaggio = p === null ? void 0 : c.transazione(() => confermaSegno(u, p, ora));
+      const eventi = lista.map((e) => sospendi(e, ora)).sort((a, b2) => a.inizio - b2.inizio);
       const risposta = {
         ora,
         simulato: provider.simulato,
-        errore: errore2,
+        statoFonte: statoFonte(eventi),
+        ultimaLettura: lettura,
+        prossimaLettura: prossima,
+        errore: blocco ? blocchi[blocco] : statoFonte(eventi) === "crediti" ? blocchi.crediti : "",
         messaggio,
-        eventi: lista.map((e) => sospendi(e, ora)).sort((a, b2) => a.inizio - b2.inizio),
+        eventi,
         storico: miei.all(u).map((r2) => JSON.parse(String(r2.dati))),
         saldo: c.leggi(u),
         pausa: c.pausa(u)
@@ -1945,7 +1998,9 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
       return risposta;
     },
     async aggiorna() {
-      if (!fermo && aperti.get()) await sincronizza();
+      if (fermo || !aperti.get()) return;
+      const ora = tempo();
+      if (pendenti.all().some((r2) => JSON.parse(String(r2.dati)).inizio <= ora)) await sincronizza();
     },
     chiudi() {
       fermo = true;
@@ -2400,6 +2455,11 @@ function quiete(a, b2) {
   return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
 }
 
+// src/features/vault/regiaBanco.ts
+var tempoGiro = 520;
+var partenzaCarta = (i) => i * 700;
+var durataBanco = (n) => n > 1 ? partenzaCarta(n - 1) + tempoGiro : 0;
+
 // servizi/plaza/vault/tavoli.ts
 import { randomInt } from "node:crypto";
 
@@ -2470,10 +2530,16 @@ function crea(id2) {
     mazzo: []
   };
 }
+function scopri(t, ora) {
+  t.fase = "banco";
+  t.turno = void 0;
+  t.inizio = ora;
+  t.scade = ora + durataBanco(t.banco.length);
+}
 function esiti2(t, ora) {
   t.fase = "risultati";
   t.turno = void 0;
-  t.inizio = ora;
+  if (t.uscito !== void 0) t.inizio = ora;
   t.scade = ora + tempiL2.risultati;
   const banco = totale(t.banco), bj = banco === 21 && t.banco.length === 2;
   for (const p of t.posti) {
@@ -2515,10 +2581,11 @@ function prossimo(t, ora, pesca) {
     }
   }
   while (totale(t.banco) < 17) t.banco.push(pesca());
-  esiti2(t, ora);
+  scopri(t, ora);
 }
 function scadenza(t, ora, estrai = (n) => randomInt(n)) {
   if (!t.scade || ora < t.scade) return false;
+  const fineBanco = t.fase === "banco";
   const pesca = () => t.mazzo.pop();
   if (t.fase === "risultati") {
     t.scade = 0;
@@ -2537,6 +2604,8 @@ function scadenza(t, ora, estrai = (n) => randomInt(n)) {
       p.pronto = false;
       p.ammesso = true;
     }
+  } else if (t.fase === "banco") {
+    esiti2(t, ora);
   } else if (t.fase === "turno") {
     t.posti.find((p) => p.posto === t.turno).mani[t.mano].stop = true;
     prossimo(t, ora, pesca);
@@ -2560,10 +2629,10 @@ function scadenza(t, ora, estrai = (n) => randomInt(n)) {
       for (const p of t.posti) if (p.mani.length) p.mani[0].carte.push(pesca());
       t.banco.push(pesca());
     }
-    if (totale(t.banco) === 21) esiti2(t, ora);
+    if (totale(t.banco) === 21) scopri(t, ora);
     else prossimo(t, ora, pesca);
   }
-  t.gesto = ora;
+  if (!fineBanco) t.gesto = ora;
   t.rev++;
   return true;
 }
@@ -2911,6 +2980,9 @@ import { randomInt as randomInt2 } from "node:crypto";
 function esatte(o, ...chiavi) {
   return Object.keys(o).length === chiavi.length && chiavi.every((k) => Object.hasOwn(o, k));
 }
+function virtualeValido(disciplina, selezione, valore) {
+  return typeof disciplina === "string" && Object.hasOwn(virtuali, disciplina) && typeof selezione === "number" && Number.isSafeInteger(selezione) && selezione >= 0 && selezione < virtuali[disciplina].esiti.length && verificaPosta(valore, "slot");
+}
 function valida(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v;
@@ -2918,6 +2990,8 @@ function valida(v) {
   if (typeof o.chiave !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(o.chiave) || !Number.isSafeInteger(o.versione) || Number(o.versione) < 0)
     return false;
   const base = ["chiave", "versione", "tipo"];
+  if (o.tipo === "corsa" && "posta" in o)
+    return esatte(o, ...base, "posta", "disciplina", "selezione", "finoA") && Number.isSafeInteger(o.finoA) && virtualeValido(o.disciplina, o.selezione, o.posta);
   if (o.tipo === "corsa" || o.tipo === "carta" || o.tipo === "resta" || o.tipo === "dividi" || o.tipo === "raddoppia" || o.tipo === "fine" || o.tipo === "apri" || o.tipo === "pausa")
     return esatte(o, ...base);
   if (o.tipo === "khepri" && o.libro === true)
@@ -2943,8 +3017,8 @@ function risolvi(m, estrai) {
   if (m.premio !== null) return;
   const mani = maniPersonali(m);
   const naturale2 = mani.length === 1 && mani[0].carte.length === 2 && totale(mani[0].carte) === 21;
+  m.banco.push(estrai(52));
   if (mani.some((h) => totale(h.carte) <= 21)) {
-    m.banco.push(estrai(52));
     while (!naturale2 && totale(m.banco) < 17) m.banco.push(estrai(52));
   }
   const b2 = totale(m.banco), bj = b2 === 21 && m.banco.length === 2;
@@ -2978,6 +3052,8 @@ function risolvi(m, estrai) {
 function chiudi(stato, motivo, ora, estrai) {
   const aperta = azione(stato.turni.at(-1));
   if (aperta) {
+    aperta.distribuita ??= aperta.data;
+    aperta.data = ora;
     risolvi(aperta, estrai);
     stato.punti += aperta.premio ?? 0;
   }
@@ -3041,13 +3117,41 @@ function muovi(s, m, ora, estrai) {
     if (mano || s.turni.length >= capienza) return "turno";
     if (t && ora - t.data < respiro) return "attesa";
     if (m.tipo === "corsa") {
-      const ordine = [0, 1, 2, 3];
-      for (let i = 3; i > 0; i--) {
-        const j = estrai(i + 1);
-        [ordine[j], ordine[i]] = [ordine[i], ordine[j]];
+      let virtuale;
+      let costo = 0;
+      if ("posta" in m) {
+        if (m.finoA !== fineOfferta(ora)) return "aggiorna";
+        if (!virtualeValido(m.disciplina, m.selezione, m.posta)) return "dati";
+        const quota3 = virtuali[m.disciplina].esiti.length;
+        costo = m.posta;
+        if (!incassoSicuro(s.punti, costo, costo * quota3)) return "credito";
+        virtuale = { disciplina: m.disciplina, selezione: m.selezione, quota: quota3 };
+      }
+      let ordine;
+      if (virtuale?.disciplina === "calcio") {
+        const esito = estrai(3);
+        const base = estrai(3), alto = esito === 1 ? base : base + 1 + estrai(2);
+        virtuale.gol = esito === 2 ? [base, alto] : [alto, base];
+        ordine = [esito];
+      } else {
+        ordine = [0, 1, 2, 3];
+        for (let i = 3; i > 0; i--) {
+          const j = estrai(i + 1);
+          [ordine[j], ordine[i]] = [ordine[i], ordine[j]];
+        }
       }
       const pista = Math.floor(ora / (intervallo / programma.length)) % programma.length;
-      s.turni.push({ punto: "corsa", pista, ordine, data: ora, posta: 0, premio: 0 });
+      const premio = virtuale && virtuale.selezione === ordine[0] ? costo * virtuale.quota : 0;
+      s.punti = s.punti - costo + premio;
+      s.turni.push({
+        punto: "corsa",
+        pista,
+        ordine,
+        data: ora,
+        posta: costo,
+        premio,
+        ...virtuale ? { virtuale } : {}
+      });
     } else if ("posta" in m) {
       const moltiplicatoreMax = m.tipo === "roulette" ? 36 : m.tipo === "blackjack" ? 2.5 : m.libro ? 242 : 25;
       if (!incassoSicuro(s.punti, m.posta, m.posta * moltiplicatoreMax)) return "credito";
@@ -3139,6 +3243,9 @@ function pagina(rulli, posta2) {
 function singolo(db, c, ora = Date.now, estrai = sorteggio) {
   const cerca = db.prepare("SELECT dati FROM l2_sessioni WHERE utente=?");
   const salva = db.prepare("INSERT OR REPLACE INTO l2_sessioni VALUES(?,?)");
+  const daPagare = db.prepare(
+    "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.bancoFinoA')<=?"
+  );
   const scadute = db.prepare(
     "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.scade')<=? AND json_extract(dati,'$.turni[#-1].premio') IS NULL AND json_extract(dati,'$.turni[#-1].punto')='blackjack'"
   );
@@ -3147,7 +3254,27 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
     return c.transazione(() => {
       const r2 = cerca.get(u), adesso = ora(), s = r2 ? JSON.parse(String(r2.dati)) : sessione(adesso, 0);
       s.punti = c.leggi(u);
+      const ultima = s.turni.at(-1);
+      if (s.bancoFinoA && s.bancoFinoA <= adesso && ultima?.punto === "blackjack") {
+        c.movimento(
+          u,
+          "banco/" + s.versione,
+          "blackjack",
+          0,
+          ultima.premio ?? 0,
+          "Esito · " + ultima.esito,
+          adesso
+        );
+        s.punti = c.leggi(u);
+        delete s.bancoFinoA;
+        salva.run(u, JSON.stringify(s));
+      }
       function registra(id2, nome, costo2, nota2) {
+        const ultima2 = s.turni.at(-1);
+        if (nome === "blackjack" && ultima2?.punto === "blackjack" && ultima2.premio !== null && ultima2.data === adesso && ultima2.banco.length > 1) {
+          s.bancoFinoA = adesso + durataBanco(ultima2.banco.length);
+          s.punti -= ultima2.premio;
+        }
         const accredito = s.punti - c.leggi(u) + costo2;
         c.movimento(u, id2, nome, costo2, accredito, nota2, adesso);
         s.versione++;
@@ -3163,11 +3290,22 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
       }
       if (!azione(s.turni.at(-1))) s.scade = adesso + durata;
       function vista() {
+        if (s.bancoFinoA) {
+          const pubblico = structuredClone(s);
+          const mano2 = pubblico.turni.at(-1);
+          if (mano2?.punto === "blackjack") {
+            mano2.esito = "in corso";
+            mano2.premio = 0;
+            mano2.mani?.forEach((m2) => delete m2.esito);
+          }
+          return { ok: true, ora: adesso, stato: pubblico };
+        }
         return { ok: true, ora: adesso, stato: s };
       }
       if (m.tipo === "leggi") return vista();
       const nota = JSON.stringify(m, Object.keys(m).sort()), vecchia = c.usata(u, m.chiave);
       if (vecchia !== void 0) return vecchia === nota ? vista() : { ok: false, motivo: "dati" };
+      if (s.bancoFinoA) return { ...vista(), ok: false, motivo: "attesa" };
       if (m.versione !== s.versione || m.tipo === "apri")
         return { ok: false, motivo: "aggiorna", stato: s, ora: adesso };
       if (s.fine === "pausa") return { ok: false, motivo: "pausa", stato: s, ora: adesso };
@@ -3189,7 +3327,9 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
     });
   }
   function manutenzione() {
-    for (const r2 of scadute.all(ora())) richiesta2(String(r2.utente), { tipo: "leggi" });
+    const adesso = ora(), utenti = [...scadute.all(adesso), ...daPagare.all(adesso)];
+    for (const r2 of utenti) richiesta2(String(r2.utente), { tipo: "leggi" });
+    return utenti.length > 0;
   }
   return { richiesta: richiesta2, manutenzione };
 }
@@ -4886,7 +5026,7 @@ function istanze(server, {
   const { db } = volume;
   const chiusure = [];
   let io;
-  let blocchi, pass;
+  let blocchi2, pass;
   let sportello;
   const dorsi = album ? mazzo(db) : void 0;
   const vesti = album ? guardaroba(db) : void 0;
@@ -4899,7 +5039,7 @@ function istanze(server, {
   const disponibile = () => pronto && volume.disponibile();
   try {
     pass = ingressi(db);
-    blocchi = db.prepare("SELECT altro AS id,nome FROM blocco WHERE io=?");
+    blocchi2 = db.prepare("SELECT altro AS id,nome FROM blocco WHERE io=?");
     io = new Server(server, {
       transports: ["websocket"],
       serveClient: false,
@@ -4919,8 +5059,12 @@ function istanze(server, {
     }
     if (cassa && individuale) {
       chiusure.push(tavoli(io, db, chiave, cassa, conferma));
-      individuale.manutenzione();
-      const timer = setInterval(individuale.manutenzione, 3e4);
+      const chiudiMani = () => {
+        if (disponibile() && individuale.manutenzione())
+          void conferma?.().catch(() => console.warn("Replica del banco in attesa"));
+      };
+      chiudiMani();
+      const timer = setInterval(chiudiMani, 3e4);
       chiusure.push(() => clearInterval(timer));
     }
     if (album) chiusure.push(albumPersonale(io, db, chiave));
@@ -5029,7 +5173,7 @@ function istanze(server, {
   io.on("connection", (socket) => {
     const t = socket.data.t;
     online.get(t.id)?.socket.disconnect(true);
-    const elenco = blocchi.all(t.id);
+    const elenco = blocchi2.all(t.id);
     const esclusi = new Set(elenco.map((r2) => String(r2.id)));
     const stanza = sala2(t, esclusi);
     const occupati = new Set(Array.from(stanza, (p) => p.varco));

@@ -10,7 +10,7 @@ Per tornare a 8b1b459, interrompere gli ingressi, attendere il saldo dei turni a
 
 ## Sport
 
-Solo il server legge `THE_ODDS_API_KEY`. Quando manca, la fonte è il calendario dimostrativo. Per la verifica esterna servono accesso agli endpoint Serie A odds e scores e diritti d’uso. Non stampare URL delle richieste. Il log riporta solo i contatori di consumo. L’aggiornamento avviene a richiesta o con esiti pendenti, con una cache comune di 60 secondi. Una lettura completa può costare tre crediti del provider. Non attivare con una chiave reale senza pianificare la quota.
+Solo il server legge `THE_ODDS_API_KEY`. Quando manca, la fonte è il calendario dimostrativo. Per la verifica esterna servono accesso agli endpoint Serie A odds e scores e diritti d’uso. Non stampare URL delle richieste. Il log riporta lo stato della fonte e i contatori di consumo. L’aggiornamento avviene a richiesta o con esiti pendenti, con una cache comune di 60 secondi vicino alle partite, 15 minuti per eventi lontani e un’ora senza partite future. I prezzi scadono comunque dopo 120 secondi. Una lettura completa può costare tre crediti del provider. Non attivare con una chiave reale senza pianificare la quota.
 
 Verifiche locali su database effimero isolato con `TEST_PG7`, `PGLITE_MODULE` e `MTT_MIGRATION`. Lasciare assente la chiave sportiva nei test.
 
@@ -19,3 +19,9 @@ Verifiche locali su database effimero isolato con `TEST_PG7`, `PGLITE_MODULE` e 
 La puntata singola a blackjack apre la mano nella stessa transazione. Una roulette preparata da soli resta modificabile fino a Conferma, con restituzione sul comando Alzati o dopo 45 secondi di assenza. Nei gruppi il server congela i partecipanti all'apertura. La fase ruota conserva bersaglio e scadenza per tre secondi senza liquidazione. Soltanto il passaggio a risultati scrive esito, accrediti e cronologia. La variante khepri con libro usa un unico movimento per venti linee. Le prove usano solo prova_credito.
 
 Nessun nuovo DDL. Prima del ritorno a codex/rollback-vault-708c1ee chiudere gli ingressi, aspettare i giri aperti e cancellare i tappeti individuali non confermati. Verificare la replica e conservare l'archivio corrente. Ripristinare anche il client codex/rollback-vault-4c06f30. La vecchia interfaccia non interpreta le griglie libro, quindi mantenere la nuova lettura dello storico se sono già presenti.
+
+## Ramo isolato codex/vault-regia-mobile
+
+Il modulo generato richiede il client dello stesso ramo. Al blackjack la fase `banco` (o `bancoFinoA` nella partita singola) precede la liquidazione. Verificare che non restino mani in questa fase prima di ripristinare il modulo di e65e17e e il client di 568660e. Conservare il registro aggiornato. Nessun DDL aggiuntivo.
+
+Il calendario dimostrativo è separato dagli eventi reali. Un errore del provider sospende i prezzi. Calcio, cavalli e navette individuali sono simulazioni locali del server. Nessuna credenziale commerciale è richiesta per questi percorsi.

@@ -404,7 +404,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
           sedi[0].azione('mossa', { tipo: 'Stai',chiave:randomUUID(), rev: sedi[0].ultimo().rev });
           await attendi(
             () => sedi.every((v) => v.ultimo().fase === 'risultati'),
-            'Esito blackjack',
+            'Esito blackjack', 9000,
           );
         }
         assert.deepEqual(sedi[0].ultimo().storico, sedi[2].ultimo().storico);
