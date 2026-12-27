@@ -22,4 +22,7 @@ v.PZ_LOUNGE_VOLUME = 'pz7-prove';
 v.PZ_LOUNGE_RIPRESA = volume?.ripresa ? '1' : '0';
 v.PZ7_COLLAUDO = volume ? 'archivio' : 'temporaneo';
 if (volume) collega(volume, replica);
+const collaudo = !locale && v.RENDER_SERVICE_NAME === "pz7-sala-prova-709c";
+if (collaudo && v.PZ_SPORT_SOURCE !== "odds-api") delete v.THE_ODDS_API_KEY;
 await import('./prova-lounge.js');
+if (collaudo) void import('./verifica-football.js').then(m=>m.verificaFootball()).catch(()=>console.warn('PZ4 verifica non disponibile'));
