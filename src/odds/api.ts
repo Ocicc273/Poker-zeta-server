@@ -57,7 +57,7 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  async function get(path:string,voce:string){
   const b=prenota(k,Date.now(),path.split('?')[0],voce)
   await k.salva()
-  const r=await richiedi('https://v3.football.api-sports.io/'+path,{headers:{'x-apisports-key':chiave},signal:AbortSignal.timeout(12000),redirect:'error'})
+  const r=await richiedi(new URL(path,'https://v3.football.api-sports.io/').href,{headers:{'Accept':'application/json','x-apisports-key':chiave.trim()},signal:AbortSignal.timeout(12000),redirect:'error'})
   const rimaste=r.headers.get('x-ratelimit-requests-remaining')
   if(rimaste!==null&&Number.isInteger(Number(rimaste)))b.residue=Math.min(b.residue,Number(rimaste))
   k.put('budget',b)
@@ -66,11 +66,22 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
   if(richiedi===fetch)console.info("PZ4 fonte",path.split('?')[0],r.status,b.residue,Object.keys(v.errors??{}).length)
   if(Object.keys(v.errors??{}).length){
    const msg=JSON.stringify(v.errors),anni=msg.match(/\b20\d\d\b/g)?.map(Number)
-   if(/plan|season/i.test(msg)&&anni?.length){
+   const categorie=[
+     [/too many|rate.?limit|per minute/i,'Limite per minuto'],
+     [/quota|daily|per day|for the day/i,'Limite giornaliero'],
+     [/allow|whitelist|not authorized|forbidden|blocked/i,'Accesso non autorizzato'],
+     [/token|api.?key|application key|suspended|invalid key/i,'Chiave rifiutata'],
+     [/endpoint|parameter|field|invalid request/i,'Parametro rifiutato'],
+     [/plan|subscription/i,'Restrizione del piano'],
+     [/internal|temporary|maintenance|server|timeout/i,'Servizio indisponibile']
+   ] as const
+   const categoria=categorie.find(([re])=>re.test(msg))?.[1]??'Fonte sospesa'
+   if(richiedi===fetch)console.info("PZ4 motivo",categoria,Array.isArray(v.response)?'lista':typeof v.response)
+   if(/plan|season/i.test(msg)&&anni?.length&&path.startsWith('fixtures?league=')){
     k.put('restrizione',{min:Math.min(...anni),max:Math.max(...anni),letto:Date.now()})
     throw Error('Stagione esclusa')
    }
-   throw Error('Fonte sospesa')
+   throw Error(categoria)
   }
   return v.response
  }
@@ -162,15 +173,15 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  return async function aggiorna(){
    const now=Date.now()
    const passato=k.get('stato')
-   if(attivo||!chiave||now<(passato?.prossimo??0)&&!(passato?.errore&&!k.get('recover1')))return
-   if(passato?.errore&&!k.get('recover1')){
-     console.info('PZ4 precedente',passato.msg);k.put('recover1',true)
+   if(attivo||!chiave||now<(passato?.prossimo??0)&&!(passato?.errore&&!k.get('diag2')))return
+   if(passato?.errore&&!k.get('diag2')){
+     console.info('PZ4 precedente',passato.msg);k.put('diag2',true)
    }
    attivo=true
    try{
     let stato:{msg:string;intervallo:number;errore?:boolean}
     try{stato=await lavoro(now)}catch(e){
-     const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
+     const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Limite per minuto|Limite giornaliero|Accesso non autorizzato|Chiave rifiutata|Parametro rifiutato|Restrizione del piano|Servizio indisponibile|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
      if(richiedi===fetch)console.info("PZ4 avviso",msg,e instanceof TypeError?"tipo":e instanceof SyntaxError?"formato":e instanceof Error&&e.name==="TimeoutError"?"timeout":"risposta")
      stato={msg,errore:true,intervallo:msg==='Budget sospeso'?ora:2*ora}
     }
