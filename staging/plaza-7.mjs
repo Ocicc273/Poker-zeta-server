@@ -909,7 +909,6 @@ var pagamenti = [5, 8, 11, 16, 25];
 var posta = [2, 4, 6];
 var verificaPosta = (t) => posta.some((p) => p === t);
 var numero = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 36;
-var sceltaValida = (v) => v === "rosso" || v === "nero" || numero(v);
 var corona = [
   0,
   32,
@@ -1001,10 +1000,12 @@ async function palinsesto(settore2, fonte, ora = Date.now()) {
   const elenco = await fonte.leggi(settore2, AbortSignal.timeout(3500));
   const mappa = /* @__PURE__ */ new Map();
   for (const e of elenco) {
-    if (!e || e.settore !== settore2 || !Number.isSafeInteger(e.inizio) || Math.abs(e.inizio) > 864e13 || typeof e.id !== "string" || e.id.length > 96 || !e.id.trim() || typeof e.titolo !== "string" || !e.titolo.trim() || e.stato !== void 0 && !stati.includes(e.stato) || !Number.isSafeInteger(e.revisione ?? 0)) continue;
+    if (!e || e.settore !== settore2 || !Number.isSafeInteger(e.inizio) || Math.abs(e.inizio) > 864e13 || typeof e.id !== "string" || e.id.length > 96 || !e.id.trim() || typeof e.titolo !== "string" || !e.titolo.trim() || e.stato !== void 0 && !stati.includes(e.stato) || !Number.isSafeInteger(e.revisione ?? 0))
+      continue;
     const prima = mappa.get(e.id);
     const delta2 = (e.revisione ?? 0) - (prima?.revisione ?? 0);
-    if (prima && (delta2 < 0 || !delta2 && (prima.stato === "annullato" || prima.stato === "sospeso" && e.stato !== "annullato"))) continue;
+    if (prima && (delta2 < 0 || !delta2 && (prima.stato === "annullato" || prima.stato === "sospeso" && e.stato !== "annullato")))
+      continue;
     mappa.set(e.id, e);
   }
   const eventi = Array.from(mappa.values()).sort((a, b2) => a.inizio - b2.inizio).slice(0, 100).map(riga);
@@ -1231,7 +1232,7 @@ var piani = [
     id: "club",
     name: "Poker Lounge",
     icon: "club",
-    activity: "Quattro tavoli · Academy · Amici",
+    activity: "Quattro sale · Academy · Amici",
     spawn: { x: 0, z: 7.64, yaw: Math.PI },
     mete: ["games", "academy", "amici"],
     audio: "club",
@@ -1494,7 +1495,9 @@ function mazzo(db) {
   ) STRICT`);
   const leggi = db.prepare("SELECT dorso,versione FROM prova_dorsi WHERE alias=?");
   const inizia = db.prepare("INSERT OR IGNORE INTO prova_dorsi VALUES(?,?,1)");
-  const cambia = db.prepare("UPDATE prova_dorsi SET dorso=?,versione=versione+1 WHERE alias=? AND versione=?");
+  const cambia = db.prepare(
+    "UPDATE prova_dorsi SET dorso=?,versione=versione+1 WHERE alias=? AND versione=?"
+  );
   return (alias, richiesta2) => {
     const row = leggi.get(alias);
     const corrente = {
@@ -1504,7 +1507,8 @@ function mazzo(db) {
     if (richiesta2 === null) return corrente;
     if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
     const r2 = richiesta2;
-    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.dorso !== null && !dorsoValido(r2.dorso)) throw Error();
+    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.dorso !== null && !dorsoValido(r2.dorso))
+      throw Error();
     if (corrente.dorso === r2.dorso) return corrente;
     if (r2.versione !== corrente.versione) return { ...corrente, conflitto: true };
     const esito = row ? cambia.run(r2.dorso, alias, corrente.versione) : inizia.run(alias, r2.dorso);
@@ -1996,8 +2000,10 @@ import { randomInt } from "node:crypto";
 
 // src/features/vault/tavolo.ts
 function opzioni(p, n) {
-  const m = p.mani[n], a = ["Carta", "Stai"];
-  if (m && m.carte.length === 2 && m.posta <= p.punti) {
+  const m = p.mani[n];
+  if (!m || m.stop || m.carte.length < 2 || totale(m.carte) >= 21) return [];
+  const a = ["Carta", "Stai"];
+  if (m.carte.length === 2 && m.posta <= p.punti) {
     a.push("Raddoppia");
     if (p.mani.length === 1 && m.carte[0] % 13 === m.carte[1] % 13) a.push("Dividi");
   }
@@ -2036,6 +2042,12 @@ function zone() {
 }
 var zoneEuropee = zone();
 var naturale = (p) => p.mani.length === 1 && p.mani[0].carte.length === 2 && totale(p.mani[0].carte) === 21;
+function maniPersonali(m) {
+  return m.mani ?? [{ carte: m.tue, posta: m.posta, stop: m.premio !== null }];
+}
+function sceltaValida(v) {
+  return numero(v) || typeof v === "string" && !/^\d+$/.test(v) && Object.hasOwn(zoneEuropee, v);
+}
 
 // servizi/plaza/vault/tavoli.ts
 function crea(id2) {
@@ -2334,7 +2346,7 @@ function valida(v) {
   if (typeof o.chiave !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(o.chiave) || !Number.isSafeInteger(o.versione) || Number(o.versione) < 0)
     return false;
   const base = ["chiave", "versione", "tipo"];
-  if (o.tipo === "corsa" || o.tipo === "carta" || o.tipo === "resta" || o.tipo === "fine" || o.tipo === "apri" || o.tipo === "pausa")
+  if (o.tipo === "corsa" || o.tipo === "carta" || o.tipo === "resta" || o.tipo === "dividi" || o.tipo === "raddoppia" || o.tipo === "fine" || o.tipo === "apri" || o.tipo === "pausa")
     return esatte(o, ...base);
   if (!verificaPosta(o.posta)) return false;
   if (o.tipo === "roulette") return sceltaValida(o.scelta) && esatte(o, ...base, "posta", "scelta");
@@ -2345,31 +2357,45 @@ function moltiplicatore([a, b2, c]) {
   return a === b2 || b2 === c || a === c ? 1 : 0;
 }
 function ruota(n, s) {
-  return s === n ? 36 : s === colore(n) ? 2 : 0;
+  if (!sceltaValida(s)) return 0;
+  const numeri = zoneEuropee[String(s)];
+  return numeri.includes(n) ? 36 / numeri.length : 0;
 }
 function risolvi(m, estrai) {
-  const n = totale(m.tue), naturale2 = n === 21 && m.tue.length === 2;
-  if (n > 21) {
-    m.premio = 0;
-    m.esito = "oltre 21";
-    return;
+  if (m.premio !== null) return;
+  const mani = maniPersonali(m);
+  const naturale2 = mani.length === 1 && mani[0].carte.length === 2 && totale(mani[0].carte) === 21;
+  if (mani.some((h) => totale(h.carte) <= 21)) {
+    m.banco.push(estrai(52));
+    while (!naturale2 && totale(m.banco) < 17) m.banco.push(estrai(52));
   }
-  m.banco.push(estrai(52));
-  while (!naturale2 && totale(m.banco) < 17) m.banco.push(estrai(52));
   const b2 = totale(m.banco), bj = b2 === 21 && m.banco.length === 2;
-  if (naturale2 && !bj) {
-    m.esito = "blackjack";
-    m.premio = m.posta * 5 / 2;
-  } else if (n === b2 && naturale2 === bj) {
-    m.esito = "parità";
-    m.premio = m.posta;
-  } else if (b2 > 21 || n > b2) {
-    m.esito = b2 > 21 ? "banco oltre 21" : "vinci";
-    m.premio = m.posta * 2;
-  } else {
-    m.esito = "vince il banco";
-    m.premio = 0;
+  m.premio = 0;
+  for (const mano of mani) {
+    const n = totale(mano.carte);
+    mano.stop = true;
+    if (n > 21) {
+      mano.esito = "Perde";
+      m.esito = "oltre 21";
+    } else if (naturale2 && !bj) {
+      mano.esito = "Blackjack";
+      m.esito = "blackjack";
+      m.premio += mano.posta * 5 / 2;
+    } else if (n === b2 && naturale2 === bj) {
+      mano.esito = "Parità";
+      m.esito = "parità";
+      m.premio += mano.posta;
+    } else if (b2 > 21 || n > b2) {
+      mano.esito = "Vince";
+      m.esito = b2 > 21 ? "banco oltre 21" : "vinci";
+      m.premio += mano.posta * 2;
+    } else {
+      mano.esito = "Perde";
+      m.esito = "vince il banco";
+    }
   }
+  if (mani.length > 1) m.esito = "mani separate";
+  delete m.attiva;
 }
 function chiudi(stato, motivo, ora, estrai) {
   const aperta = azione(stato.turni.at(-1));
@@ -2403,13 +2429,35 @@ function muovi(s, m, ora, estrai) {
     chiudi(s, "uscita", ora, estrai);
     return;
   }
-  if (m.tipo === "carta" || m.tipo === "resta") {
+  if (m.tipo === "carta" || m.tipo === "resta" || m.tipo === "raddoppia" || m.tipo === "dividi") {
     if (!mano) return "turno";
-    if (m.tipo === "carta") mano.tue.push(estrai(52));
-    if (m.tipo === "resta" || totale(mano.tue) >= 21) {
+    const mani = maniPersonali(mano), indice = mano.attiva ?? 0;
+    const scelta = { carta: "Carta", resta: "Stai", raddoppia: "Raddoppia", dividi: "Dividi" }[m.tipo];
+    if (!opzioni({ mani, punti: s.punti }, indice).includes(scelta)) return "turno";
+    const h = mani[indice];
+    mano.distribuita ??= mano.data;
+    if (m.tipo === "dividi" || m.tipo === "raddoppia") {
+      s.punti -= h.posta;
+      mano.posta += h.posta;
+      if (m.tipo === "dividi") {
+        h.stop = h.carte[0] % 13 === 0;
+        const seconda = h.carte.pop();
+        h.carte.push(estrai(52));
+        mani.push({ carte: [seconda, estrai(52)], posta: h.posta, stop: h.stop });
+      } else {
+        h.posta *= 2;
+        h.carte.push(estrai(52));
+        h.stop = true;
+      }
+    } else if (m.tipo === "carta") h.carte.push(estrai(52));
+    else h.stop = true;
+    mano.mani = mani;
+    mano.tue = mani[0].carte;
+    mano.attiva = mani.findIndex(({ carte, stop }) => !stop && totale(carte) < 21);
+    mano.data = ora;
+    if (mano.attiva < 0) {
       risolvi(mano, estrai);
       s.punti += mano.premio ?? 0;
-      mano.data = ora;
     }
   } else {
     if (mano || s.turni.length >= capienza) return "turno";
@@ -3337,7 +3385,14 @@ var padiglioni = [
   { id: "cash", nome: "Texas Hold’em", indice: 3, tinta: 13209087, tavoli: [1, 5], segno: "♠" },
   { id: "omaha", nome: "Omaha", indice: 1, tinta: 6485489, tavoli: [3, 7], segno: "♦" },
   { id: "twister", nome: "Twister", indice: 15, tinta: 16745106, tavoli: [8, 9], segno: "♥" },
-  { id: "tournament", nome: "Tournaments", indice: 13, tinta: 16764025, tavoli: [2, 6], segno: "♣" }
+  {
+    id: "tournament",
+    nome: "Tournaments",
+    indice: 13,
+    tinta: 16764025,
+    tavoli: [2, 6],
+    segno: "♣"
+  }
 ];
 var limiteL1 = 29;
 var corridoioL1 = 16.48;
@@ -3357,11 +3412,20 @@ function salaIn(x, z, r2 = 0) {
     if (u < 1.65 - r2 || d > corridoioL1 + r2 && u < fiancoL1 - r2) return p;
   }
 }
-var isoleL1 = stanzeL1.flatMap((p) => p.tavoli.map((n, i) => {
-  const k = i === 0 ? -1 : 1;
-  const centro3 = k * 3.262;
-  return { x: p.x + p.c * centro3, z: p.z - p.s * centro3, yaw: p.a - k * Math.PI / 2, n, ala: p, indice: i };
-}));
+var isoleL1 = stanzeL1.flatMap(
+  (p) => p.tavoli.map((n, i) => {
+    const k = i === 0 ? -1 : 1;
+    const centro3 = k * 3.262;
+    return {
+      x: p.x + p.c * centro3,
+      z: p.z - p.s * centro3,
+      yaw: p.a - k * Math.PI / 2,
+      n,
+      ala: p,
+      indice: i
+    };
+  })
+);
 
 // src/features/plaza/gallerie.ts
 var ala = {
@@ -4659,7 +4723,12 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
           if (!volume || !chiudi2.negozio) throw Error();
           const alias = await firmaAlbum(chiave).alias(ctx.userId);
           const s = chiudi2.negozio(alias, null);
-          return fine(200, { id: t.id, abilitato: Object.hasOwn(s.posti, t.id), prezzo: s.prezzi[t.id], saldo: s.saldo });
+          return fine(200, {
+            id: t.id,
+            abilitato: Object.hasOwn(s.posti, t.id),
+            prezzo: s.prezzi[t.id],
+            saldo: s.saldo
+          });
         }
         case "emporio": {
           if (!volume || !chiudi2.negozio) throw Error();

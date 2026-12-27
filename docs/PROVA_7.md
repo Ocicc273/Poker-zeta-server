@@ -33,3 +33,7 @@ I due banchi Twister 8 e 9 usano il canale tris e un solo abbonamento alla bache
 Il servizio integrato espone POST /permesso/dorso con le stesse verifiche delle altre preferenze di collaudo. Il corpo nullo legge la selezione. Una scrittura contiene dorso e versione, il valore nullo di dorso ripristina la grafica originaria. Una versione superata restituisce la selezione corrente e segnala il conflitto. La tabella additiva prova_dorsi risiede nell'archivio della Plaza e non incide sul registro delle transazioni.
 
 All'accesso alla Lounge o a Twister il servizio di prova recupera il modello autorizzato e il dorso dell'account verificato. Il posto mantiene questa identità per la partita. Il client non può dichiarare un diverso equipaggiamento nel collegamento iniziale. La proprietà tenuta resta facoltativa per le sessioni preesistenti.
+
+### L2 con punti di prova
+
+Il modulo generato dal client 3dbe629 condivide il controllo delle 157 zone europee e delle azioni di Blackjack tra il tavolo comune e la partita individuale. Le prove singole mantengono lo storico senza migrazioni. I campi aggiuntivi delle due mani sono facoltativi per gli archivi precedenti. La stessa chiave di operazione restituisce il risultato del turno esistente e non può generare una seconda liquidazione.
