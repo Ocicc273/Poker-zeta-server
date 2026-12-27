@@ -25,3 +25,11 @@ Nessun nuovo DDL. Prima del ritorno a codex/rollback-vault-708c1ee chiudere gli 
 Il modulo generato richiede il client dello stesso ramo. Al blackjack la fase `banco` (o `bancoFinoA` nella partita singola) precede la liquidazione. Verificare che non restino mani in questa fase prima di ripristinare il modulo di e65e17e e il client di 568660e. Conservare il registro aggiornato. Nessun DDL aggiuntivo.
 
 Il calendario dimostrativo è separato dagli eventi reali. Un errore del provider sospende i prezzi. Calcio, cavalli e navette individuali sono simulazioni locali del server. Nessuna credenziale commerciale è richiesta per questi percorsi.
+
+### Sports Lounge 2.1 e The Lost Code
+Il bundle si genera dal client con `node servizi/plaza/esporta.mjs /percorso/server/staging`. Cambiano solo la prova e la sua mappa. La versione breve del commit Render è in `/readyz` quando la simulazione è abilitata. I dati restano nell'archivio privato e le nuove schedine includono le righe nel JSON esistente. Non sono necessarie migrazioni sulle tabelle di produzione.
+
+Il catalogo gratuito viene letto all'avvio su pz7-sala-prova-709c. La prima verifica in questo archivio legge Serie A e risultati (massimo 3 crediti). Verifica anche tre famiglie di quote su un solo evento 1X2 valido se il saldo API supera 40 (al massimo altri 3). L'indicatore persistente `@sports2-verifica` evita repliche al riavvio. I log PZ7 riportano codici HTTP, quantità e crediti. Nessuna chiave o risposta grezza.
+La quota massima mensile `PZ7_LIMITE_ODDS` è predefinita a 470 su 500, con almeno 10 crediti di riserva. Nessuna configurazione nuova necessaria. Cache condivisa del processo, 60 secondi vicino al calcio d'inizio, 15 minuti per eventi lontani e un'ora se vuota. Una quota è sospesa dopo 120 secondi anche se la prossima lettura è più tardi. Risultati su richiesta o per competizioni con schedine in attesa dopo 105 minuti, al massimo ogni 30 minuti. Rinvii e annullamenti neutralizzano la riga. Dopo 72 ore senza esito vale il rimborso.
+
+Per il ritorno alla versione e65e17e attendere la chiusura delle multiple e delle sessioni e ripristinare insieme client e servizio di prova. Conservare integralmente archivio e registro. Le versioni precedenti non sanno liquidare una multipla.

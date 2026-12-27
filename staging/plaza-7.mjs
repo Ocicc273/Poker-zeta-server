@@ -903,7 +903,7 @@ function ingombri(posti) {
 }
 
 // src/features/vault/regole.ts
-var cabinet = (t) => t === "orbita" || t === "marea" || t === "khepri" || t === "jungle";
+var cabinet = (t) => t === "lost" || t === "orbita" || t === "marea" || t === "khepri" || t === "jungle";
 var piloti = ["Maestrale", "Aurora", "Saetta", "Eclisse"];
 var virtuali = {
   navette: { titolo: "Navette", esiti: piloti },
@@ -1053,10 +1053,10 @@ async function palinsesto(settore2, fonte2, ora = Date.now()) {
     const oggi = Math.floor(ora / 864e5) * 864e5;
     return {
       simulato: true,
-      eventi: programma.map((titolo, i) => ({
+      eventi: programma.map((titolo2, i) => ({
         id: "navette-" + i,
         inizio: oggi + i * 216e5,
-        titolo,
+        titolo: titolo2,
         settore: "corsa"
       }))
     };
@@ -1544,6 +1544,24 @@ async function keyFor(id2) {
 
 // src/features/vault/serie.ts
 var esiti = ["1", "X", "2"];
+var leghe = {
+  serieA: ["Italia", "Serie A", "soccer_italy_serie_a"],
+  serieB: ["Italia", "Serie B", "soccer_italy_serie_b"],
+  coppa: ["Italia", "Coppa Italia", "soccer_italy_coppa_italia"],
+  premier: ["Inghilterra", "Premier League", "soccer_epl"],
+  liga: ["Spagna", "La Liga", "soccer_spain_la_liga"],
+  bundesliga: ["Germania", "Bundesliga", "soccer_germany_bundesliga"],
+  ligue: ["Francia", "Ligue 1", "soccer_france_ligue_one"],
+  champions: ["UEFA", "Champions League", "soccer_uefa_champs_league"],
+  europa: ["UEFA", "Europa League", "soccer_uefa_europa_league"],
+  conference: ["UEFA", "Conference League", "soccer_uefa_europa_conference_league"]
+};
+var mercati = {
+  h2h: ["1", "X", "2"],
+  double_chance: ["1X", "12", "X2"],
+  btts: ["GG", "NG"],
+  totals: ["O1.5", "U1.5", "O2.5", "U2.5", "O3.5", "U3.5"]
+};
 
 // servizi/plaza/emporio.ts
 var creditoProva = articoli.reduce((s, k) => s + listino[k][1], 0);
@@ -1678,17 +1696,9 @@ function contoL2(db) {
 var codice = (k) => typeof k === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(k);
 
 // servizi/plaza/vault/fonte.ts
-var competizioni = {
-  serieA: "soccer_italy_serie_a",
-  champions: "soccer_uefa_champs_league",
-  premier: "soccer_epl",
-  liga: "soccer_spain_la_liga",
-  serieB: "soccer_italy_serie_b"
-};
-var campionato = competizioni.serieA;
 var esempi = {
   simulato: true,
-  async leggi(ora) {
+  async leggi(ora, lega = "serieA") {
     return [-1, 0, 1, 2].map((n) => {
       const inizio = (Math.floor(ora / 3e5) + n) * 3e5;
       const i = inizio / 3e5 % 3;
@@ -1699,7 +1709,8 @@ var esempi = {
       ][i];
       const stato = inizio > ora ? "aperto" : ora - inizio < 12e4 ? "in corso" : "finale";
       return {
-        id: "esempio-" + inizio,
+        lega,
+        id: "esempio-" + lega + "-" + inizio,
         casa: squadre[0],
         ospite: squadre[1],
         inizio,
@@ -1711,7 +1722,8 @@ var esempi = {
     });
   }
 };
-function normalizza(linee, risultati, ora) {
+function normalizza(linee, risultati, ora, lega = "serieA") {
+  const campionato = leghe[lega][2];
   const m = /* @__PURE__ */ new Map();
   for (const p of [...linee, ...risultati]) {
     if (p.sport_key !== campionato || !/^\w{1,100}$/.test(p.id) || ![p.home_team, p.away_team].every((s) => typeof s === "string" && s.length && s.length <= 100))
@@ -1723,6 +1735,7 @@ function normalizza(linee, risultati, ora) {
     if (!e || e.inizio !== inizio || e.casa !== p.home_team || e.ospite !== p.away_team) {
       e = {
         id: id2,
+        lega,
         casa: p.home_team,
         ospite: p.away_team,
         inizio,
@@ -1733,6 +1746,50 @@ function normalizza(linee, risultati, ora) {
       m.set(id2, e);
     }
     for (const b2 of p.bookmakers ?? []) {
+      for (const market of b2.markets) {
+        if (!["totals", "alternate_totals", "double_chance", "btts"].includes(market.key) || inizio <= ora)
+          continue;
+        const t = Date.parse(market.last_update ?? b2.last_update);
+        if (!(t <= ora && ora - t <= 12e4)) {
+          e.scadute = true;
+          continue;
+        }
+        for (const o of market.outcomes) {
+          const q = Math.round(o.price * 1e3);
+          if (!Number.isSafeInteger(q) || q <= 1e3 || q > 1e6 || q / 1e3 !== o.price)
+            continue;
+          let segno;
+          if (market.key === "btts")
+            segno = o.name === "Yes" ? "GG" : o.name === "No" ? "NG" : void 0;
+          else if (market.key === "double_chance") {
+            const alias = /* @__PURE__ */ new Map([
+              ["Home or Draw", "1X"],
+              ["Draw or Away", "X2"],
+              ["Home or Away", "12"],
+              ["1X", "1X"],
+              ["X2", "X2"],
+              ["12", "12"],
+              [e.casa + " or Draw", "1X"],
+              ["Draw or " + e.ospite, "X2"],
+              [e.casa + " or " + e.ospite, "12"]
+            ]);
+            segno = alias.get(o.name);
+          } else if ([1.5, 2.5, 3.5].includes(o.point) && ["Over", "Under"].includes(o.name))
+            segno = o.name[0] + o.point;
+          if (!segno) continue;
+          const prezzi2 = e.prezzi ??= [];
+          const i = prezzi2.findIndex((x) => x.segno === segno);
+          const r2 = {
+            segno,
+            quota: q,
+            fonte: "The Odds API · " + b2.key,
+            aggiornato: t
+          };
+          if (i < 0) prezzi2.push(r2);
+          else if (t > prezzi2[i].aggiornato) prezzi2[i] = r2;
+          e.stato = "aperto";
+        }
+      }
       const h = b2.markets.find((k) => k.key === "h2h");
       if (!h || h.outcomes.length !== 3 || inizio <= ora) continue;
       const quando = Date.parse(h.last_update ?? b2.last_update);
@@ -1763,7 +1820,10 @@ function normalizza(linee, risultati, ora) {
     else if (status === "suspended") e.stato = "sospeso";
     else if (p.completed) e.stato = e.gol ? "finale" : "sospeso";
     else if (e.gol) e.stato = "in corso";
-    if (e.stato !== "aperto") delete e.quote;
+    if (e.stato !== "aperto") {
+      delete e.quote;
+      delete e.prezzi;
+    }
   }
   return Array.from(m.values());
 }
@@ -1779,16 +1839,75 @@ var Limite = class extends Error {
 function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
   const apiKey = chiave?.trim();
   if (!apiKey) return esempi;
+  const limite2 = Number(process.env.PZ7_LIMITE_ODDS ?? 470);
+  const tetto = Number.isSafeInteger(limite2) && limite2 >= 0 ? Math.min(limite2, 490) : 470;
+  let orologio = Date.now(), prenotati = 0, blocco, fino = 0, ultimo = 0;
+  let coda = Promise.resolve();
   const feed = {
     simulato: false,
-    async leggi(ora) {
-      const odds = await ottieni("odds", { regions: "eu", markets: "h2h", oddsFormat: "decimal" });
-      const scores = await ottieni("scores", { daysFrom: "3" });
-      return normalizza(odds, scores, ora);
+    async catalogo() {
+      const dati2 = await ottieni("", { all: "true" }, 0);
+      return Object.keys(leghe).filter(
+        (k) => dati2.some((x) => x.key === leghe[k][2] && x.active)
+      );
+    },
+    async leggi(ora, lega = "serieA", lettura, evento, mercato2 = "h2h") {
+      orologio = ora;
+      const sport = leghe[lega][2], percorso = sport + "/";
+      const params = { regions: "eu", markets: "h2h", oddsFormat: "decimal" };
+      if (lettura === "extra") {
+        const id2 = evento?.slice(sport.length + 1);
+        if (!id2 || !/^\w{1,100}$/.test(id2) || !evento?.startsWith(sport + "-") || !Object.hasOwn(mercati, mercato2))
+          throw Error();
+        return normalizza(
+          await ottieni(
+            percorso + "events/" + id2 + "/odds",
+            { ...params, markets: mercato2 === "totals" ? "alternate_totals" : mercato2 },
+            1,
+            true
+          ),
+          [],
+          ora,
+          lega
+        );
+      }
+      const odds = lettura === "risultati" ? [] : await ottieni(percorso + "odds", params, 1);
+      const scores = lettura === "lista" ? [] : await ottieni(percorso + "scores", { daysFrom: "3" }, 2);
+      return normalizza(odds, scores, ora, lega);
     }
   };
-  async function ottieni(tipo, extra) {
-    const url = new URL("https://api.the-odds-api.com/v4/sports/" + campionato + "/" + tipo + "/");
+  async function ottieni(path, extra, costo, singolo2 = false) {
+    const prima = coda;
+    let fine;
+    coda = new Promise((r2) => {
+      fine = r2;
+    });
+    await prima;
+    try {
+      if (blocco && orologio < fino) throw blocco;
+      if (costo && !feed.crediti && process.env.RENDER_SERVICE_NAME === "pz7-sala-prova-709c")
+        await scarica("", { all: "true" }, 0, false);
+      if (costo && Date.now() - ultimo > 864e5 && feed.crediti && (feed.crediti.usati + costo > tetto || feed.crediti.residui >= 0 && feed.crediti.residui < 10 + costo))
+        await scarica("", { all: "true" }, 0, false);
+      const c = feed.crediti;
+      if (costo && process.env.RENDER_SERVICE_NAME === "pz7-sala-prova-709c" && (!c || !Number.isSafeInteger(c.residui) || c.residui < 0 || !Number.isSafeInteger(c.usati) || c.usati < 0))
+        throw new Limite(36e5, "crediti");
+      if (costo && (prenotati + costo > tetto || c && (c.residui >= 0 && c.residui < 10 + costo + prenotati || c.usati + prenotati + costo > tetto)))
+        throw new Limite(36e5, "crediti");
+      prenotati += costo;
+      return await scarica(path, extra, costo, singolo2);
+    } catch (e) {
+      if (e instanceof Limite) {
+        blocco = e;
+        fino = orologio + e.attesa;
+      }
+      throw e;
+    } finally {
+      fine();
+    }
+  }
+  async function scarica(path, extra, costo, singolo2) {
+    const url = new URL("https://api.the-odds-api.com/v4/sports/" + path + (path ? "/" : ""));
     url.search = new URLSearchParams({ ...extra, dateFormat: "iso", apiKey }).toString();
     try {
       const r2 = await trasporto(url, { redirect: "error", signal: AbortSignal.timeout(4900) });
@@ -1798,6 +1917,19 @@ function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
         usati: numero2("used"),
         ultimi: numero2("last")
       };
+      if (feed.crediti.usati >= 0 && feed.crediti.residui >= 0) {
+        prenotati = 0;
+        ultimo = Date.now();
+      }
+      if (process.env.RENDER)
+        console.info(
+          "PZ7 feed",
+          path.split("/")[0] || "catalogo",
+          path.split("/").at(-1) || "sport",
+          r2.status,
+          feed.crediti.residui,
+          feed.crediti.ultimi
+        );
       if (!r2.ok) {
         const codice2 = (await r2.json().catch(() => null))?.error_code;
         if (codice2 === "OUT_OF_USAGE_CREDITS" || feed.crediti.residui === 0)
@@ -1811,9 +1943,15 @@ function fonte(chiave = process.env.THE_ODDS_API_KEY, trasporto = fetch) {
         throw Error();
       }
       const dati2 = await r2.json();
+      if (singolo2 && dati2?.id) return [dati2];
       if (!Array.isArray(dati2)) throw Error();
       return dati2;
     } catch (err) {
+      if (process.env.RENDER && !(err instanceof Limite))
+        console.warn(
+          "PZ7 feed",
+          err instanceof Error && err.name === "TimeoutError" ? "timeout" : "indisponibile"
+        );
       if (err instanceof Limite) throw err;
       throw Error("Fonte non disponibile");
     }
@@ -1830,15 +1968,31 @@ var blocchi = {
   indisponibile: "Dati esterni non disponibili. Quote sospese."
 };
 function sospendi(e, ora) {
-  if (e.stato === "aperto" && (e.inizio <= ora || ora - e.aggiornato > 12e4 || e.aggiornato > ora))
-    return {
-      ...e,
-      stato: e.inizio <= ora ? "in corso" : "sospeso",
-      scadute: e.inizio > ora,
-      quote: void 0
-    };
-  return e;
+  if (e.stato !== "aperto") return e;
+  const valido2 = (t) => e.inizio > ora && t <= ora && ora - t < 12e4;
+  const prezzi = e.prezzi?.filter((p) => valido2(p.aggiornato));
+  const quote = valido2(e.aggiornato) ? e.quote : void 0;
+  return {
+    ...e,
+    prezzi,
+    quote,
+    ...!quote && !prezzi?.length ? { stato: e.inizio <= ora ? "in corso" : "sospeso", scadute: e.inizio > ora } : {}
+  };
 }
+function prezzo(e, segno) {
+  const q = e.quote?.[esiti.indexOf(segno)];
+  return q ? { quota: q, fonte: e.fonte } : e.prezzi?.find((p) => p.segno === segno);
+}
+function calcola(righe, posta2) {
+  const n = righe.reduce((a, r2) => a * BigInt(r2.quota), 1n), d = 1000n ** BigInt(righe.length);
+  return { quota: Number(n * 1000n / d), ritorno: Number(BigInt(posta2) * n / d) };
+}
+function vincente(s, a, b2) {
+  if (s === "GG" || s === "NG") return (a > 0 && b2 > 0) === (s === "GG");
+  if (/^[OU]/.test(s)) return a + b2 > Number(s.slice(1)) === (s[0] === "O");
+  return s.includes(a > b2 ? "1" : a < b2 ? "2" : "X");
+}
+var titolo = (e) => e.casa + " – " + e.ospite;
 function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
   db.exec(`CREATE TABLE IF NOT EXISTS l2_eventi(id TEXT PRIMARY KEY,dati TEXT NOT NULL) STRICT;
  CREATE TABLE IF NOT EXISTS l2_pronostici(utente TEXT NOT NULL,chiave TEXT NOT NULL,evento TEXT NOT NULL,aperto INTEGER NOT NULL,dati TEXT NOT NULL,PRIMARY KEY(utente,chiave)) STRICT;
@@ -1855,152 +2009,273 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
   const miei = db.prepare(
     "SELECT dati FROM l2_pronostici WHERE utente=? ORDER BY aperto DESC,rowid DESC LIMIT 50"
   );
-  let lista = [], prossima = 0, blocco, lettura, ultimoStato, fermo = false, inVolo;
-  console.info(
-    "Sports Zone ·",
-    provider.simulato ? "calendario dimostrativo" : "fonte esterna configurata"
+  const salva = db.prepare(
+    "UPDATE l2_pronostici SET dati=? WHERE utente=? AND chiave=? AND aperto=1"
   );
-  function statoFonte(eventi) {
-    if (blocco) return blocco;
-    if (provider.crediti?.residui === 0 && !eventi.some((e) => e.quote)) return "crediti";
-    if (provider.simulato) return "demo";
-    if (!eventi.length) return "vuoto";
-    if (eventi.some((e) => e.stato === "aperto" && e.quote)) return "collegato";
-    return eventi.some((e) => e.scadute && e.inizio > tempo()) ? "scadute" : "senza-quote";
-  }
+  const cache = /* @__PURE__ */ new Map(), inVolo = /* @__PURE__ */ new Map();
+  let fermo = false, disponibili;
+  const lista = (k) => k + "/lista";
   function liquida(ora) {
     for (const r2 of pendenti.all()) {
       const p = JSON.parse(String(r2.dati)), u = String(r2.utente);
-      const e = leggiEvento(p.evento);
-      const rimborso = e && (e.inizio !== p.inizio || e.stato === "annullato" || e.stato === "rinviato" || p.titolo !== titolo(e));
-      if (!rimborso && e?.stato === "finale" && e.gol) {
-        const [a, b2] = e.gol;
-        p.gol = e.gol;
-        p.stato = (a > b2 ? "1" : a === b2 ? "X" : "2") === p.segno ? "vinto" : "perso";
-        p.ritorno = p.stato === "vinto" ? Math.floor(p.posta * p.quota / 1e3) : 0;
-      } else if (rimborso || ora >= p.inizio + 3 * giorno) {
-        p.stato = "rimborso";
-        p.ritorno = p.posta;
-      } else continue;
+      const righe = p.righe ?? [p];
+      for (const g of righe) {
+        if (g.stato !== "in attesa") continue;
+        const e = leggiEvento(g.evento);
+        if (e && (e.inizio !== g.inizio || titolo(e) !== g.titolo || e.stato === "annullato" || e.stato === "rinviato"))
+          g.stato = "rimborso";
+        else if (e?.stato === "finale" && e.gol) {
+          g.gol = e.gol;
+          g.stato = vincente(g.segno, ...e.gol) ? "vinto" : "perso";
+        } else if (ora >= g.inizio + 3 * giorno) g.stato = "rimborso";
+      }
+      if (righe.some((g) => g.stato === "in attesa")) {
+        if (JSON.stringify(p) !== r2.dati) salva.run(JSON.stringify(p), u, p.chiave);
+        continue;
+      }
+      const valide2 = righe.filter((g) => g.stato !== "rimborso");
+      p.stato = !valide2.length ? "rimborso" : valide2.some((g) => g.stato === "perso") ? "perso" : "vinto";
+      p.ritorno = p.stato === "perso" ? 0 : calcola(valide2, p.posta).ritorno;
       if (chiudi2.run(JSON.stringify(p), u, p.chiave).changes === 1)
-        c.movimento(
-          u,
-          "esito/" + p.chiave,
-          "Serie A",
-          0,
-          p.ritorno,
-          p.titolo + " · " + p.stato,
-          ora
+        c.movimento(u, "esito/" + p.chiave, "Sport", 0, p.ritorno, p.titolo + " · " + p.stato, ora);
+    }
+  }
+  function aggiornaCache(lega, modo, d) {
+    const key = modo === "extra" ? lega + "/" + d?.evento + "/" + d?.mercato : modo === "risultati" ? lega + "/risultati" : lista(lega);
+    const precedente = cache.get(key);
+    if (fermo || precedente && tempo() < precedente.prossima) return Promise.resolve();
+    const attiva = inVolo.get(key);
+    if (attiva) return attiva;
+    async function carica() {
+      const voce = { lista: [], prossima: 0 };
+      try {
+        const dati2 = await provider.leggi(tempo(), lega, modo, d?.evento, d?.mercato);
+        if (fermo) return;
+        const ora = tempo();
+        voce.lettura = ora;
+        const vicino = dati2.some(
+          (e) => e.stato === "in corso" || e.inizio > ora && e.inizio - ora < 72e5
         );
+        voce.prossima = ora + (provider.simulato ? 1e4 : provider.crediti?.residui === 0 ? 36e5 : modo === "risultati" ? 18e5 : vicino ? 6e4 : dati2.some((e) => e.inizio > ora) ? 9e5 : 36e5);
+        c.transazione(() => {
+          voce.lista = dati2.map((r2) => {
+            const vecchio = leggiEvento(r2.id);
+            if (vecchio?.stato === "finale" || vecchio?.stato === "annullato") return vecchio;
+            if (modo === "risultati" && r2.inizio > ora && r2.stato === "sospeso" && vecchio?.inizio === r2.inizio && !r2.gol)
+              return vecchio;
+            const e = sospendi({ ...r2, lega }, ora);
+            if (modo === "extra" && vecchio && vecchio.inizio === e.inizio && titolo(vecchio) === titolo(e) && e.inizio > ora && (e.stato === "aperto" || e.stato === "sospeso")) {
+              if (vecchio.stato === "rinviato" || vecchio.stato === "in corso") return vecchio;
+              e.stato = "aperto";
+              e.quote = vecchio.quote;
+              e.aggiornato = vecchio.aggiornato;
+              e.fonte = vecchio.fonte;
+              e.prezzi = [
+                ...(vecchio.prezzi ?? []).filter(
+                  (p2) => !mercati[d.mercato].some((s) => s === p2.segno)
+                ),
+                ...e.prezzi ?? []
+              ];
+            }
+            aggiorna.run(e.id, JSON.stringify(e));
+            return e;
+          });
+        });
+        if (process.env.RENDER)
+          console.info(
+            "PZ7 palinsesto",
+            lega,
+            modo ?? "iniziale",
+            dati2.length,
+            dati2.filter((e) => e.quote).length,
+            dati2.filter((e) => e.gol).length,
+            d?.mercato ?? "h2h",
+            dati2.reduce((n, e) => n + (e.prezzi?.length ?? 0), 0),
+            new Date(ora).toISOString()
+          );
+      } catch (e) {
+        voce.blocco = e instanceof Limite ? e.motivo : "indisponibile";
+        voce.prossima = tempo() + (e instanceof Limite ? e.attesa : 6e4);
+      }
+      if (fermo) return;
+      if (modo === "extra" && d?.evento && d.mercato && !voce.lista.some((x) => x.id === d.evento)) {
+        const vecchio = leggiEvento(d.evento);
+        if (vecchio?.prezzi) {
+          vecchio.prezzi = vecchio.prezzi.filter(
+            (p2) => !mercati[d.mercato].some((s) => s === p2.segno)
+          );
+          aggiorna.run(vecchio.id, JSON.stringify(vecchio));
+        }
+      }
+      if (cache.size > 240) {
+        for (const [id2, v] of cache)
+          if (v.prossima < tempo() && id2.split("/").length === 3) cache.delete(id2);
+      }
+      cache.set(key, voce);
+      if (!modo && provider.catalogo && !voce.blocco)
+        cache.set(lega + "/risultati", { ...voce, prossima: tempo() + 18e5 });
+      c.transazione(() => liquida(tempo()));
+      await conferma?.();
     }
+    const p = carica().finally(() => inVolo.delete(key));
+    inVolo.set(key, p);
+    return p;
   }
-  async function scarica() {
-    let dati2 = [];
-    try {
-      dati2 = await provider.leggi(tempo());
-      blocco = void 0;
-      lettura = tempo();
-      const adesso = lettura;
-      const vicina = dati2.some(
-        (e) => e.stato === "in corso" || e.inizio > adesso && e.inizio - adesso <= 2 * 36e5
+  function banca(k, ora) {
+    const base = cache.get(lista(k));
+    return base?.lista.map((x) => sospendi(leggiEvento(x.id) ?? x, ora)) ?? [];
+  }
+  function ordina(u, d, ora) {
+    const { scelte, posta: posta2, chiave } = d;
+    const confermata = d.azione === "conferma";
+    const errore2 = (messaggio) => ({ messaggio });
+    if (!Array.isArray(scelte) || !scelte.length || scelte.length > 8 || new Set(scelte.map((x) => x?.evento)).size !== scelte.length || !posta2 || ![2, 4, 6].includes(posta2) || confermata && !codice(chiave))
+      return errore2("Richiesta non valida. Un solo esito per incontro.");
+    if (confermata && c.usata(u, chiave) !== void 0) {
+      const dati2 = db.prepare("SELECT dati FROM l2_pronostici WHERE utente=? AND chiave=?").get(u, chiave)?.dati;
+      const p2 = dati2 ? JSON.parse(String(dati2)) : void 0;
+      const v = p2?.righe ?? (p2 ? [p2] : []);
+      return errore2(
+        p2?.posta === posta2 && v.length === scelte.length && v.every(
+          (x, i) => x.evento === scelte[i]?.evento && x.inizio === scelte[i].inizio && x.quota === scelte[i].quota && x.segno === scelte[i].segno
+        ) ? "Pronostico già registrato. Controlla lo storico." : "Codice già utilizzato. Nessun nuovo addebito."
       );
-      const attesa = provider.simulato ? 1e4 : provider.crediti?.residui === 0 ? 36e5 : vicina ? 6e4 : dati2.some((e) => e.inizio > adesso) ? 9e5 : 36e5;
-      prossima = lettura + attesa;
-    } catch (e) {
-      blocco = e instanceof Limite ? e.motivo : "indisponibile";
-      prossima = tempo() + (e instanceof Limite ? e.attesa : 6e4);
     }
-    if (fermo) return;
-    const ora = tempo();
-    c.transazione(() => {
-      lista = dati2.map((r2) => {
-        const vecchio = leggiEvento(r2.id);
-        if (vecchio?.stato === "finale" || vecchio?.stato === "annullato") return vecchio;
-        const e = sospendi(r2, ora);
-        aggiorna.run(e.id, JSON.stringify(e));
-        return e;
+    if (c.pausa(u) > ora) return errore2("Pausa attiva.");
+    if (c.leggi(u) < posta2) return errore2("Saldo di prova insufficiente.");
+    const righe = [];
+    for (const x of scelte) {
+      if (!x || typeof x.lega !== "string" || !Object.hasOwn(leghe, x.lega) || !Object.values(mercati).flat().includes(x.segno))
+        return errore2("Selezione non valida.");
+      const e = banca(x.lega, ora).find((e2) => e2.id === x.evento);
+      if (!e) return errore2("Mercato chiuso.");
+      if (e.inizio !== x.inizio)
+        return errore2("Orario o quota cambiati. Seleziona e conferma di nuovo.");
+      const q = prezzo(e, x.segno);
+      if (!q || e.stato !== "aperto") return errore2("Mercato sospeso o partita iniziata.");
+      if (q.quota !== x.quota || x.fonte !== q.fonte)
+        return errore2("Orario o quota cambiati. Seleziona e conferma di nuovo.");
+      righe.push({
+        evento: e.id,
+        lega: x.lega,
+        inizio: e.inizio,
+        titolo: titolo(e),
+        stato: "in attesa",
+        segno: x.segno,
+        ...q
       });
-      liquida(ora);
-    });
-    const stato = statoFonte(lista);
-    if (stato !== ultimoStato) {
-      console.info("Sports Zone ·", stato);
-      ultimoStato = stato;
     }
-    if (provider.crediti) console.info("The Odds API · crediti", provider.crediti);
-    await conferma?.();
-  }
-  function sincronizza() {
-    if (inVolo) return inVolo;
-    if (tempo() < prossima || fermo) return Promise.resolve();
-    return inVolo = scarica().finally(() => {
-      inVolo = void 0;
-    });
-  }
-  function titolo(e) {
-    return e.casa + " – " + e.ospite;
-  }
-  function confermaSegno(u, p, ora) {
-    if (!p || !codice(p.chiave) || ![2, 4, 6].includes(p.posta) || !esiti.includes(p.segno))
-      return "Richiesta non valida.";
-    if (c.usata(u, p.chiave) !== void 0) {
-      const dati2 = db.prepare("SELECT dati FROM l2_pronostici WHERE utente=? AND chiave=?").get(u, p.chiave)?.dati;
-      const vecchio = dati2 ? JSON.parse(String(dati2)) : void 0;
-      if (!vecchio || vecchio.posta !== p.posta || vecchio.segno !== p.segno || vecchio.quota !== p.quota || vecchio.inizio !== p.inizio || vecchio.evento !== p.evento)
-        return "Codice già utilizzato. Nessun nuovo addebito.";
-      return "Pronostico già registrato. Controlla lo storico.";
-    }
-    if (c.pausa(u) > ora) return "Pausa attiva.";
-    const r2 = lista.find((x) => x.id === p.evento);
-    if (!r2) return "Mercato chiuso.";
-    const e = sospendi(r2, ora);
-    if (e.stato !== "aperto" || !e.quote) return "Mercato sospeso o partita iniziata.";
-    if (e.inizio !== p.inizio || e.quote[esiti.indexOf(p.segno)] !== p.quota)
-      return "Orario o quota cambiati. Seleziona e conferma di nuovo.";
-    if (c.leggi(u) < p.posta) return "Saldo di prova insufficiente.";
-    const s = {
-      chiave: p.chiave,
-      evento: e.id,
-      segno: p.segno,
-      quota: p.quota,
-      posta: p.posta,
-      inizio: e.inizio,
+    const totale2 = calcola(righe, posta2);
+    if (!Number.isSafeInteger(totale2.quota) || totale2.ritorno > 1e7)
+      return errore2("Ritorno massimo di prova 10.000.000 ZC.");
+    if (!confermata) return { preventivo: totale2 };
+    const p = {
+      ...righe[0],
+      chiave,
+      simulato: provider.simulato,
+      quota: totale2.quota,
+      posta: posta2,
+      righe,
       registrato: ora,
-      fonte: e.fonte,
-      titolo: titolo(e),
-      stato: "in attesa"
+      titolo: righe.length === 1 ? righe[0].titolo : "Multipla · " + righe.length
     };
-    registra.run(u, s.chiave, e.id, JSON.stringify(s));
-    c.movimento(u, p.chiave, "Serie A", p.posta, 0, s.titolo + " · " + p.segno, ora);
-    return "Pronostico registrato.";
+    registra.run(u, p.chiave, p.evento, JSON.stringify(p));
+    c.movimento(u, p.chiave, "Sport", posta2, 0, p.titolo, ora);
+    return { messaggio: "Pronostico registrato." };
   }
   return {
+    async verifica() {
+      if (fermo) return;
+      if (!provider.catalogo) {
+        console.info("PZ7 feed demo");
+        return;
+      }
+      disponibili = await provider.catalogo();
+      console.info("PZ7 catalogo attivo", disponibili.join(","));
+      if (!fermo && disponibili.includes("serieA") && !leggi.get("@sports2-verifica")) {
+        aggiorna.run("@sports2-verifica", JSON.stringify({ ora: tempo() }));
+        await conferma?.();
+        await aggiornaCache("serieA");
+        const evento = banca("serieA", tempo()).filter((e) => e.quote && e.stato === "aperto").sort((a, b2) => a.inizio - b2.inizio)[0]?.id;
+        if (evento && (provider.crediti?.residui ?? 0) > 40) {
+          for (const mercato2 of ["totals", "double_chance", "btts"]) {
+            if (fermo || (provider.crediti?.residui ?? 0) <= 40) break;
+            await aggiornaCache("serieA", "extra", {
+              azione: "extra",
+              lega: "serieA",
+              evento,
+              mercato: mercato2
+            });
+          }
+        }
+      }
+    },
     async consulta(u, p) {
-      await sincronizza();
+      const d = p, legacy = !(d && typeof d.azione === "string");
+      const k = legacy ? "serieA" : d.lega;
+      if (typeof k !== "string" || !Object.hasOwn(leghe, k) || fermo) throw Error();
+      const oraIn = tempo();
+      let key = lista(k), richiesta2;
+      if (legacy) {
+        await aggiornaCache(k);
+        const x = p;
+        if (x)
+          richiesta2 = {
+            azione: "conferma",
+            lega: k,
+            scelte: [
+              {
+                ...x,
+                lega: k,
+                fonte: banca(k, tempo()).find((e) => e.id === x.evento)?.fonte ?? ""
+              }
+            ],
+            chiave: x.chiave,
+            posta: x.posta
+          };
+      } else if (d.azione === "lista" || d.azione === "risultati") {
+        if (d.azione === "risultati") key = k + "/risultati";
+        if (!disponibili || disponibili.includes(k)) await aggiornaCache(k, d.azione);
+      } else if (d.azione === "extra") {
+        if (typeof d.mercato !== "string" || !Object.hasOwn(mercati, d.mercato) || d.mercato === "h2h" || !banca(k, oraIn).some((e) => e.id === d.evento && e.inizio > oraIn))
+          throw Error();
+        await aggiornaCache(k, "extra", d);
+      } else if (d.azione === "conferma" || d.azione === "preventivo") richiesta2 = d;
+      else if (d.azione !== "storico") throw Error();
       if (fermo) throw Error();
       const ora = tempo();
-      const messaggio = p === null ? void 0 : c.transazione(() => confermaSegno(u, p, ora));
-      const eventi = lista.map((e) => sospendi(e, ora)).sort((a, b2) => a.inizio - b2.inizio);
-      const risposta = {
+      const esito = richiesta2 ? c.transazione(() => ordina(u, richiesta2, ora)) : {};
+      const v = cache.get(key), blocco = (d?.azione === "extra" ? cache.get(k + "/" + d.evento + "/" + d.mercato)?.blocco : void 0) ?? v?.blocco;
+      const eventi = (d?.azione === "risultati" ? v?.lista ?? [] : banca(k, ora)).slice().sort((a, b2) => a.inizio - b2.inizio);
+      const statoFonte = blocco ?? (provider.simulato ? "demo" : eventi.some((e) => e.quote || e.prezzi?.length) ? "collegato" : provider.crediti?.residui === 0 ? "crediti" : !eventi.length ? "vuoto" : eventi.some((e) => e.scadute) ? "scadute" : "senza-quote");
+      if (richiesta2?.azione === "conferma") await conferma?.();
+      return {
         ora,
+        lega: k,
+        disponibili,
         simulato: provider.simulato,
-        statoFonte: statoFonte(eventi),
-        ultimaLettura: lettura,
-        prossimaLettura: prossima,
-        errore: blocco ? blocchi[blocco] : statoFonte(eventi) === "crediti" ? blocchi.crediti : "",
-        messaggio,
+        residui: provider.crediti?.residui,
+        statoFonte,
+        ultimaLettura: v?.lettura,
+        prossimaLettura: v?.prossima,
+        errore: blocco ? blocchi[blocco] : statoFonte === "crediti" ? blocchi.crediti : "",
+        ...esito,
         eventi,
         storico: miei.all(u).map((r2) => JSON.parse(String(r2.dati))),
         saldo: c.leggi(u),
         pausa: c.pausa(u)
       };
-      if (p !== null) await conferma?.();
-      return risposta;
     },
     async aggiorna() {
       if (fermo || !aperti.get()) return;
-      const ora = tempo();
-      if (pendenti.all().some((r2) => JSON.parse(String(r2.dati)).inizio <= ora)) await sincronizza();
+      const ora = tempo(), attese = /* @__PURE__ */ new Set();
+      for (const r2 of pendenti.all()) {
+        const p = JSON.parse(String(r2.dati));
+        for (const g of p.righe ?? [{ ...p, lega: "serieA" }])
+          if (g.stato === "in attesa" && g.inizio + (provider.catalogo ? 105 * 6e4 : 0) <= ora)
+            attese.add(g.lega);
+      }
+      for (const k of attese) await aggiornaCache(k, provider.catalogo ? "risultati" : void 0);
     },
     chiudi() {
       fermo = true;
@@ -2994,6 +3269,8 @@ function valida(v) {
     return esatte(o, ...base, "posta", "disciplina", "selezione", "finoA") && Number.isSafeInteger(o.finoA) && virtualeValido(o.disciplina, o.selezione, o.posta);
   if (o.tipo === "corsa" || o.tipo === "carta" || o.tipo === "resta" || o.tipo === "dividi" || o.tipo === "raddoppia" || o.tipo === "fine" || o.tipo === "apri" || o.tipo === "pausa")
     return esatte(o, ...base);
+  if (o.tipo === "lost")
+    return o.libro === true && esatte(o, ...base, "posta", "libro") && verificaPosta(o.posta, "libro");
   if (o.tipo === "khepri" && o.libro === true)
     return esatte(o, ...base, "posta", "libro") && verificaPosta(o.posta, "libro");
   if (!verificaPosta(
@@ -3177,17 +3454,17 @@ function muovi(s, m, ora, estrai) {
         };
         if (totale(nuova.tue) === 21) risolvi(nuova, estrai);
         s.turni.push(nuova);
-      } else if (m.tipo === "khepri" && m.libro) {
+      } else if ((m.tipo === "lost" || m.tipo === "khepri") && m.libro) {
         const rulli = Array.from({ length: 15 }, () => {
           let n = estrai(20);
           return libro.pesi.findIndex((p) => (n -= p) < 0);
         });
         s.turni.push({
-          punto: "khepri",
+          punto: m.tipo,
           posta: m.posta,
           data: ora,
           rulli,
-          ...pagina(rulli, m.posta)
+          ...m.tipo === "lost" ? codicePerduto(rulli, m.posta) : pagina(rulli, m.posta)
         });
       } else {
         const rulli = [estrai(5), estrai(5), estrai(5)];
@@ -3237,6 +3514,24 @@ function pagina(rulli, posta2) {
     }
   });
   return { libro: dati2, premio };
+}
+function codicePerduto(rulli, posta2) {
+  const base = pagina(rulli, posta2);
+  if (base.libro.scatter < 3) return base;
+  const griglia = rulli.slice(), espansi = [];
+  for (let i = 0; i < 5; i++)
+    if (rulli.slice(i * 3, i * 3 + 3).includes(5)) {
+      espansi.push(i);
+      griglia.fill(5, i * 3, i * 3 + 3);
+    }
+  const migliori = new Map(base.libro.linee.map((l) => [l.indice, l]));
+  for (const l of pagina(griglia, posta2).libro.linee)
+    if (l.premio > (migliori.get(l.indice)?.premio ?? 0)) migliori.set(l.indice, l);
+  const linee = [...migliori.values()].sort((a, b2) => a.indice - b2.indice);
+  return {
+    libro: { ...base.libro, espansi, linee },
+    premio: linee.reduce((s, l) => s + l.premio, base.libro.bonus)
+  };
 }
 
 // servizi/plaza/vault/singolo.ts
@@ -5048,6 +5343,7 @@ function istanze(server, {
     });
     chiusure.push(() => void io.close());
     if (sportL2) {
+      if (process.env.RENDER_SERVICE_NAME === "pz7-sala-prova-709c") void sportL2.verifica().catch(() => console.warn("PZ7 catalogo non raggiungibile"));
       const verifica2 = setInterval(() => {
         if (disponibile())
           void sportL2.aggiorna().catch(() => console.warn("Sincronizzazione esiti in attesa"));
@@ -5464,7 +5760,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2) {
     if (req.method !== "POST" || req.headers["content-type"] !== "application/json" || !token || !/^Bearer [A-Za-z0-9._-]{1,16384}$/.test(token))
       return fine(403);
     const n = Number(req.headers["content-length"]);
-    if (!Number.isInteger(n) || n < 1 || n > 1024) return fine(413);
+    if (!Number.isInteger(n) || n < 1 || n > (req.url === "/permesso/pronostici" ? 4096 : 1024)) return fine(413);
     if (Date.now() - avvio > 1e4) {
       avvio = Date.now();
       richieste = 0;
