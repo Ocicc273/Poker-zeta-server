@@ -25,10 +25,10 @@ export const base: Regole = {
 };
 export const giocatore = () => ({ id: randomUUID(), nome: 'Sara' });
 export const richiesta = () => randomUUID();
-export function ambiente(archivio?: Archivio) {
+export function ambiente(archivio?: Archivio, partecipanti = 6) {
   let ora = 0;
   const sala = new Lounge({ ora: () => ora, archivio });
-  const persone = Array.from({ length: 6 }, giocatore);
+  const persone = Array.from({ length: partecipanti }, giocatore);
   persone.forEach((p) => sala.presenza(p.id, true));
   const invia = (i: number, q: unknown) =>
     sala.invia(persone[i]!, { richiesta: richiesta(), ...(q as object) } as Richiesta);
@@ -218,3 +218,22 @@ test('Lounge · Sit & Go a posti pieni e torneo con avvio host, stack fisso e bu
     assert.equal(v(0).bb, t.bui[1]);
   }
 });
+
+for (const variante of ['holdem', 'omaha'] as const) {
+  test('Lounge · otto posti in ' + variante + ', carte private e nono ingresso rifiutato', async () => {
+    const { invia, v } = ambiente(undefined, 9);
+    const regole = { ...base, variante, numero: variante === 'holdem' ? 1 : 3, posti: 8 };
+    const id = await invia(0, { tipo: 'crea', regole, importo: 2000 });
+    for (let i = 1; i < 8; i++) await invia(i, { tipo: 'siedi', id, importo: 2000 + i * 100 });
+    await assert.rejects(invia(8, { tipo: 'siedi', id, importo: 2000 }));
+    for (let i = 0; i < 8; i++) await invia(i, { tipo: 'pronto', id });
+    await invia(0, { tipo: 'inizia', id });
+    for (let i = 0; i < 8; i++) {
+      const mano = v(i).mano!;
+      assert.equal(mano.players.length, 8);
+      const visibili = mano.players.filter(p => p.holeCards);
+      assert.equal(visibili.length, 1);
+      assert.equal(visibili[0]!.holeCards!.length, variante === 'holdem' ? 2 : 4);
+    }
+  });
+}
