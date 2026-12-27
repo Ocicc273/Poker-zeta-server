@@ -46,7 +46,9 @@ try{
  const naturale=prova(z,'laterali',{...p,chiave:randomUUID()})
  assert(naturale.ok&&naturale.stato.bancoFinoA)
  assert.equal(naturale.stato.turni[0].premio,0)
- assert.equal(naturale.stato.punti,saldo-104)
+ // K, A e 3 sono tutti picche. La sola laterale colore paga 2 × 6 subito.
+ assert.equal(naturale.stato.turni[0].lati.trio,12)
+ assert.equal(naturale.stato.punti,saldo-104+12)
  assert.equal(naturale.stato.turni[0].esito,'in corso')
  const q=randomUUID(),x={posta:1000,chiave:randomUUID(),versione:0}
  const v=prova(q,'eclisse',x)

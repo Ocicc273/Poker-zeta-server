@@ -173,17 +173,14 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  return async function aggiorna(){
    const now=Date.now()
    const passato=k.get('stato')
-   if(attivo||!chiave||now<(passato?.prossimo??0)&&!(passato?.errore&&!k.get('diag2')))return
-   if(passato?.errore&&!k.get('diag2')){
-     console.info('PZ4 precedente',passato.msg);k.put('diag2',true)
-   }
+   if(attivo||!chiave||now<(passato?.prossimo??0))return
    attivo=true
    try{
     let stato:{msg:string;intervallo:number;errore?:boolean}
     try{stato=await lavoro(now)}catch(e){
      const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Limite per minuto|Limite giornaliero|Accesso non autorizzato|Chiave rifiutata|Parametro rifiutato|Restrizione del piano|Servizio indisponibile|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
      if(richiedi===fetch)console.info("PZ4 avviso",msg,e instanceof TypeError?"tipo":e instanceof SyntaxError?"formato":e instanceof Error&&e.name==="TimeoutError"?"timeout":"risposta")
-     stato={msg,errore:true,intervallo:msg==='Budget sospeso'?ora:2*ora}
+     stato={msg,errore:true,intervallo:/Chiave|autorizzato|giornaliero|HTTP 40[13]/.test(msg)?giorno:msg==='Budget sospeso'?ora:2*ora}
     }
     const a=k.get('archivio')
     k.put('stato',{...stato,ultimo:now,prossimo:now+stato.intervallo})
