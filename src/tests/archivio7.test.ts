@@ -372,13 +372,28 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
           () => sedi[0].ultimo()?.io === prima.io,
           'Recupero posto',
         );
+        if (tavolo.startsWith("roulette")) {
+          await attendi(()=>sedi.every(v=>v.ultimo()?.fase==="ruota"),"Inizio rotazione",17000);
+          const ruota=sedi[0].ultimo();
+          assert.equal(ruota.scade-ruota.inizio,3000)
+          assert.equal(ruota.uscito,undefined)
+          assert.equal(ruota.posti.find((p:any)=>p.posto===prima.io).punti,prima.posti.find((p:any)=>p.posto===prima.io).punti-2)
+          sedi[0].s.close();
+          sedi[0] = canale(a, "tavoli-l2", {
+            ...(await abito(a,"tavolo-z",200,"vault")),
+            tavolo
+          });
+          await attendi(()=>sedi[0].ultimo()?.fase==="ruota","Recupero durante rotazione",2500)
+          assert.equal(sedi[0].ultimo().bersaglio,ruota.bersaglio)
+          assert.equal(sedi[0].ultimo().scade,ruota.scade)
+        }
         await attendi(
           () =>
             sedi.every((v) =>
               ['turno', 'risultati'].includes(v.ultimo()?.fase),
             ),
           'Scadenza tavolo',
-          16000,
+          21000,
         );
         if (
           tavolo.startsWith('blackjack') &&

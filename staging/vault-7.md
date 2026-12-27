@@ -13,3 +13,9 @@ Per tornare a 8b1b459, interrompere gli ingressi, attendere il saldo dei turni a
 Solo il server legge `THE_ODDS_API_KEY`. Quando manca, la fonte è il calendario dimostrativo. Per la verifica esterna servono accesso agli endpoint Serie A odds e scores e diritti d’uso. Non stampare URL delle richieste. Il log riporta solo i contatori di consumo. L’aggiornamento avviene a richiesta o con esiti pendenti, con una cache comune di 60 secondi. Una lettura completa può costare tre crediti del provider. Non attivare con una chiave reale senza pianificare la quota.
 
 Verifiche locali su database effimero isolato con `TEST_PG7`, `PGLITE_MODULE` e `MTT_MIGRATION`. Lasciare assente la chiave sportiva nei test.
+
+## Tavoli mobili L2
+
+La puntata singola a blackjack apre la mano nella stessa transazione. Una roulette preparata da soli resta modificabile fino a Conferma, con restituzione sul comando Alzati o dopo 45 secondi di assenza. Nei gruppi il server congela i partecipanti all'apertura. La fase ruota conserva bersaglio e scadenza per tre secondi senza liquidazione. Soltanto il passaggio a risultati scrive esito, accrediti e cronologia. La variante khepri con libro usa un unico movimento per venti linee. Le prove usano solo prova_credito.
+
+Nessun nuovo DDL. Prima del ritorno a codex/rollback-vault-708c1ee chiudere gli ingressi, aspettare i giri aperti e cancellare i tappeti individuali non confermati. Verificare la replica e conservare l'archivio corrente. Ripristinare anche il client codex/rollback-vault-4c06f30. La vecchia interfaccia non interpreta le griglie libro, quindi mantenere la nuova lettura dello storico se sono già presenti.
