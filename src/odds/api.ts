@@ -63,6 +63,7 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
   k.put('budget',b)
   if(!r.ok)throw Error('HTTP '+r.status)
   const v=await r.json()
+  if(richiedi===fetch)console.info("PZ4 fonte",path.split('?')[0],r.status,b.residue,Object.keys(v.errors??{}).length)
   if(Object.keys(v.errors??{}).length){
    const msg=JSON.stringify(v.errors),anni=msg.match(/\b20\d\d\b/g)?.map(Number)
    if(/plan|season/i.test(msg)&&anni?.length){
@@ -75,9 +76,10 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  }
  async function lavoro(oraMs:number){
   const stato=k.get('piano')
-  if(!stato||oraMs>=stato.letto+giorno){
+  if(!stato||!stato.free||oraMs>=stato.letto+giorno){
     const p=await get('status','diagnostica')
-    const free=String(p.subscription?.plan).toLowerCase()==='free'&&p.subscription?.active===true
+    const free=String(p.subscription?.plan).toLowerCase()==='free'&&['true','1'].includes(String(p.subscription?.active).toLowerCase())
+    if(richiedi===fetch)console.info("PZ4 piano",free,typeof p.subscription?.active,Number(p.requests?.limit_day))
     const limite=Number(p.requests?.limit_day),residuo=limite-Number(p.requests?.current)
     const b=k.get('budget');b.residue=Number.isFinite(residuo)?Math.min(b.residue,residuo):0;k.put('budget',b)
     k.put('piano',{free,letto:oraMs,limite})
@@ -159,12 +161,17 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
  }
  return async function aggiorna(){
    const now=Date.now()
-   if(attivo||!chiave||now<(k.get('stato')?.prossimo??0))return
+   const passato=k.get('stato')
+   if(attivo||!chiave||now<(passato?.prossimo??0)&&!(passato?.errore&&!k.get('recover1')))return
+   if(passato?.errore&&!k.get('recover1')){
+     console.info('PZ4 precedente',passato.msg);k.put('recover1',true)
+   }
    attivo=true
    try{
     let stato:{msg:string;intervallo:number;errore?:boolean}
     try{stato=await lavoro(now)}catch(e){
      const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
+     if(richiedi===fetch)console.info("PZ4 avviso",msg,e instanceof TypeError?"tipo":e instanceof SyntaxError?"formato":e instanceof Error&&e.name==="TimeoutError"?"timeout":"risposta")
      stato={msg,errore:true,intervallo:msg==='Budget sospeso'?ora:2*ora}
     }
     const a=k.get('archivio')

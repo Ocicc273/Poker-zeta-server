@@ -151,7 +151,20 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
     const q=prezzi(e,t)
     base.eventi.push({...e,versione:q?.v,mercati:q?.righe.filter(x=>d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
   }
-  const archivio=arch?{anno:arch.anno,nome:arch.nome,n:arch.partite.length,ultime:arch.partite.slice(-12).reverse(),report:arch.report}:undefined
+  let analisi, classifica
+  if(arch?.partite?.length){
+   const gare=arch.partite as Gara[]
+   const campione=gare.find(p=>p.id===d?.passata)
+   if(campione){
+    const tasso=stima(gare,campione.casa,campione.ospite,campione.inizio)
+    if(tasso)analisi={partita:campione,campione:tasso.campione,righe:prezza(tasso).map(({id,gruppo,nome,quota})=>({id,gruppo,nome,quota}))}
+   }
+   const squadre=new Map<string,number>()
+   for(const p of gare)for(const [team,diff] of [[p.casa,p.a-p.b],[p.ospite,p.b-p.a]] as const)
+     squadre.set(team,(squadre.get(team)??0)+(diff>0?3:diff===0?1:0))
+   classifica=[...squadre.entries()].sort((a,b)=>b[1]-a[1])
+  }
+  const archivio=arch?{analisi,classifica,anno:arch.anno,nome:arch.nome,n:arch.partite.length,ultime:[...arch.partite].sort((a:Gara,b:Gara)=>b.inizio-a.inizio).slice(0,12),report:arch.report}:undefined
   return {...base,...risposta,archivio}
  }
  async function ciclo(){
