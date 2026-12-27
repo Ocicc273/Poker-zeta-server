@@ -301,6 +301,31 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         () => attivo.ultimo().revisione > prima,
         'Turno sincronizzato',
       );
+      // A differenza della sola riapertura del socket, qui perdiamo
+      // tutto il processo. PG17 rilegge l'archivio privato da zero.
+      await attendi(
+        () => gioco.every(c => c.ultimo().revisione > prima), 'Fold comunicato ai tre posti',
+      );
+      const primaDelRiavvio = gioco.map(c=>c.ultimo());
+      for (const c of gioco) c.s.close();
+      await b.ferma();
+      await b.avvia();
+      const ripresi = amici.map(u=>canale(u, '', { tris: entra }));
+      await attendi(()=>ripresi.every(c=>!!c.ultimo()?.view),'Twister recuperato');
+      for (const [i,c] of ripresi.entries()) {
+        const ora = c.ultimo(), ex = primaDelRiavvio[i];
+        assert.equal(ora.round,ex.round);
+        assert.equal(ora.quota,ex.quota);
+        assert.equal(ora.banco,8);
+        assert.equal(ora.view.handId,ex.view.handId);
+        assert.ok(ora.revisione > ex.revisione);
+        assert.equal(ora.view.toActPlayerId,ex.view.toActPlayerId);
+        assert.ok(ora.view.turnMillisLeft < ex.view.turnMillisLeft);
+        assert.deepEqual(ora.view.players,ex.view.players);
+        assert.equal(ora.view.players.filter((p:any)=>p.holeCards).length,1);
+        assert.ok(!JSON.stringify(ora).includes('"deck"'));
+        c.s.close();
+      }
       for (const tavolo of ['roulette1', 'blackjack2']) {
         const sedi = await Promise.all(
           amici.map(async (u) =>

@@ -134,6 +134,7 @@ io.on('connection', (socket) => {
 
 await canale.avvia();
 await copia?.avvia();
+tris?.riprendi();
 // I due motori Socket.IO ricevono soltanto i propri upgrade, così nessuno
 // dei due può chiudere per errore una connessione in corso sull’altro.
 const porta = mondo ? createServer((req, res) => http.emit('request', req, res)) : http;

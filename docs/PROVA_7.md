@@ -37,3 +37,9 @@ All'accesso alla Lounge o a Twister il servizio di prova recupera il modello aut
 ### L2 con punti di prova
 
 Il modulo generato dal client 3dbe629 condivide il controllo delle 157 zone europee e delle azioni di Blackjack tra il tavolo comune e la partita individuale. Le prove singole mantengono lo storico senza migrazioni. I campi aggiuntivi delle due mani sono facoltativi per gli archivi precedenti. La stessa chiave di operazione restituisce il risultato del turno esistente e non può generare una seconda liquidazione.
+
+### Ripresa dei tre posti Twister
+
+Il processo integrato di prova salva unicamente i tris che hanno tre partecipanti. La tabella additiva `ripresa_tris_prova` nello stesso archivio riservato della Plaza conserva il mazzo, gli stack, gli esclusi, la revisione e le scadenze assolute. Il servizio recupera prima di accettare connessioni e invia a ogni utente solo la sua vista. Un riavvio controllato attende la replica PostgreSQL. Per un arresto improvviso resta il limite della replica periodica del nodo, normalmente 1,5 s fra salvataggi.
+
+La rimozione dello stato attivo e le tre registrazioni in `premi_tris_prova` avvengono in una sola transazione. La coda incompleta si ricostituisce all'accesso. Le partite con bot restano separate. La prova copre anche la ruota interrotta, la validazione di carte e stack, il flop e la pausa prima della mano successiva.

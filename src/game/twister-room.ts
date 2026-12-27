@@ -1,3 +1,4 @@
+import { runOutForcedAllIn } from '../engine/hand-state.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Tavolo Twister
@@ -138,6 +139,19 @@ export interface TwisterResult {
   residuo: number;
 }
 
+// Esclusivamente interno al server. Non fa parte di TableView o del
+// protocollo Socket.IO. Il mazzo resta nel deposito privato della prova.
+export type RipresaTwister = {
+  mano: HandState | null;
+  azioni: ActionLogEntry[];
+  bottone: number;
+  concluse: number;
+  livello: number;
+  eliminati: string[];
+  scadenza: number | null;
+  prossima: number | null;
+};
+
 export interface TwisterRoomOptions {
   ospiti?:[{playerId:string;name:string;seat:1},{playerId:string;name:string;seat:2}];
   roomId: string;
@@ -184,6 +198,7 @@ export class TwisterRoom {
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private turnDeadline: number | null = null;
+  private prossima: number | null = null;
   private nextHandTimer: ReturnType<typeof setTimeout> | null = null;
 
   private closed = false;
@@ -227,6 +242,56 @@ export class TwisterRoom {
       clearTimeout(this.nextHandTimer);
       this.nextHandTimer = null;
     }
+  }
+
+  // Solo per i tavoli a tre umani. I tempi sono assoluti. Ricollegarsi
+  // durante la ruota o nel mezzo di un turno non riavvia nessun conto.
+  puntoRipresa(): RipresaTwister {
+    if (!this.condivisa || this.closed) throw Error('Partita non recuperabile');
+    return {
+      mano: this.state,
+      azioni: this.log,
+      bottone: this.dealerSeat,
+      concluse: this.handsPlayed,
+      livello: this.blindLevel,
+      eliminati: this.eliminati,
+      scadenza: this.turnDeadline,
+      prossima: this.prossima,
+    };
+  }
+
+  riprendi(q: RipresaTwister): void {
+    if (!this.condivisa || this.closed || this.state || this.finita) throw Error('Ripresa non ammessa');
+    this.blindLevel = q.livello;
+    this.handsPlayed = q.concluse;
+    this.dealerSeat = q.bottone;
+    this.log = q.azioni;
+    this.logId = q.azioni.at(-1)?.id ?? 0;
+    this.eliminati = q.eliminati;
+    this.state = q.mano;
+    const h = this.state;
+    if (h) {
+      const finita = isHandComplete(h);
+      const attese = Math.min(BLINDS.length - 1,Math.floor((q.concluse - Number(finita))/SALITA_OGNI));
+      if (q.livello !== attese || h.config.blinds.bigBlind !== this.config.blinds.bigBlind ||
+          h.config.blinds.smallBlind !== this.config.blinds.smallBlind || h.config.blinds.ante !== 0 ||
+          h.config.structure !== 'no-limit' || h.config.maxSeats !== TWISTER_SEATS ||
+          h.config.variant === 'omaha') throw Error('Livello Twister non coerente');
+      for (const id of this.seats.keys()) {
+        const p=h.players.find(v=>v.playerId===id);
+        const fiches=p ? p.stack+(finita ? 0 : p.committedTotal) : 0;
+        if ((fiches === 0) !== this.eliminati.includes(id)) throw Error('Eliminazioni non coerenti');
+        this.chips.set(id,fiches);
+      }
+      this.folded = new Set(h.players.filter(p=>p.status===PlayerStatus.Folded).map(p=>p.playerId));
+      if (finita && this.decisa()) {
+        this.concludi();
+        return;
+      }
+      if (finita) this.programmaMano(q.prossima!);
+      else this.turnDeadline = q.scadenza;
+    }
+    this.broadcast();
   }
 
   resendState(): void {
@@ -314,6 +379,12 @@ export class TwisterRoom {
       return;
     }
 
+    if (this.condivisa) {
+      // Un buio può esaurire anche l'ultimo stack attivo. Non aspettare
+      // un'azione che nessun giocatore potrebbe inviare.
+      this.registra(runOutForcedAllIn(this.state));
+      return;
+    }
     this.broadcast();
     this.scheduleBotTurn();
   }
@@ -362,6 +433,10 @@ export class TwisterRoom {
     if (type === ActionType.Fold) this.folded.add(playerId);
 
     if(this.condivisa)this.clearTurnTimer();
+    this.registra(next);
+  }
+
+  private registra(next: HandState): void {
     this.state = next;
 
     // NESSUN RAKE qui: il margine del formato sta nella tabella dei
@@ -392,13 +467,19 @@ export class TwisterRoom {
         return;
       }
 
-      this.nextHandTimer = setTimeout(() => {
-        this.nextHandTimer = null;
-        this.avviaMano();
-      }, NEXT_HAND_MS);
+      this.programmaMano(Date.now() + NEXT_HAND_MS);
     }
 
     this.broadcast();
+  }
+
+  private programmaMano(quando: number): void {
+    this.prossima = quando;
+    this.nextHandTimer = setTimeout(() => {
+      this.nextHandTimer = null;
+      this.prossima = null;
+      this.avviaMano();
+    }, Math.max(0, Math.min(NEXT_HAND_MS, quando - Date.now())));
   }
 
   /* ── Fine partita ──────────────────────────────────────── */
@@ -484,11 +565,14 @@ export class TwisterRoom {
     }
     if (this.turnTimer !== null) return;
 
-    this.turnDeadline = Date.now() + TURN_MS;
+    const ora = Date.now();
+    const residuo = this.condivisa && this.turnDeadline !== null ?
+      Math.max(0, Math.min(TURN_MS,this.turnDeadline - ora)) : TURN_MS;
+    this.turnDeadline = ora + residuo;
     this.turnTimer = setTimeout(() => {
       this.turnTimer = null;
       this.scadutoIlTurno();
-    }, TURN_MS);
+    }, residuo);
   }
 
   private scadutoIlTurno(): void {
