@@ -57,7 +57,11 @@ export async function remoto7(url: string, locale: boolean) {
       await pg.query('SELECT pg_advisory_lock(7726707)');
     }
     await pg.query('LISTEN pz7_trasferimento');
+    // Durante un passaggio Render può riavviare il vecchio processo prima
+    // del primo health check del successore. Il lock resta esclusivo.
+    const stabilizzato = Date.now() + (process.env.RENDER_SERVICE_NAME === 'pz7-sala-prova-709c' && !lock.rows[0].preso ? 20000 : 0);
     pg.on('notification', () => {
+      if (Date.now() < stabilizzato) return;
       if (attivo && !termina) {
         termina = true;
         process.kill(process.pid, 'SIGTERM');
