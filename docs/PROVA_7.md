@@ -43,3 +43,7 @@ Il modulo generato dal client 3dbe629 condivide il controllo delle 157 zone euro
 Il processo integrato di prova salva unicamente i tris che hanno tre partecipanti. La tabella additiva `ripresa_tris_prova` nello stesso archivio riservato della Plaza conserva il mazzo, gli stack, gli esclusi, la revisione e le scadenze assolute. Il servizio recupera prima di accettare connessioni e invia a ogni utente solo la sua vista. Un riavvio controllato attende la replica PostgreSQL. Per un arresto improvviso resta il limite della replica periodica del nodo, normalmente 1,5 s fra salvataggi.
 
 La rimozione dello stato attivo e le tre registrazioni in `premi_tris_prova` avvengono in una sola transazione. La coda incompleta si ricostituisce all'accesso. Le partite con bot restano separate. La prova copre anche la ruota interrotta, la validazione di carte e stack, il flop e la pausa prima della mano successiva.
+
+### Sedute della Poker Lounge
+
+I due tavoli Twister di L1 utilizzano le poltrone 0, 3 e 5. Il percorso del server segue le tre sagome visibili, compresi i passaggi liberi ai lati. La mappa in `staging/pavimenti.json` proviene dalla scena del client e non cambia i posti logici o i dati delle partite salvate.
