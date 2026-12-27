@@ -1,7 +1,8 @@
+import {garaPZ,fontePZ,risultatoPZ,lavagna,palinsesto,type EventoPZ} from './virtuali.js'
 import {alternativa,listinoOA} from './alternativa.js'
 import {riserva} from './scelta.js'
 import { DatabaseSync } from 'node:sqlite'
-import {createHmac,createHash} from 'node:crypto'
+import {createHmac,createHash,randomBytes} from 'node:crypto'
 import {VERSIONE,stima,prezza,esito,type Gara,type Riga} from './modello.js'
 import {sincronizzatore,type Evento,type KV} from './api.js'
 
@@ -32,6 +33,13 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  const memo=new Map<string,any>()
  const k:KV={get(key){if(!memo.has(key))memo.set(key,JSON.parse(String(get.get(key)?.d??'null')));return memo.get(key)},
   put(key,v){set.run(key,JSON.stringify(v));memo.set(key,v)},salva}
+ const seed=k.get('vp1-seme')??randomBytes(32).toString('hex')
+ if(!k.get('vp1-seme'))k.put('vp1-seme',seed)
+ let turno=-1,cal:ReturnType<typeof palinsesto>|undefined
+ function virtuali(t:number){
+  if(!cal||Math.floor(t/60000)!==turno){cal=palinsesto(t,seed);turno=Math.floor(t/60000)}
+  return cal
+ }
  const storico=db.prepare('SELECT d FROM pz4_schede WHERE u=? ORDER BY rowid DESC LIMIT 25 OFFSET ?')
  const pendenti=db.prepare('SELECT u,d FROM pz4_schede WHERE aperta=1')
  const una=db.prepare('SELECT d FROM pz4_schede WHERE u=? AND id=?')
@@ -40,7 +48,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  const saldo=db.prepare('UPDATE prova_credito SET saldo=saldo-?+?,revisione=revisione+1 WHERE utente=? AND saldo>=? AND saldo<=? RETURNING saldo')
  const libro=db.prepare('INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)')
  const versione=db.prepare('INSERT OR IGNORE INTO pz4_revisioni VALUES(?,?)')
- const attese=()=>[...new Set(pendenti.all().flatMap(r=>(JSON.parse(String(r.d)) as Schedina).righe.map(g=>g.evento)))]
+ const attese=()=>[...new Set(pendenti.all().flatMap(r=>(JSON.parse(String(r.d)) as Schedina).righe.map(g=>g.evento).filter(id=>!id.startsWith('vp1:'))))]
  const aut=sincronizzatore(k,attese,chiave)
  const oa=alternativa(k,riserva(),attese)
  const riservata=()=>process.env.PZ_SPORT_SOURCE==='odds-api'||!chiave||!!k.get('restrizione')||!!k.get('stato')?.errore
@@ -57,6 +65,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  function archiviate():Evento[]{return k.get('oaGare')??[]}
  function mercato(){return riservata()?archiviate():eventi()}
  function valido(e:Evento,t:number){
+   if(e.fonte===fontePZ)return e.inizio>t&&e.inizio<=t+720000
    const stato=k.get('stato')
    if(e.fonte==='The Odds API')return riservata()&&!k.get('oa')?.errore&&listinoOA(e,t).length===3
    return !riservata()&&!!chiave&&!!stato&&!stato.errore&&!k.get('restrizione')&&e.stato==='Programmato'&&e.inizio>t&&e.letto+7*ora>t&&e.inizio<=t+7*24*ora
@@ -65,6 +74,10 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  let precedenti:Evento[]=[]
  function prezzi(e:Evento,t:number){
    if(!valido(e,t))return
+   if(e.fonte===fontePZ){
+     const righe=lavagna(e as EventoPZ),d=JSON.stringify({tipo:"vp1",id:e.id,righe}),v=hash(d)
+     return {v,d,righe}
+   }
    if(e.esterno){
      const righe=listinoOA(e,t),d=JSON.stringify({id:e.id,inizio:e.inizio,fonte:e.fonte,quote:e.esterno})
      const v=hash(d)
@@ -90,9 +103,9 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    const u=String(p.u),s=JSON.parse(String(p.d)) as Schedina
    let cambiata=false
    for(const g of s.righe){
-    const e=m.get(g.evento)
+    const e=m.get(g.evento)??garaPZ(g.evento,oraMs,seed)
     const annullata=e?.stato==='Annullato'||(e?.stato==='Programmato'&&e.inizio!==g.inizio)
-    const v=annullata?0:e?.verificato&&e.gol?esito(g.mercato,e.gol):null
+    const v=annullata?0:e?.fonte===fontePZ?risultatoPZ(e as EventoPZ,g.mercato):e?.verificato&&e.gol?esito(g.mercato,e.gol):null
     const es=v??(oraMs>=g.inizio+72*ora?0:undefined)
     const stato=es===undefined?e?.stato==='Terminato'?'In verifica':e?.stato??'In verifica':['Persa','Metà persa','Rimborso','Metà vinta','Vinta'][es+2]
     if(g.esito!==es||g.stato!==stato){g.esito=es;g.stato=stato;cambiata=true}
@@ -106,6 +119,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   return modifiche
  }
  function ordine(u:string,d:any,t:number){
+   const disponibili=d.virtuali===true?virtuali(t).eventi:mercato()
    const r:RigaPresa[]=d.righe
    if(!Array.isArray(r)||!r.length||r.length>10||new Set(r.map(x=>x?.evento)).size!==r.length||
       ![2,4,6].includes(d.posta)||typeof d.id!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(d.id))throw Error('Seleziona da 1 a 10 incontri distinti e un importo valido.')
@@ -120,7 +134,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    if(cassa.pausa(u)>t)throw Error('Pausa attiva.')
    if(d.posta>cassa.leggi(u))throw Error('Saldo insufficiente.')
    const righe=r.map(x=>{
-     const e=mercato().find(g=>g.id===x?.evento)
+     const e=disponibili.find(g=>g.id===x?.evento)
      if(!e||!valido(e,t)||e.inizio!==x.inizio)throw Error('Evento sospeso, iniziato o spostato.')
      const p=prezzi(e,t),q=p?.righe.find(z=>z.id===x.mercato)
      if(!p||!q||x.versione!==p.v||q.quota!==x.quota)throw Error('Coefficiente cambiato. Seleziona nuovamente.')
@@ -130,15 +144,16 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    if(d.azione==='calcola')return {preventivo:s}
    if(d.consenso!==true||d.lordo!==s.lordo)throw Error('Rivedi la schedina.')
    transazione(()=>{
-    if(righe.some(g=>!valido(mercato().find(e=>e.id===g.evento)!,tempo())))throw Error('Evento chiuso.')
-    for(const g of righe)versione.run(g.versione,listini.get(g.evento)!.d)
+    if(righe.some(g=>!valido(disponibili.find(e=>e.id===g.evento)!,tempo())))throw Error('Evento chiuso.')
+    for(const g of righe)versione.run(g.versione,prezzi(disponibili.find(e=>e.id===g.evento)!,t)!.d)
     scrivi.run(u,d.id,JSON.stringify(s));movimento(u,d.id,s.posta,0,t)
    })
    return {ricevuta:s}
  }
  async function consulta(u:string,d:any){
   const t=tempo(),azione=d?.azione
-  const chi=hash(['bozza',u]),stato=k.get('stato'),arch=k.get('archivio')
+  const vp=d?.virtuali===true?virtuali(t):undefined
+  const chi=hash([vp?'vp1':'bozza',u]),stato=k.get('stato'),arch=k.get('archivio')
   const base={motore:VERSIONE,ora:t,account:chi,saldo:cassa.leggi(u),pausa:cassa.pausa(u),amministratore:!!admin&&u===admin,
    fonte:chiave?stato?.msg??'Sincronizzazione in corso':'API-Football non configurata',ultimo:stato?.ultimo,
    anni:k.get('restrizione'),eventi:[] as any[],storico:[] as Schedina[]}
@@ -154,6 +169,11 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
     cache:eventi().length,attesa:pendenti.all().length,attive:[...new Set(mercato().filter(e=>valido(e,t)).map(e=>e.lega))],
     sospesi:'Sequenza reti, cartellini, angoli, tiri, giocatori e marcatori richiedono dati e modelli dedicati.'}}
   }
+  if(vp){
+   base.fonte="Simulazione PZ · eventi interni, nessun fornitore esterno"
+   base.ultimo=t;base.anni=undefined
+   if(aggiornaSchede())await salva()
+  }
   let risposta={}
   if(azione==='calcola'||azione==='conferma'){
    try{risposta=ordine(u,d,t)}catch(e){
@@ -165,12 +185,13 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   }
   const pagina=Number.isSafeInteger(d?.pagina)&&d.pagina>=0&&d.pagina<100000?d.pagina:0
   base.storico=storico.all(u,pagina*25).map(r=>JSON.parse(String(r.d)))
-  const lista=mercato().filter(e=>e.inizio>=t-7*24*ora&&e.inizio<=t+7*24*ora).sort((a,b)=>a.inizio-b.inizio)
+  const lista=(vp?.eventi??mercato()).filter(e=>e.inizio>=t-7*24*ora&&e.inizio<=t+7*24*ora).sort((a,b)=>a.inizio-b.inizio)
   for(const e of lista){
     const q=prezzi(e,t)
     const {esterno,...pubblico}=e
-    base.eventi.push({...pubblico,aggiornato:esterno?.aggiornato,versione:q?.v,mercati:q?.righe.filter(x=>d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
+    base.eventi.push({...pubblico,aggiornato:esterno?.aggiornato,versione:q?.v,mercati:q?.righe.filter(x=>vp||d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
   }
+  if(vp)return {...base,...risposta,classifiche:vp.classifica}
   let analisi, classifica
   if(arch?.partite?.length){
    const gare=arch.partite as Gara[]
