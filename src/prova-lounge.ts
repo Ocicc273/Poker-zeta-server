@@ -62,7 +62,7 @@ const http = createServer((req, res) => {
         valuta: 'fiches',
         pronto: disponibile,
         ...(cartellaProva && { archivio: true }),
-        ...(simulazioni && mondo && { vault: true, versione: "SL2.1 PZ4 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
+        ...(simulazioni && mondo && { vault: true, versione: "PZ5 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
       }),
     );
     return;
@@ -145,7 +145,7 @@ if(simulazioni && cartellaProva && copia && mondo?.chiudi.individuale && process
 }
 let fermaPz: (()=>Promise<void>)|undefined
 if (simulazioni && cartellaProva && copia && mondo?.chiudi.sportL2 && mondo.chiudi.cassa &&
-    process.env.RENDER_SERVICE_NAME==='pz7-sala-prova-709c' && process.env.PZ_SPORT_SOURCE!=='odds-api') {
+    process.env.RENDER_SERVICE_NAME==='pz7-sala-prova-709c') {
  const {collega}=await import('./odds/servizio.js')
  fermaPz=collega(mondo.chiudi.sportL2,mondo.chiudi.cassa,cartellaProva,copia.conferma)
  console.info('PZ4 motore attivo',!!process.env.API_FOOTBALL_KEY?.trim(),!!process.env.PZ_ADMIN_USER_ID)

@@ -46,7 +46,8 @@ export async function verifica(){
  assert.equal(chiamate,1)
  // Un solo rinnovo dopo il cambio di trasporto, nessuna richiesta per utente, neanche dopo riapertura.
  cache.clear()
- kv.put('stato',{msg:'Chiave rifiutata',prossimo:Date.now()+3600000})
+ kv.put('stato',{msg:'Chiave rifiutata',errore:true,prossimo:Date.now()+3600000})
+ kv.put('profiloHTTP','api-sports-v3-diretto')
  let tentativi=0
  const rifiuto:typeof fetch=async(_input,init)=>{
    tentativi++

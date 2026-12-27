@@ -22,7 +22,7 @@ export function scegli(catalogo:any[]){
  }).sort((a,b)=>a.ordine-b.ordine)
 }
 type Lega=ReturnType<typeof scegli>[number]
-export type Evento={id:string;lega:number;stagione:number;campionato:string;paese:string;casa:string;ospite:string;inizio:number;stato:string;letto:number;verificato?:number;gol?:Gara;live?:string}
+export type Evento={id:string;lega:number;stagione:number;campionato:string;paese:string;casa:string;ospite:string;inizio:number;stato:string;letto:number;verificato?:number;gol?:Gara;live?:string;fonte?:string;esterno?:{origine:string;aggiornato:number;scade:number;prezzi:number[]}}
 export function normalizza(g:any,c:Lega,letto:number,prima?:Evento):Evento|null{
  const f=g.fixture,t=g.teams
  if(g.league?.id!==c.id||g.league?.season!==c.stagione||!Number.isSafeInteger(f?.id)||!Number.isSafeInteger(f.timestamp)||!t?.home?.name||!t.away?.name)return null
@@ -61,17 +61,17 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
   const rimaste=r.headers.get('x-ratelimit-requests-remaining')
   if(rimaste!==null&&Number.isInteger(Number(rimaste)))b.residue=Math.min(b.residue,Number(rimaste))
   k.put('budget',b)
-  if(!r.ok)throw Error('HTTP '+r.status)
+  if(!r.ok)throw Error(r.status===429?'Limite per minuto':r.status===401?'Chiave rifiutata':r.status===403?'Accesso non autorizzato':'HTTP '+r.status)
   const v=await r.json()
   if(richiedi===fetch)console.info("PZ4 fonte",path.split('?')[0],r.status,b.residue,Object.keys(v.errors??{}).length)
   if(Object.keys(v.errors??{}).length){
-   const msg=JSON.stringify(v.errors),anni=msg.match(/\b20\d\d\b/g)?.map(Number)
+   const msg=Object.values(v.errors).map(String).join(' '),anni=msg.match(/\b20\d\d\b/g)?.map(Number)
    const categorie=[
      [/too many|rate.?limit|per minute/i,'Limite per minuto'],
      [/quota|daily|per day|for the day/i,'Limite giornaliero'],
-     [/allow|whitelist|not authorized|forbidden|blocked/i,'Accesso non autorizzato'],
+     [/whitelist|not authorized|forbidden|blocked|not allowed|ip address|suspended/i,'Accesso non autorizzato'],
      [/missing|not sent|not provided/i,'Autenticazione mancante'],
-     [/token|api.?key|application key|suspended|invalid key/i,'Chiave rifiutata'],
+     [/invalid.{0,30}(?:key|token)|(?:key|token).{0,30}(?:invalid|not valid|incorrect)|invalid key/i,'Chiave rifiutata'],
      [/endpoint|parameter|field|invalid request/i,'Parametro rifiutato'],
      [/plan|subscription/i,'Restrizione del piano'],
      [/internal|temporary|maintenance|server|timeout/i,'Servizio indisponibile']
@@ -79,6 +79,7 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
    const categoria=categorie.find(([re])=>re.test(msg))?.[1]??'Fonte sospesa'
    if(richiedi===fetch)console.info("PZ4 motivo",categoria,Array.isArray(v.response)?'lista':typeof v.response)
    if(/plan|season/i.test(msg)&&anni?.length&&path.startsWith('fixtures?league=')){
+    if(richiedi===fetch)console.info('PZ5 stagioni',Math.min(...anni),Math.max(...anni))
     k.put('restrizione',{min:Math.min(...anni),max:Math.max(...anni),letto:Date.now()})
     throw Error('Stagione esclusa')
    }
@@ -176,8 +177,10 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
    const passato=k.get('stato')
    if(attivo||!chiave)return
    // Una sola riconvalida del trasporto diretto. I deploy successivi rispettano la scadenza salvata.
-   const profilo='api-sports-v3-diretto'
-   if(now<(passato?.prossimo??0)&&!(passato.msg==='Chiave rifiutata'&&!k.get('profiloHTTP')))return
+   const profilo='pz5-verifica-singola'
+   const nuovo=k.get('profiloHTTP')!==profilo
+   if(now<(passato?.prossimo??0)&&!(nuovo&&passato.errore&&!/giornaliero|Budget|429/.test(passato.msg)))return
+   if(nuovo&&passato?.errore)k.put('piano',null)
    k.put('profiloHTTP',profilo)
    attivo=true
    try{
@@ -185,7 +188,7 @@ export function sincronizzatore(k:KV,pendenti:()=>string[],chiave:string,richied
     try{stato=await lavoro(now)}catch(e){
      const msg=e instanceof Error&&/^(HTTP \d{3}|Budget sospeso|Stagione esclusa|Piano non abilitato|Catalogo vuoto|Serie A assente|Archivio assente|Fonte sospesa|Limite per minuto|Limite giornaliero|Accesso non autorizzato|Autenticazione mancante|Chiave rifiutata|Parametro rifiutato|Restrizione del piano|Servizio indisponibile|Calendario vuoto)$/.test(e.message)?e.message:'Rete non disponibile'
      if(richiedi===fetch)console.info("PZ4 avviso",msg,e instanceof TypeError?"tipo":e instanceof SyntaxError?"formato":e instanceof Error&&e.name==="TimeoutError"?"timeout":"risposta")
-     stato={msg,errore:true,intervallo:/Chiave|Autenticazione|autorizzato|giornaliero|HTTP 40[13]/.test(msg)?giorno:msg==='Budget sospeso'?ora:2*ora}
+     stato={msg,errore:true,intervallo:/giornaliero|Budget/.test(msg)?giorno:/Chiave|Autenticazione|autorizzato|HTTP 40[13]/.test(msg)?6*ora:2*ora}
     }
     const a=k.get('archivio')
     k.put('stato',{...stato,ultimo:now,prossimo:now+stato.intervallo})
