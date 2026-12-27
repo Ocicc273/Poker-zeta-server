@@ -66,6 +66,19 @@ function azione(t) {
 }
 
 // servizi/plaza/vault/fonti.ts
+var stati = ["programmato", "in corso", "sospeso", "annullato", "terminato"];
+function riga(e) {
+  const chiuso = e.stato === "sospeso" || e.stato === "annullato";
+  const punteggio = !chiuso && Array.isArray(e.risultato) && e.risultato.length === 2 && e.risultato.every((n) => Number.isSafeInteger(n) && n >= 0) ? e.risultato.join(" – ") : void 0;
+  return {
+    id: e.id,
+    titolo: e.titolo.trim().slice(0, 140),
+    inizio: e.inizio,
+    settore: e.settore,
+    stato: e.stato,
+    punteggio
+  };
+}
 async function palinsesto(settore2, fonte, ora = Date.now()) {
   if (settore2 === "corsa" || settore2 === "virtuale") {
     const oggi = Math.floor(ora / 864e5) * 864e5;
@@ -82,12 +95,15 @@ async function palinsesto(settore2, fonte, ora = Date.now()) {
   if (!fonte || !(fonte.autorizzataFinoA > ora))
     return { simulato: false, eventi: [], disponibile: false };
   const elenco = await fonte.leggi(settore2, AbortSignal.timeout(3500));
-  const eventi = elenco.filter((e) => e.settore === settore2 && Number.isSafeInteger(e.inizio) && e.id && e.titolo).slice(0, 100).map((e) => ({
-    id: e.id.slice(0, 96),
-    titolo: e.titolo.slice(0, 140),
-    inizio: e.inizio,
-    settore: settore2
-  }));
+  const mappa = /* @__PURE__ */ new Map();
+  for (const e of elenco) {
+    if (!e || e.settore !== settore2 || !Number.isSafeInteger(e.inizio) || Math.abs(e.inizio) > 864e13 || typeof e.id !== "string" || e.id.length > 96 || !e.id.trim() || typeof e.titolo !== "string" || !e.titolo.trim() || e.stato !== void 0 && !stati.includes(e.stato) || !Number.isSafeInteger(e.revisione ?? 0)) continue;
+    const prima = mappa.get(e.id);
+    const delta2 = (e.revisione ?? 0) - (prima?.revisione ?? 0);
+    if (prima && (delta2 < 0 || !delta2 && (prima.stato === "annullato" || prima.stato === "sospeso" && e.stato !== "annullato"))) continue;
+    mappa.set(e.id, e);
+  }
+  const eventi = Array.from(mappa.values()).sort((a, b2) => a.inizio - b2.inizio).slice(0, 100).map(riga);
   return { simulato: false, eventi, disponibile: true };
 }
 function tabellone(fonte) {
@@ -102,8 +118,10 @@ function tabellone(fonte) {
     if (ora < prossimo2) return { stato: "riconnessione", eventi: [] };
     try {
       let r2 = esistente;
-      if (!r2 || r2.fino <= ora) {
+      const versione2 = fonte.versione?.();
+      if (!r2 || r2.fino <= ora || r2.versione !== versione2) {
         r2 = {
+          versione: versione2,
           fino: ora + (settore2 === "diretta" ? 5e3 : 6e4),
           risposta: palinsesto(settore2, fonte, ora)
         };
@@ -111,6 +129,8 @@ function tabellone(fonte) {
       }
       const data = await r2.risposta;
       if (Date.now() >= fonte.autorizzataFinoA) throw Error();
+      if (memoria.get(settore2) !== r2 || fonte.versione?.() !== versione2)
+        return { stato: "aggiornamento", eventi: [] };
       fallimenti = 0;
       return { ...data, stato: "collegato" };
     } catch {
@@ -1168,8 +1188,8 @@ var piani = [
     id: "future",
     name: "The Vault",
     icon: "vault",
-    activity: "Sports Zone · Slot Gallery · Table Games",
-    mete: ["sports", "slots", "tables"],
+    activity: "Blackjack · Roulette · Slot · Sport · Corse",
+    mete: ["tables", "roulette", "slots", "sports", "virtual"],
     audio: "future",
     istanza: "vault"
   },
@@ -2069,6 +2089,7 @@ function scadenza(t, ora, estrai = (n) => randomInt(n)) {
     if (totale(t.banco) === 21) esiti(t, ora);
     else prossimo(t, ora, pesca);
   }
+  t.gesto = ora;
   t.rev++;
   return true;
 }
@@ -2112,6 +2133,7 @@ function gioca(t, p, m, ora) {
     }
     prossimo(t, ora, pesca);
   }
+  t.gesto = ora;
   t.rev++;
   return true;
 }
@@ -2128,7 +2150,7 @@ function tavoli(io, db, chiave) {
     const t = row ? JSON.parse(String(row.dati)) : crea(id2);
     for (const p of t.posti) {
       p.online = false;
-      p.assente = Date.now();
+      p.assente ??= Date.now();
     }
     sale.set(id2, t);
   }
@@ -2163,6 +2185,7 @@ function tavoli(io, db, chiave) {
       if (!sale.has(id2) || p.scade <= Date.now() || !pass.accetta(p) || s.conn.readyState !== "open")
         throw Error();
       s.data.id = p.id;
+      s.data.modello = p.modello;
       s.data.tavolo = id2;
       next();
     } catch {
@@ -2207,6 +2230,7 @@ function tavoli(io, db, chiave) {
     const ex = utenti.get(alias);
     utenti.set(alias, s);
     ex?.disconnect(true);
+    p.modello = s.data.modello ?? "ocicc";
     p.online = true;
     p.assente = void 0;
     t.rev++;
@@ -2215,17 +2239,29 @@ function tavoli(io, db, chiave) {
     let ultima = 0;
     s.on("mossa", (m) => {
       const ora = Date.now();
-      if (utenti.get(alias) !== s || ora - ultima < 100) return;
+      if (utenti.get(alias) !== s) return;
+      if (ora - ultima < 100) {
+        s.emit("avviso", "Attendi la conferma della puntata.");
+        return;
+      }
       ultima = ora;
       if (gioca(t, p, m, ora)) comunica(t);
       else s.emit("avviso", "Azione non valida o turno aggiornato.");
+    });
+    let alzato = false;
+    s.once("alzati", () => {
+      if (utenti.get(alias) !== s) return;
+      alzato = true;
+      s.disconnect();
     });
     s.once("disconnect", () => {
       clearTimeout(max);
       if (utenti.get(alias) !== s) return;
       utenti.delete(alias);
       p.online = false;
-      p.assente = Date.now();
+      p.assente = alzato ? 0 : Date.now();
+      if (alzato && (t.fase === "risultati" || !p.mani.length && !p.puntate.length))
+        t.posti = t.posti.filter((other) => other !== p);
       t.rev++;
       comunica(t);
     });
@@ -3260,22 +3296,32 @@ function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
 
 // src/features/plaza/gallerie.ts
 var ala = {
-  sports: { indice: 4, nome: "Sports & Virtual", tinta: "#66ecff" },
-  tables: { indice: 0, nome: "Table Games", tinta: "#ffcb81" },
+  sports: { indice: 4, nome: "Sports Lounge", tinta: "#66ecff" },
+  virtual: { indice: 2, nome: "Virtual Arena", tinta: "#74ffd0" },
+  tables: { indice: 0, nome: "Blackjack Hall", tinta: "#ffcb81" },
+  roulette: { indice: 14, nome: "Roulette Hall", tinta: "#ff86a7" },
   slots: { indice: 12, nome: "Slot Gallery", tinta: "#ce94ff" }
 };
 var gallerie = Object.keys(ala);
 var soglia = 1.65;
-var fondo = 20.86;
-var ingresso2 = 12.64;
+var ingresso2 = 14.92;
+var fondo = ingresso2 + 8.22;
 var fianco = 5.84;
 var centro2 = (ingresso2 + fondo) / 2;
+var assi = gallerie.map((id2) => {
+  const a = ala[id2].indice * Math.PI / 8;
+  return { id: id2, s: Math.sin(a), c: Math.cos(a) };
+});
+function galleriaIn(x, z, r2 = 0) {
+  for (const { id: id2, s, c } of assi) {
+    const avanti = -s * x - c * z;
+    if (avanti < 10.37 || avanti > fondo - r2) continue;
+    const lato2 = Math.abs(c * x - s * z);
+    if (lato2 < soglia - r2 || avanti > ingresso2 + r2 && lato2 < fianco - r2) return id2;
+  }
+}
 function dentroGalleria(x, z, r2 = 0) {
-  const u = Math.abs(x), v = Math.abs(z);
-  const a = u > v ? u : -z;
-  if (a < 10.37 || a > fondo - r2) return false;
-  const b2 = u > v ? v : u;
-  return b2 < soglia - r2 || a > ingresso2 + r2 && b2 < fianco - r2;
+  return galleriaIn(x, z, r2) !== void 0;
 }
 function pianoGalleria(id2, p) {
   return id2 === "future" && Math.abs(p.y) < 0.03 && dentroGalleria(p.x, p.z);
@@ -4430,9 +4476,11 @@ function richiesta(url, corpo) {
       if (typeof v !== "string" || !/^[a-f0-9]{64}$/.test(v)) throw Error();
       return { tipo: "album", dati: v };
     case "/permesso/vault":
+      if (v !== null && v !== "tavolo") throw Error();
+      return { tipo: "vault", seduto: v === "tavolo" };
     case "/permesso/supporto":
       if (v !== null) throw Error();
-      return { tipo: url === "/permesso/vault" ? "vault" : "supporto" };
+      return { tipo: "supporto" };
     default:
       throw Error();
   }
@@ -4467,7 +4515,7 @@ async function utente(authorization) {
   const tester = !!process.env.PZ7_COLLAUDO && !!id2 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id2) && data.user.id === id2;
   return { supabase, userId: data.user.id, tester };
 }
-function collaudo(origini, volume, simulazioni = false, conferma) {
+function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
   const chiave = volume?.chiave ?? randomBytes(48).toString("base64url");
   const canale = createServer();
   const chiudi2 = istanze(canale, {
@@ -4482,8 +4530,14 @@ function collaudo(origini, volume, simulazioni = false, conferma) {
     residenze: true,
     arcade: true
   });
+  async function personaggio(ctx) {
+    if (!volume || !chiudi2.vesti) return "ocicc";
+    const { owned } = await verificaProfilo(ctx);
+    const alias = await firmaAlbum(chiave).alias("guardaroba/" + ctx.userId);
+    return chiudi2.vesti(alias, owned, null).modello ?? "ocicc";
+  }
   let pendenti = 0, avvio = 0, richieste = 0;
-  const eventi = tabellone();
+  const eventi = tabellone(simulazioni ? fonte : void 0);
   async function permesso(req, res) {
     const fine = (s, body) => {
       res.writeHead(s, { "Content-Type": "application/json" });
@@ -4549,6 +4603,10 @@ function collaudo(origini, volume, simulazioni = false, conferma) {
             chiave
           );
           const id2 = await f.alias((t.tipo === "supporto" ? "" : t.tipo + "/") + ctx.userId);
+          if (t.tipo === "vault" && t.seduto) {
+            const modello = await personaggio(ctx);
+            return fine(200, { ticket: await firmaVault(chiave).emetti({ id: id2, modello }) });
+          }
           return fine(200, { ticket: await f.emetti({ id: id2 }) });
         }
         case "plaza":

@@ -261,7 +261,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         const sedi = await Promise.all(
           amici.map(async (u) =>
             canale(u, 'tavoli-l2', {
-              ...(await abito(u, null, 200, 'vault')),
+              ...(await abito(u, 'tavolo', 200, 'vault')),
               tavolo,
             }),
           ),
@@ -270,6 +270,11 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
           () => sedi.every((v) => v.ultimo()?.posti?.length === 3),
           'Postazioni condivise',
         );
+        for(const v of sedi) {
+          const s=v.ultimo();
+          assert.ok(!('mazzo' in s));
+          assert.ok(s.posti.every((p:any)=>typeof p.modello==='string' && !('alias' in p)));
+        }
         const prima = sedi[0].ultimo(),
           m = { tipo: 'Punta', rev: prima.rev, zona: 'rosso', posta: 2 };
         sedi[0].azione('mossa', m);
@@ -284,7 +289,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         );
         sedi[0].s.close();
         sedi[0] = canale(a, 'tavoli-l2', {
-          ...(await abito(a, null, 200, 'vault')),
+          ...(await abito(a, 'tavolo', 200, 'vault')),
           tavolo,
         });
         await attendi(
@@ -303,6 +308,8 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
           tavolo.startsWith('blackjack') &&
           sedi[0].ultimo().fase === 'turno'
         ) {
+          assert.equal(sedi[1].ultimo().banco.length,1);
+          assert.equal(sedi[1].ultimo().gesto,sedi[0].ultimo().gesto);
           sedi[0].azione('mossa', { tipo: 'Stai', rev: sedi[0].ultimo().rev });
           await attendi(
             () => sedi.every((v) => v.ultimo().fase === 'risultati'),
@@ -311,6 +318,8 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         }
         assert.deepEqual(sedi[0].ultimo().storico, sedi[2].ultimo().storico);
         assert.ok(sedi[1].ultimo().storico.length);
+        sedi[2].azione('alzati', {});
+        await attendi(() => sedi[0].ultimo()?.posti?.length === 2, 'Sedia liberata sulla fine mano');
         for (const g of sedi) g.s.close();
       }
     } finally {
