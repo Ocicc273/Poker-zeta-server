@@ -1,3 +1,57 @@
+// src/features/residence/listino.ts
+var listino = {
+  freccette: ["Freccette", 5e3, "Parete nord"],
+  orbita: ["Pixel Invasion", 5e3, "Arcade"],
+  prisma: ["Neon Breaker", 7500, "Arcade"],
+  maze: ["Zeta Maze", 1e4, "Arcade"],
+  rush: ["Zeta Rush", 12500, "Arcade"],
+  racer: ["Retro Racer", 15e3, "Arcade"],
+  radio: ["Impianto musicale", 2e4, "Console"],
+  biliardo: ["Biliardo", 25e3, "Sala giochi"],
+  ballo: ["Pista da ballo", 5e4, "Salone"],
+  bar: ["Bar premium", 75e3, "Parete nord"],
+  luxury: ["Allestimento Luxury", 15e4, "Conversazione"]
+};
+var articoli = Object.keys(listino);
+var fila = ["orbita", "prisma", "maze", "rush", "racer"];
+function zona(id2, b2 = false) {
+  const x2 = Number(b2);
+  const forma = (x, z, rx, rz, h, yaw = 0) => ({
+    x,
+    z,
+    rx,
+    rz,
+    h,
+    yaw
+  });
+  switch (id2) {
+    case "biliardo":
+      return forma(23.62 + 0.32 * x2, 11.5, 1.435, 0.787, 0.9);
+    case "bar":
+      return forma(18.91 - 0.18 * x2, 7.85, 3.54, 1.31, 1.17);
+    case "ballo":
+      return forma(17.06 + 0.12 * x2, 12.74, 2.25, 2.25, 0);
+    case "freccette":
+      return forma(24.46 + 0.42 * x2, 6.91, 0.85, 0.23, 2.82);
+    case "radio":
+      return forma(12.74, 13.39 - 0.25 * x2, 0.46, 1.2, 1.12, Math.PI / 2);
+    case "luxury":
+      return forma(27.47, 16.96 + 0.34 * x2, 0.205, 1.9, 2.54, -Math.PI / 2);
+    default:
+      return forma(
+        27.02 - 0.23 * x2,
+        8.82 + fila.indexOf(id2) * 1.235,
+        0.57,
+        0.47,
+        2.07,
+        -Math.PI / 2
+      );
+  }
+}
+function ingombri(posti) {
+  return articoli.filter((id2) => posti[id2] !== 0 && id2 !== "ballo").map((id2) => zona(id2, posti[id2] === 2));
+}
+
 // src/features/vault/regole.ts
 var cabinet = (t) => t === "orbita" || t === "marea" || t === "khepri" || t === "jungle";
 var programma = ["Atene", "Roma", "Monaco", "Tokyo"];
@@ -1419,60 +1473,6 @@ async function keyFor(id2) {
   const input = new TextEncoder().encode("pz6.local:" + id2);
   const bits = await crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(bits), (n) => n.toString(16).padStart(2, "0")).join("");
-}
-
-// src/features/residence/listino.ts
-var listino = {
-  freccette: ["Freccette", 5e3, "Parete nord"],
-  orbita: ["Pixel Invasion", 5e3, "Arcade"],
-  prisma: ["Neon Breaker", 7500, "Arcade"],
-  maze: ["Zeta Maze", 1e4, "Arcade"],
-  rush: ["Zeta Rush", 12500, "Arcade"],
-  racer: ["Retro Racer", 15e3, "Arcade"],
-  radio: ["Impianto musicale", 2e4, "Console"],
-  biliardo: ["Biliardo", 25e3, "Sala giochi"],
-  ballo: ["Pista da ballo", 5e4, "Salone"],
-  bar: ["Bar premium", 75e3, "Parete nord"],
-  luxury: ["Allestimento Luxury", 15e4, "Conversazione"]
-};
-var articoli = Object.keys(listino);
-var fila = ["orbita", "prisma", "maze", "rush", "racer"];
-function zona(id2, b2 = false) {
-  const x2 = Number(b2);
-  const forma = (x, z, rx, rz, h, yaw = 0) => ({
-    x,
-    z,
-    rx,
-    rz,
-    h,
-    yaw
-  });
-  switch (id2) {
-    case "biliardo":
-      return forma(23.62 + 0.32 * x2, 11.5, 1.435, 0.787, 0.9);
-    case "bar":
-      return forma(18.91 - 0.18 * x2, 7.85, 3.54, 1.31, 1.17);
-    case "ballo":
-      return forma(17.06 + 0.12 * x2, 12.74, 2.25, 2.25, 0);
-    case "freccette":
-      return forma(24.46 + 0.42 * x2, 6.91, 0.85, 0.23, 2.82);
-    case "radio":
-      return forma(12.74, 13.39 - 0.25 * x2, 0.46, 1.2, 1.12, Math.PI / 2);
-    case "luxury":
-      return forma(27.47, 16.96 + 0.34 * x2, 0.205, 1.9, 2.54, -Math.PI / 2);
-    default:
-      return forma(
-        27.02 - 0.23 * x2,
-        8.82 + fila.indexOf(id2) * 1.235,
-        0.57,
-        0.47,
-        2.07,
-        -Math.PI / 2
-      );
-  }
-}
-function ingombri(posti) {
-  return articoli.filter((id2) => posti[id2] !== 0 && id2 !== "ballo").map((id2) => zona(id2, posti[id2] === 2));
 }
 
 // servizi/plaza/emporio.ts
@@ -3234,7 +3234,7 @@ function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
     richieste.set(t.id, [...recente, ora]);
     switch (c.tipo) {
       case "via": {
-        if (abilitato && !abilitato(t.id, g)) return { ok: false };
+        if (abilitato && !abilitato(t.id, g, c.sala === "suite")) return { ok: false };
         const seme = randomInt3(0, 2 ** 32), id2 = randomUUID3();
         partite.set(t.id, { gioco: g, seme, id: id2, da: ora });
         return { ok: true, seme, id: id2, elenco: elenco(t, g) };
@@ -4192,7 +4192,7 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
           db,
           chiave,
           Date.now,
-          beni ? (id2, g) => !!beni.posti(casa?.host(id2) ?? id2)[g] : void 0
+          beni ? (id2, g, salotto) => salotto ? Object.hasOwn(beni.posti(id2), g) : !!beni.posti(casa?.host(id2) ?? id2)[g] : void 0
         )
       );
   } catch (e) {
@@ -4468,6 +4468,9 @@ function richiesta(url, corpo) {
     case "/permesso/interno":
       if (v !== null) throw Error();
       return { tipo: "interno" };
+    case "/permesso/salotto":
+      if (typeof v !== "string" || !Object.hasOwn(listino, v)) throw Error();
+      return { tipo: "salotto", id: v };
     case "/permesso/emporio":
       return { tipo: "emporio", dati: v };
     case "/permesso/guardaroba":
@@ -4578,6 +4581,12 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
           if (!volume || !chiudi2.negozio) throw Error();
           const u = await firmaAlbum(chiave).alias(ctx.userId);
           return fine(200, { ...chiudi2.interno(u), scaffale: chiudi2.negozio(u, null) });
+        }
+        case "salotto": {
+          if (!volume || !chiudi2.negozio) throw Error();
+          const alias = await firmaAlbum(chiave).alias(ctx.userId);
+          const s = chiudi2.negozio(alias, null);
+          return fine(200, { id: t.id, abilitato: Object.hasOwn(s.posti, t.id), prezzo: s.prezzi[t.id], saldo: s.saldo });
         }
         case "emporio": {
           if (!volume || !chiudi2.negozio) throw Error();

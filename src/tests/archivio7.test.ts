@@ -340,6 +340,10 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     };
     const shop = (d: unknown) => abito(a, d, 200, 'emporio');
     const saldo = (await shop(null)).saldo;
+    const salotto=(who:typeof a,id:unknown='maze',status=200)=>abito(who,id,status,'salotto');
+    assert.deepEqual(await salotto(a), { id:'maze', abilitato:false, prezzo:10000, saldo });
+    await salotto(a,'__proto__',403);
+    await salotto(a,{id:'maze',utente:d.id},403);
     const esiti = await Promise.all([shop(ordine), shop(ordine)]);
     assert.equal(esiti.filter((x) => x.errore).length, 1);
     const installati = await shop({
@@ -357,6 +361,14 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     await b.ferma();
     await b.avvia();
     assert.deepEqual(await shop(null), installati);
+    const riposto=await shop({azione:'installa',posto:0,id:'maze',revisione:installati.revisione});
+    assert.equal(riposto.posti.maze,0);
+    assert.deepEqual(await salotto(a), {id:'maze', abilitato:true, prezzo:10000, saldo:saldo-10000});
+    assert.equal((await salotto(d)).abilitato,false);
+    await b.ferma();
+    await b.avvia();
+    assert.equal((await salotto(a)).abilitato,true);
+    assert.deepEqual(await shop(null),riposto);
     assert.deepEqual((await abito(d, null, 200, 'emporio')).posti, {});
     assert.deepEqual(await abito(a, null), { versione: 1, modello: 'ocicc' });
     assert.deepEqual(await abito(d, null), { versione: 0, modello: null });
