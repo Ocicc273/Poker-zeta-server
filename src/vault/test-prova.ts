@@ -31,7 +31,7 @@ try{
  const gioco=m.chiudi.individuale!
  const db=new DatabaseSync(volume.file)
  let n=0
- const carte=[6,6,6,4,5,12,0,2,4,7]
+ const carte=[6,6,6,12,0,2,4,7]
  stop=innesta(gioco,db,()=>carte[n++]??3)
  const prova=(u:string,tipo:string,d={})=>gioco.richiesta(u,{tipo,...d})
  const u=randomUUID(),saldo=prova(u,'leggi').stato.punti
@@ -45,6 +45,9 @@ try{
  const z=randomUUID()
  const naturale=prova(z,'laterali',{...p,chiave:randomUUID()})
  assert(naturale.ok&&naturale.stato.bancoFinoA)
+ assert.equal(naturale.stato.turni[0].premio,0)
+ assert.equal(naturale.stato.punti,saldo-104)
+ assert.equal(naturale.stato.turni[0].esito,'in corso')
  const q=randomUUID(),x={posta:1000,chiave:randomUUID(),versione:0}
  const v=prova(q,'eclisse',x)
  assert(v.ok)
