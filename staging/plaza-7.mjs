@@ -1,200 +1,3 @@
-// src/features/residence/listino.ts
-var listino = {
-  freccette: ["Freccette", 5e3, "Parete nord"],
-  orbita: ["Pixel Invasion", 5e3, "Arcade"],
-  prisma: ["Neon Breaker", 7500, "Arcade"],
-  maze: ["Zeta Maze", 1e4, "Arcade"],
-  rush: ["Zeta Rush", 12500, "Arcade"],
-  racer: ["Retro Racer", 15e3, "Arcade"],
-  radio: ["Impianto musicale", 2e4, "Console"],
-  biliardo: ["Biliardo", 25e3, "Sala giochi"],
-  ballo: ["Pista da ballo", 5e4, "Salone"],
-  bar: ["Bar premium", 75e3, "Parete nord"],
-  luxury: ["Allestimento Luxury", 15e4, "Conversazione"]
-};
-var articoli = Object.keys(listino);
-var fila = ["orbita", "prisma", "maze", "rush", "racer"];
-function zona(id2, b2 = false) {
-  const x2 = Number(b2);
-  const forma = (x, z, rx, rz, h, yaw = 0) => ({
-    x,
-    z,
-    rx,
-    rz,
-    h,
-    yaw
-  });
-  switch (id2) {
-    case "biliardo":
-      return forma(23.62 + 0.32 * x2, 11.5, 1.435, 0.787, 0.9);
-    case "bar":
-      return forma(18.91 - 0.18 * x2, 7.85, 3.54, 1.31, 1.17);
-    case "ballo":
-      return forma(17.06 + 0.12 * x2, 12.74, 2.25, 2.25, 0);
-    case "freccette":
-      return forma(24.46 + 0.42 * x2, 6.91, 0.85, 0.23, 2.82);
-    case "radio":
-      return forma(12.74, 13.39 - 0.25 * x2, 0.46, 1.2, 1.12, Math.PI / 2);
-    case "luxury":
-      return forma(27.47, 16.96 + 0.34 * x2, 0.205, 1.9, 2.54, -Math.PI / 2);
-    default:
-      return forma(
-        27.02 - 0.23 * x2,
-        8.82 + fila.indexOf(id2) * 1.235,
-        0.57,
-        0.47,
-        2.07,
-        -Math.PI / 2
-      );
-  }
-}
-function ingombri(posti) {
-  return articoli.filter((id2) => posti[id2] !== 0 && id2 !== "ballo").map((id2) => zona(id2, posti[id2] === 2));
-}
-
-// src/features/vault/regole.ts
-var cabinet = (t) => t === "orbita" || t === "marea" || t === "khepri" || t === "jungle";
-var programma = ["Atene", "Roma", "Monaco", "Tokyo"];
-var pagamenti = [5, 8, 11, 16, 25];
-var posta = [2, 4, 6];
-var verificaPosta = (t) => posta.some((p) => p === t);
-var numero = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 36;
-var sceltaValida = (v) => v === "rosso" || v === "nero" || numero(v);
-var corona = [
-  0,
-  32,
-  15,
-  19,
-  4,
-  21,
-  2,
-  25,
-  17,
-  34,
-  6,
-  27,
-  13,
-  36,
-  11,
-  30,
-  8,
-  23,
-  10,
-  5,
-  24,
-  16,
-  33,
-  1,
-  20,
-  14,
-  31,
-  9,
-  22,
-  18,
-  29,
-  7,
-  28,
-  12,
-  35,
-  3,
-  26
-];
-var colore = (v) => v === 0 ? "verde" : corona.indexOf(v) % 2 === 1 ? "rosso" : "nero";
-var minuti = 10;
-var capienza = 12;
-var dotazione = 40;
-var intervallo = 24 * 36e5;
-var durata = minuti * 6e4;
-var respiro = 2200;
-function totale(carte) {
-  let somma = 0, asso = false;
-  for (const n of carte) {
-    const v = n % 13 + 1;
-    if (v === 1) asso = true;
-    somma += Math.min(10, v);
-  }
-  return somma + (asso && somma <= 11 ? 10 : 0);
-}
-function azione(t) {
-  return t?.punto === "blackjack" && t.premio === null ? t : void 0;
-}
-
-// servizi/plaza/vault/fonti.ts
-var stati = ["programmato", "in corso", "sospeso", "annullato", "terminato"];
-function riga(e) {
-  const chiuso = e.stato === "sospeso" || e.stato === "annullato";
-  const punteggio = !chiuso && Array.isArray(e.risultato) && e.risultato.length === 2 && e.risultato.every((n) => Number.isSafeInteger(n) && n >= 0) ? e.risultato.join(" – ") : void 0;
-  return {
-    id: e.id,
-    titolo: e.titolo.trim().slice(0, 140),
-    inizio: e.inizio,
-    settore: e.settore,
-    stato: e.stato,
-    punteggio
-  };
-}
-async function palinsesto(settore2, fonte, ora = Date.now()) {
-  if (settore2 === "corsa" || settore2 === "virtuale") {
-    const oggi = Math.floor(ora / 864e5) * 864e5;
-    return {
-      simulato: true,
-      eventi: programma.map((titolo, i) => ({
-        id: "navette-" + i,
-        inizio: oggi + i * 216e5,
-        titolo,
-        settore: "corsa"
-      }))
-    };
-  }
-  if (!fonte || !(fonte.autorizzataFinoA > ora))
-    return { simulato: false, eventi: [], disponibile: false };
-  const elenco = await fonte.leggi(settore2, AbortSignal.timeout(3500));
-  const mappa = /* @__PURE__ */ new Map();
-  for (const e of elenco) {
-    if (!e || e.settore !== settore2 || !Number.isSafeInteger(e.inizio) || Math.abs(e.inizio) > 864e13 || typeof e.id !== "string" || e.id.length > 96 || !e.id.trim() || typeof e.titolo !== "string" || !e.titolo.trim() || e.stato !== void 0 && !stati.includes(e.stato) || !Number.isSafeInteger(e.revisione ?? 0)) continue;
-    const prima = mappa.get(e.id);
-    const delta2 = (e.revisione ?? 0) - (prima?.revisione ?? 0);
-    if (prima && (delta2 < 0 || !delta2 && (prima.stato === "annullato" || prima.stato === "sospeso" && e.stato !== "annullato"))) continue;
-    mappa.set(e.id, e);
-  }
-  const eventi = Array.from(mappa.values()).sort((a, b2) => a.inizio - b2.inizio).slice(0, 100).map(riga);
-  return { simulato: false, eventi, disponibile: true };
-}
-function tabellone(fonte) {
-  const memoria = /* @__PURE__ */ new Map();
-  let prossimo2 = 0, fallimenti = 0;
-  return async (settore2) => {
-    const ora = Date.now();
-    if (settore2 === "corsa" || settore2 === "virtuale")
-      return { ...await palinsesto(settore2), stato: "simulazione" };
-    if (!fonte || ora >= fonte.autorizzataFinoA) return { stato: "scollegato", eventi: [] };
-    const esistente = memoria.get(settore2);
-    if (ora < prossimo2) return { stato: "riconnessione", eventi: [] };
-    try {
-      let r2 = esistente;
-      const versione2 = fonte.versione?.();
-      if (!r2 || r2.fino <= ora || r2.versione !== versione2) {
-        r2 = {
-          versione: versione2,
-          fino: ora + (settore2 === "diretta" ? 5e3 : 6e4),
-          risposta: palinsesto(settore2, fonte, ora)
-        };
-        memoria.set(settore2, r2);
-      }
-      const data = await r2.risposta;
-      if (Date.now() >= fonte.autorizzataFinoA) throw Error();
-      if (memoria.get(settore2) !== r2 || fonte.versione?.() !== versione2)
-        return { stato: "aggiornamento", eventi: [] };
-      fallimenti = 0;
-      return { ...data, stato: "collegato" };
-    } catch {
-      memoria.delete(settore2);
-      prossimo2 = Date.now() + Math.min(6e4, 2e3 * 2 ** Math.min(5, fallimenti++));
-      return { stato: "riconnessione", eventi: [] };
-    }
-  };
-}
-
 // src/lib/journey.ts
 var JOURNEY_STOPS = [
   // --- Il mondo PZ ---------------------------------------------------
@@ -1045,6 +848,203 @@ function inventory(xp, grants, purchased = []) {
   return { owned, earned };
 }
 
+// src/features/residence/listino.ts
+var listino = {
+  freccette: ["Freccette", 5e3, "Parete nord"],
+  orbita: ["Pixel Invasion", 5e3, "Arcade"],
+  prisma: ["Neon Breaker", 7500, "Arcade"],
+  maze: ["Zeta Maze", 1e4, "Arcade"],
+  rush: ["Zeta Rush", 12500, "Arcade"],
+  racer: ["Retro Racer", 15e3, "Arcade"],
+  radio: ["Impianto musicale", 2e4, "Console"],
+  biliardo: ["Biliardo", 25e3, "Sala giochi"],
+  ballo: ["Pista da ballo", 5e4, "Salone"],
+  bar: ["Bar premium", 75e3, "Parete nord"],
+  luxury: ["Allestimento Luxury", 15e4, "Conversazione"]
+};
+var articoli = Object.keys(listino);
+var fila = ["orbita", "prisma", "maze", "rush", "racer"];
+function zona(id2, b2 = false) {
+  const x2 = Number(b2);
+  const forma = (x, z, rx, rz, h, yaw = 0) => ({
+    x,
+    z,
+    rx,
+    rz,
+    h,
+    yaw
+  });
+  switch (id2) {
+    case "biliardo":
+      return forma(23.62 + 0.32 * x2, 11.5, 1.435, 0.787, 0.9);
+    case "bar":
+      return forma(18.91 - 0.18 * x2, 7.85, 3.54, 1.31, 1.17);
+    case "ballo":
+      return forma(17.06 + 0.12 * x2, 12.74, 2.25, 2.25, 0);
+    case "freccette":
+      return forma(24.46 + 0.42 * x2, 6.91, 0.85, 0.23, 2.82);
+    case "radio":
+      return forma(12.74, 13.39 - 0.25 * x2, 0.46, 1.2, 1.12, Math.PI / 2);
+    case "luxury":
+      return forma(27.47, 16.96 + 0.34 * x2, 0.205, 1.9, 2.54, -Math.PI / 2);
+    default:
+      return forma(
+        27.02 - 0.23 * x2,
+        8.82 + fila.indexOf(id2) * 1.235,
+        0.57,
+        0.47,
+        2.07,
+        -Math.PI / 2
+      );
+  }
+}
+function ingombri(posti) {
+  return articoli.filter((id2) => posti[id2] !== 0 && id2 !== "ballo").map((id2) => zona(id2, posti[id2] === 2));
+}
+
+// src/features/vault/regole.ts
+var cabinet = (t) => t === "orbita" || t === "marea" || t === "khepri" || t === "jungle";
+var programma = ["Atene", "Roma", "Monaco", "Tokyo"];
+var pagamenti = [5, 8, 11, 16, 25];
+var posta = [2, 4, 6];
+var verificaPosta = (t) => posta.some((p) => p === t);
+var numero = (v) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 36;
+var sceltaValida = (v) => v === "rosso" || v === "nero" || numero(v);
+var corona = [
+  0,
+  32,
+  15,
+  19,
+  4,
+  21,
+  2,
+  25,
+  17,
+  34,
+  6,
+  27,
+  13,
+  36,
+  11,
+  30,
+  8,
+  23,
+  10,
+  5,
+  24,
+  16,
+  33,
+  1,
+  20,
+  14,
+  31,
+  9,
+  22,
+  18,
+  29,
+  7,
+  28,
+  12,
+  35,
+  3,
+  26
+];
+var colore = (v) => v === 0 ? "verde" : corona.indexOf(v) % 2 === 1 ? "rosso" : "nero";
+var minuti = 10;
+var capienza = 12;
+var dotazione = 40;
+var intervallo = 24 * 36e5;
+var durata = minuti * 6e4;
+var respiro = 2200;
+function totale(carte) {
+  let somma = 0, asso = false;
+  for (const n of carte) {
+    const v = n % 13 + 1;
+    if (v === 1) asso = true;
+    somma += Math.min(10, v);
+  }
+  return somma + (asso && somma <= 11 ? 10 : 0);
+}
+function azione(t) {
+  return t?.punto === "blackjack" && t.premio === null ? t : void 0;
+}
+
+// servizi/plaza/vault/fonti.ts
+var stati = ["programmato", "in corso", "sospeso", "annullato", "terminato"];
+function riga(e) {
+  const chiuso = e.stato === "sospeso" || e.stato === "annullato";
+  const punteggio = !chiuso && Array.isArray(e.risultato) && e.risultato.length === 2 && e.risultato.every((n) => Number.isSafeInteger(n) && n >= 0) ? e.risultato.join(" – ") : void 0;
+  return {
+    id: e.id,
+    titolo: e.titolo.trim().slice(0, 140),
+    inizio: e.inizio,
+    settore: e.settore,
+    stato: e.stato,
+    punteggio
+  };
+}
+async function palinsesto(settore2, fonte, ora = Date.now()) {
+  if (settore2 === "corsa" || settore2 === "virtuale") {
+    const oggi = Math.floor(ora / 864e5) * 864e5;
+    return {
+      simulato: true,
+      eventi: programma.map((titolo, i) => ({
+        id: "navette-" + i,
+        inizio: oggi + i * 216e5,
+        titolo,
+        settore: "corsa"
+      }))
+    };
+  }
+  if (!fonte || !(fonte.autorizzataFinoA > ora))
+    return { simulato: false, eventi: [], disponibile: false };
+  const elenco = await fonte.leggi(settore2, AbortSignal.timeout(3500));
+  const mappa = /* @__PURE__ */ new Map();
+  for (const e of elenco) {
+    if (!e || e.settore !== settore2 || !Number.isSafeInteger(e.inizio) || Math.abs(e.inizio) > 864e13 || typeof e.id !== "string" || e.id.length > 96 || !e.id.trim() || typeof e.titolo !== "string" || !e.titolo.trim() || e.stato !== void 0 && !stati.includes(e.stato) || !Number.isSafeInteger(e.revisione ?? 0)) continue;
+    const prima = mappa.get(e.id);
+    const delta2 = (e.revisione ?? 0) - (prima?.revisione ?? 0);
+    if (prima && (delta2 < 0 || !delta2 && (prima.stato === "annullato" || prima.stato === "sospeso" && e.stato !== "annullato"))) continue;
+    mappa.set(e.id, e);
+  }
+  const eventi = Array.from(mappa.values()).sort((a, b2) => a.inizio - b2.inizio).slice(0, 100).map(riga);
+  return { simulato: false, eventi, disponibile: true };
+}
+function tabellone(fonte) {
+  const memoria = /* @__PURE__ */ new Map();
+  let prossimo2 = 0, fallimenti = 0;
+  return async (settore2) => {
+    const ora = Date.now();
+    if (settore2 === "corsa" || settore2 === "virtuale")
+      return { ...await palinsesto(settore2), stato: "simulazione" };
+    if (!fonte || ora >= fonte.autorizzataFinoA) return { stato: "scollegato", eventi: [] };
+    const esistente = memoria.get(settore2);
+    if (ora < prossimo2) return { stato: "riconnessione", eventi: [] };
+    try {
+      let r2 = esistente;
+      const versione2 = fonte.versione?.();
+      if (!r2 || r2.fino <= ora || r2.versione !== versione2) {
+        r2 = {
+          versione: versione2,
+          fino: ora + (settore2 === "diretta" ? 5e3 : 6e4),
+          risposta: palinsesto(settore2, fonte, ora)
+        };
+        memoria.set(settore2, r2);
+      }
+      const data = await r2.risposta;
+      if (Date.now() >= fonte.autorizzataFinoA) throw Error();
+      if (memoria.get(settore2) !== r2 || fonte.versione?.() !== versione2)
+        return { stato: "aggiornamento", eventi: [] };
+      fallimenti = 0;
+      return { ...data, stato: "collegato" };
+    } catch {
+      memoria.delete(settore2);
+      prossimo2 = Date.now() + Math.min(6e4, 2e3 * 2 ** Math.min(5, fallimenti++));
+      return { stato: "riconnessione", eventi: [] };
+    }
+  };
+}
+
 // src/features/plaza/identita.server.ts
 async function verificaProfilo(context) {
   const { supabase, userId } = context;
@@ -1473,6 +1473,44 @@ async function keyFor(id2) {
   const input = new TextEncoder().encode("pz6.local:" + id2);
   const bits = await crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(bits), (n) => n.toString(16).padStart(2, "0")).join("");
+}
+
+// src/features/carte/collezione.ts
+var incisioni = [
+  ["neon-core", "PZ Neon Core", "Ciano e ametista su circuiti incisi", "#62f5fb"],
+  ["royal-gold", "Royal Gold", "Filigrana d’oro su lacca borgogna", "#ffd77d"],
+  ["black-diamond", "Black Diamond", "Taglio a brillante su onice lucida", "#dce9ff"],
+  ["cosmic-vault", "Cosmic Vault", "Un astrolabio tra le stelle", "#61e1eb"],
+  ["zeta-eclipse", "Zeta Eclipse", "Corona di luce su ossidiana", "#ff947a"],
+  ["championship", "Championship Edition", "Alloro e smalto blu notte", "#fce5a4"]
+];
+var indiceDorso = (d) => incisioni.findIndex(([id2]) => id2 === d);
+var dorsoValido = (x) => indiceDorso(x) >= 0;
+
+// servizi/plaza/mazzo.ts
+function mazzo(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS prova_dorsi (
+    alias TEXT PRIMARY KEY, dorso TEXT, versione INTEGER NOT NULL CHECK(versione>0)
+  ) STRICT`);
+  const leggi = db.prepare("SELECT dorso,versione FROM prova_dorsi WHERE alias=?");
+  const inizia = db.prepare("INSERT OR IGNORE INTO prova_dorsi VALUES(?,?,1)");
+  const cambia = db.prepare("UPDATE prova_dorsi SET dorso=?,versione=versione+1 WHERE alias=? AND versione=?");
+  return (alias, richiesta2) => {
+    const row = leggi.get(alias);
+    const corrente = {
+      dorso: dorsoValido(row?.dorso) ? row.dorso : null,
+      versione: Number(row?.versione ?? 0)
+    };
+    if (richiesta2 === null) return corrente;
+    if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
+    const r2 = richiesta2;
+    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.dorso !== null && !dorsoValido(r2.dorso)) throw Error();
+    if (corrente.dorso === r2.dorso) return corrente;
+    if (r2.versione !== corrente.versione) return { ...corrente, conflitto: true };
+    const esito = row ? cambia.run(r2.dorso, alias, corrente.versione) : inizia.run(alias, r2.dorso);
+    if (!esito.changes) throw Error();
+    return { dorso: r2.dorso, versione: corrente.versione + 1 };
+  };
 }
 
 // servizi/plaza/emporio.ts
@@ -2165,7 +2203,7 @@ function tavoli(io, db, chiave) {
       db.exec("ROLLBACK");
       throw e;
     }
-    const { mazzo, posti, banco, ...pubblico } = t;
+    const { mazzo: mazzo2, posti, banco, ...pubblico } = t;
     for (const g of posti) {
       const vista = {
         ...pubblico,
@@ -4191,6 +4229,7 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   let io;
   let blocchi, pass;
   let sportello;
+  const dorsi = album ? mazzo(db) : void 0;
   const vesti = album ? guardaroba(db) : void 0;
   const beni = album ? emporio(db) : void 0;
   let casa;
@@ -4473,6 +4512,7 @@ function istanze(server, { chiave, origini, limite: limite2, archivio, ripresa, 
   return Object.assign(() => fermata ??= chiudi2(), {
     pronto: disponibile,
     vesti,
+    dorsi,
     interno(u) {
       const row = db.prepare("SELECT interno,rev FROM attico WHERE utente=?").get(u);
       return row ? { oggetti: JSON.parse(String(row.interno)), revisione: Number(row.rev) } : {};
@@ -4504,6 +4544,8 @@ function richiesta(url, corpo) {
       return { tipo: "salotto", id: v };
     case "/permesso/emporio":
       return { tipo: "emporio", dati: v };
+    case "/permesso/dorso":
+      return { tipo: "dorso", dati: v };
     case "/permesso/guardaroba":
       return { tipo: "guardaroba", dati: v };
     case "/permesso/album":
@@ -4519,9 +4561,9 @@ function richiesta(url, corpo) {
       throw Error();
   }
 }
-async function utente(authorization) {
+async function utente(authorization, tempo = 12e3) {
   const origine = process.env.SUPABASE_URL;
-  const signal = AbortSignal.timeout(12e3);
+  const signal = AbortSignal.timeout(tempo);
   let identita;
   const supabase = createClient(origine, process.env.SUPABASE_PUBLISHABLE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
@@ -4626,6 +4668,13 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
           await conferma?.();
           return fine(200, r2);
         }
+        case "dorso": {
+          if (!volume || !chiudi2.dorsi) throw Error();
+          const alias = await firmaAlbum(chiave).alias("dorsi/" + ctx.userId);
+          const scelta = chiudi2.dorsi(alias, t.dati);
+          if (t.dati !== null && !scelta.conflitto) await conferma?.();
+          return fine(200, scelta);
+        }
         case "guardaroba": {
           if (!volume || !chiudi2.vesti) throw Error();
           const utente2 = await verificaProfilo(ctx);
@@ -4664,7 +4713,21 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte) {
       pendenti--;
     }
   }
-  return { canale, permesso, chiudi: chiudi2, pronto: chiudi2.pronto };
+  async function tenuta(id2, token) {
+    if (!volume || !chiudi2.dorsi || !chiudi2.vesti) return;
+    const firma = firmaAlbum(chiave);
+    const dorso = chiudi2.dorsi(await firma.alias("dorsi/" + id2), null).dorso;
+    const alias = await firma.alias("guardaroba/" + id2);
+    if (chiudi2.vesti(alias, models, null).modello) {
+      try {
+        const ctx = await utente("Bearer " + token, 2600);
+        if (ctx.userId === id2) return { dorso, modello: await personaggio(ctx) };
+      } catch {
+      }
+    }
+    return { dorso, modello: "ocicc" };
+  }
+  return { canale, permesso, chiudi: chiudi2, tenuta, pronto: chiudi2.pronto };
 }
 export {
   collaudo

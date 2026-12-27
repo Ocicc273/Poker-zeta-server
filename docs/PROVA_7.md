@@ -27,3 +27,9 @@ Il messaggio iniziale `ingresso` contiene anche `varco`, un indice locale alla s
 Il protocollo in fiches di prova espone le postazioni da 1 a 7. Le regole dei primi quattro numeri sono invariate. Una tabella aggiuntiva padiglioni nell’archivio della Lounge conserva anche più mani ai banchi da 5 a 7. Il formato rimane 1 o 2 per i vecchi dati e passa a 3 quando le nuove sale salvano una sessione. Una build che non supporta il formato 3 rifiuta l’apertura. Prima di tornare a un server precedente verificare la versione e usare un server che legga tutti i tavoli presenti. Nessun aggiornamento dello schema economico ufficiale.
 
 I due banchi Twister 8 e 9 usano il canale tris e un solo abbonamento alla bacheca per socket autenticato. Per le code con invito la targa pubblica segnala soltanto lo stato privato. Riconnettersi con la stessa identità conserva il risultato della ruota, la mano e il tempo residuo mentre il processo rimane attivo. I premi hanno un registro di prova persistente. Le partite Twister ancora aperte hanno durata di processo, a differenza dei sette tavoli della Lounge.
+
+## Dorsi e personaggi
+
+Il servizio integrato espone POST /permesso/dorso con le stesse verifiche delle altre preferenze di collaudo. Il corpo nullo legge la selezione. Una scrittura contiene dorso e versione, il valore nullo di dorso ripristina la grafica originaria. Una versione superata restituisce la selezione corrente e segnala il conflitto. La tabella additiva prova_dorsi risiede nell'archivio della Plaza e non incide sul registro delle transazioni.
+
+All'accesso alla Lounge o a Twister il servizio di prova recupera il modello autorizzato e il dorso dell'account verificato. Il posto mantiene questa identità per la partita. Il client non può dichiarare un diverso equipaggiamento nel collegamento iniziale. La proprietà tenuta resta facoltativa per le sessioni preesistenti.

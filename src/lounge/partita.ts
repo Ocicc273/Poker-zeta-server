@@ -21,6 +21,7 @@ import { verifica, catalogo, regole, intero, struttura, Avviso, campi } from './
 import type { Quadro, Regole, Richiesta, Sintesi } from './protocol.js';
 
 type Posto = {
+  tenuta?: Persona['tenuta'];
   bot?: true;
   id: string;
   nome: string;
@@ -31,7 +32,7 @@ type Posto = {
   uscita: boolean;
   riserva: boolean;
 };
-export type Persona = { id: string; nome: string };
+export type Persona = { id: string; nome: string; tenuta?: TableView['players'][number]['tenuta'] };
 export type Stato = {
   id: string;
   codice: string;
@@ -44,7 +45,7 @@ export type Stato = {
   prossimo: number | null;
   scadenza: number | null;
   vincitore?: string;
-  finalisti?: Pick<Posto, 'id' | 'nome' | 'posto' | 'stack'>[];
+  finalisti?: Pick<Posto, 'id' | 'nome' | 'posto' | 'stack' | 'tenuta'>[];
   mano: SavedHand | null;
   versione: number;
   revisione: number;
@@ -162,6 +163,7 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
       return {
         playerId: p.id,
         name: p.nome,
+        ...(p.tenuta && { tenuta: p.tenuta }),
         seat: p.posto,
         stack: completo ? p.stack : (a?.stack ?? p.stack),
         committedThisStreet: a?.committedThisStreet ?? 0,
@@ -236,7 +238,7 @@ function registrazione(s: Stato, h: HandState, ora: number) {
     s.vincitore = attivi[0]!.id;
     s.finalisti = s.posti
       .filter((p) => h.players.some((a) => a.playerId === p.id))
-      .map(({ id, nome, posto, stack }) => ({ id, nome, posto, stack }));
+      .map(({ id, nome, posto, stack, tenuta }) => ({ id, nome, posto, stack, ...(tenuta && {tenuta}) }));
   }
   if (!s.vincitore) s.prossimo = ora + attesa(s);
 }
@@ -387,6 +389,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
       s.posti.push({
         id: io.id,
         nome: io.nome,
+        ...(io.tenuta && { tenuta: io.tenuta }),
         posto,
         stack: q.importo,
         pronto: false,

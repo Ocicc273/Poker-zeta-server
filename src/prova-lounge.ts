@@ -85,6 +85,10 @@ io.use(async (socket, next) => {
     return next(Error('AUTH_NON_VALIDA'));
   try {
     socket.data.player = await verifyAccessToken(token, 'solo-profilo');
+    if (mondo && socket.handshake.auth.rinnovoViaggio === undefined) {
+      // Il messaggio di accesso del client non può dichiarare una divisa.
+      socket.data.tenuta = await mondo.tenuta(socket.data.player.userId, token);
+    }
     if (!pronto() || socket.conn.readyState !== 'open') return next(Error('LOUNGE_NON_DISPONIBILE'));
     next();
   } catch {
@@ -95,12 +99,12 @@ io.on('connection', (socket) => {
   const p = socket.data.player as AuthenticatedPlayer;
   const apertura = socket.handshake.auth;
   if (apertura.tris!==undefined){
-    if(tris)tris.collega(socket,p.userId,p.username??'Giocatore',apertura.tris);
+    if(tris)tris.collega(socket,p.userId,p.username??'Giocatore',apertura.tris,socket.data.tenuta);
     else socket.disconnect(true);
     return;
   }
   if (mondo && apertura.twister !== undefined) {
-    twister.collega(socket, p.userId, p.username ?? 'Giocatore', apertura.twister);
+    twister.collega(socket, p.userId, p.username ?? 'Giocatore', apertura.twister, socket.data.tenuta);
     return;
   }
   if (apertura.rinnovoViaggio !== undefined) {
@@ -117,7 +121,7 @@ io.on('connection', (socket) => {
   });
   canale.collega(
     socket,
-    { id: p.userId, nome: p.username ?? 'Giocatore' },
+    { id: p.userId, nome: p.username ?? 'Giocatore', ...(socket.data.tenuta && { tenuta: socket.data.tenuta }) },
     conferme
       ? progressoOspitante(
           p.userId,

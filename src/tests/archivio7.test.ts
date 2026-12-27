@@ -115,6 +115,19 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       return res.ok ? res.json() : null;
     }
     const riservato = b.apri(tester);
+    const dorso = (persona: typeof a, richiesta: unknown, status=200) =>
+      abito(persona,richiesta,status,'dorso');
+    const primoDorso = {dorSo:'royal-gold',versione:0};
+    await dorso(a, primoDorso,403);
+    await dorso(d,{dorso:'../royal-gold',versione:0},403);
+    await dorso(d,{dorso:'neon-core',versione:0,per:tester},403);
+    const nuovoDorso = {dorso:'royal-gold',versione:0};
+    const scelto = {dorso:'royal-gold',versione:1};
+    assert.deepEqual(await Promise.all([dorso(a,nuovoDorso),dorso(a,nuovoDorso)]),[scelto,scelto]);
+    assert.deepEqual(await dorso(a,{dorso:null,versione:0}),{...scelto,conflitto:true});
+    assert.deepEqual(await dorso(d,null),{dorso:null,versione:0});
+    assert.equal((await dorso(riservato,{dorso:'championship',versione:0})).versione,1);
+
     const speciale = await abito(riservato, {
       modello: 'bouncer',
       versione: 0,
@@ -220,7 +233,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
       const sale = ()=>vigila.dati.filter(q=>q[0]==='tw:sale').at(-1)?.[1];
       await attendi(()=>sale()?.length===2,'Coppia Twister');
       assert.deepEqual(sale().map((q:{n:number})=>q.n),[8,9]);
-      const h = canale(a, '', { tris: invito });
+      const h = canale(a, '', { tris: invito, tenuta: {dorso:'black-diamond',modello:'bouncer'} });
       await attendi(() => !!h.ultimo()?.codice, 'codice tris');
       await attendi(()=>sale()?.[0].stato==='Privato','Targa Twister');
       assert.deepEqual(sale()[0],{n:8,stato:'Privato'});
@@ -260,6 +273,11 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         assert.equal(round, r);
         assert.equal(view.players.filter((p: any) => p.isBot).length, 0);
         assert.equal(view.players.filter((p: any) => p.holeCards).length, 1);
+        assert.deepEqual(view.players.map((p:any)=>p.tenuta),[
+          {modello:'ocicc',dorso:'royal-gold'},
+          {modello:'ocicc',dorso:null},
+          {modello:'bouncer',dorso:'championship'}
+        ]);
       }
       const indice = gioco.findIndex((g) => g.ultimo().view.isYourTurn);
       const iniziale=gioco[indice].ultimo();
@@ -395,6 +413,9 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     await b.avvia();
     assert.equal((await salotto(a)).abilitato,true);
     assert.deepEqual(await shop(null),riposto);
+    assert.deepEqual(await dorso(a,null),scelto);
+    assert.deepEqual(await dorso(d,null),{dorso:null,versione:0});
+    assert.deepEqual(await dorso(a,{dorso:null,versione:1}),{dorso:null,versione:2});
     assert.deepEqual((await abito(d, null, 200, 'emporio')).posti, {});
     assert.deepEqual(await abito(a, null), { versione: 1, modello: 'ocicc' });
     assert.deepEqual(await abito(d, null), { versione: 0, modello: null });

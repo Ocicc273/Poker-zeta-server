@@ -8,7 +8,7 @@ import type { TableView } from './game/protocol.js';
 // senza importare il gestore degli accrediti o un adattatore economico.
 export function twisterProva() {
   const stanze = new Map<string, ReturnType<typeof crea>>();
-  function crea(id: string, nome: string, ingresso: number) {
+  function crea(id: string, nome: string, ingresso: number, tenuta?: TableView['players'][number]['tenuta']) {
     const round = randomUUID(),
       quota = drawMultiplier(),
       fine = Date.now() + 4950;
@@ -50,6 +50,7 @@ export function twisterProva() {
         attesa: ultimo.handId ? 0 : Math.max(1, fine - Date.now()),
         view: {
           ...ultimo,
+          players: ultimo.players.map(p=>p.playerId===id && tenuta ? {...p,tenuta}:p),
           format: 'twister',
           twisterMultiplier: quota,
           twisterBuyIn: ingresso,
@@ -94,12 +95,12 @@ export function twisterProva() {
     };
     return api;
   }
-  function collega(s: Socket, id: string, nome: string, ingresso: number) {
+  function collega(s: Socket, id: string, nome: string, ingresso: number, tenuta?: TableView['players'][number]['tenuta']) {
     if (!TWISTER_BUY_INS.includes(ingresso) || (!stanze.has(id) && stanze.size >= 64))
       return s.disconnect(true);
     let t = stanze.get(id);
     if (!t) {
-      t = crea(id, nome, ingresso);
+      t = crea(id, nome, ingresso, tenuta);
       stanze.set(id, t);
     }
     t.collega(s);

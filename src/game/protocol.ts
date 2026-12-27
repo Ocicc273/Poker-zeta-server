@@ -106,6 +106,8 @@ export interface PayoutView {
  * l'interfaccia deve comunque disegnare il dorso delle carte.
  */
 export interface PlayerView {
+  /** Solo allestimento di prova, convalidato dal server, uguale per tutta la sessione. */
+  tenuta?: { modello: string; dorso: string | null };
   playerId: PlayerId;
   name: string;
   seat: number;

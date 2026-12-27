@@ -9,6 +9,7 @@ import {
 import type { TableView } from './game/protocol.js';
 
 type Posto = {
+  tenuta?: TableView['players'][number]['tenuta'];
   id: string;
   nome: string;
   s?: Socket;
@@ -90,6 +91,10 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
       attesa: p.vista.handId ? 0 : Math.max(1, t.fine! - Date.now()),
       view: {
         ...p.vista,
+        players:p.vista.players.map(v=>{
+          const tenuta=t.posti.find(x=>x.id===v.playerId)?.tenuta;
+          return tenuta?{...v,tenuta}:v;
+        }),
         turnMillisLeft:p.scadenza==null?null:Math.max(0,p.scadenza-Date.now()),
         format: 'twister',
         twisterMultiplier: t.quota,
@@ -175,6 +180,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
     id: string,
     nome: string,
     d: { ingresso: number; modo: string; codice?: string; banco?: 8|9 },
+    tenuta?: Posto['tenuta'],
   ) {
     function rifiuta() {
       s.emit(
@@ -218,7 +224,7 @@ export function trisProva(file: string, conferma?: () => Promise<void>) {
         }
       }
       giocatori.set(id, tavolo);
-      tavolo.posti.push({ id, nome, rev: 0 });
+      tavolo.posti.push({ id, nome, tenuta, rev: 0 });
     }
     const t = tavolo,
       p = t.posti.find((x) => x.id === id)!;
