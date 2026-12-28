@@ -5,7 +5,7 @@ var JOURNEY_STOPS = [
   // l'Arena viene dopo — si scende in arena quando si sa giocare.
   {
     id: "lounge-bar",
-    name: "Zeta Nexus",
+    name: "Nexus Arena",
     country: "PZ World",
     levelStart: 1,
     levelEnd: 5,
@@ -774,8 +774,8 @@ function reward(city) {
 }
 var roster = {
   ocicc: { name: "O Cicc", stop: null },
-  goblin: { name: "Neon Goblin Gentleman", stop: null },
-  purple: { name: "Purple Crown Grin", stop: null },
+  goblin: { name: "Vex", stop: null },
+  purple: { name: "Zun Zun", stop: null },
   phantom: { name: "Neon Phantom PZ", stop: null },
   butler: { name: "Elegant Butler", stop: reward("montecarlo") },
   centurion: { name: "Crimson Centurion", stop: reward("roma") },
@@ -792,7 +792,7 @@ var roster = {
   zen: { name: "Zen", stop: reward("tokyo") },
   crokz: { name: "Crokz", stop: reward("praga") },
   golem: { name: "The Golem", stop: reward("praga") },
-  zico: { name: "Zico", stop: reward("rio") },
+  zico: { name: "Ziko", stop: reward("rio") },
   mokko: { name: "Mokko", stop: reward("seoul") },
   zayra: { name: "Zayra", stop: reward("santiago") },
   "don-kong": { name: "Don Kong", stop: reward("new-york") },
@@ -4534,7 +4534,7 @@ var isoleL1 = stanzeL1.flatMap(
 
 // src/features/plaza/gallerie.ts
 var ala = {
-  sports: { indice: 4, nome: "Sports Lounge", tinta: "#66ecff" },
+  sports: { indice: 4, nome: "Zeta Bet", tinta: "#66ecff" },
   virtual: { indice: 2, nome: "Virtual Arena", tinta: "#74ffd0" },
   tables: { indice: 0, nome: "Blackjack Hall", tinta: "#ffcb81" },
   roulette: { indice: 14, nome: "Roulette Hall", tinta: "#ff86a7" },

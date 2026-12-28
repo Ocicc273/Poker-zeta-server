@@ -62,7 +62,7 @@ const http = createServer((req, res) => {
         valuta: 'fiches',
         pronto: disponibile,
         ...(cartellaProva && { archivio: true }),
-        ...(simulazioni && mondo && { vault: true, versione: "PZ5 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
+        ...(simulazioni && mondo && { vault: true, versione: "PZ6 R1 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
       }),
     );
     return;
