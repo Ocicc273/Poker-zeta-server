@@ -252,14 +252,14 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
     // Autoverifica una tantum del processo di prova. Usa la porta appena aperta,
     // senza chiamare il provider, occupare una sedia o toccare il conto di un utente.
     async verificaAvvio(porta: number) {
-      const origine = "127.0.0.1:" + porta;
+      const destinazione = "127.0.0.1:" + porta;
       const headers = {
         origin: origine,
         "content-type": "application/json",
       };
       const signal = AbortSignal.timeout(8000);
       const esegui = (percorso: string, method: string) =>
-        fetch("http://" + origine + percorso, {
+        fetch("http://" + destinazione + percorso, {
           method,
           headers,
           signal,
@@ -303,7 +303,7 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
       };
       return new Promise<boolean>((resolve) => {
         const ws = new Client(
-          "ws://" + origine + "/visita/socket.io/?EIO=4&transport=websocket",
+          "ws://" + destinazione + "/visita/socket.io/?EIO=4&transport=websocket",
           {
             headers: { origin: origine },
           },
