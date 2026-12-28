@@ -1,3 +1,5 @@
+import {filmoteca} from "./r3/filmati.js";
+import {dirname,join} from "node:path";
 import {existsSync} from "node:fs";
 import {identita} from "./r3/identita.js";
 import {CanaleLounge} from "./lounge/socket.js";
@@ -56,6 +58,7 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
   const lounge=tavoli && new CanaleLounge(tavoli);
   const chiudiDb = innesta(solo, db);
   const sport = servizio(db, cassa, async () => {}, "", "", Date.now, true, !!r3);
+  const film=r3&&filmoteca(join(dirname(r3.file),"filmati"));
   const visite = new Map<string, Visita>();
   function ritrova(pass:string) {
     const v=visite.get(pass) ?? utenti?.ritrova(pass,Date.now());
@@ -186,6 +189,13 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
       }
       if (!v) return fine(401);
       if (utenti && scheda && tavoli) switch(req.url) {
+        case "/visita/filmati": return fine(200,film?.indice(t)??[]);
+        case "/visita/filmato":{
+          const buf=await film?.leggi(dati,t);
+          if(!buf)return fine(404);
+          res.writeHead(200,{"Content-Type":"video/mp4","Content-Length":buf.length,"X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"});
+          res.end(buf);return;
+        }
         case "/visita/scheda": return fine(200,scheda.opera(v.id,!!v.permanente,dati));
         case "/visita/inviti": return fine(200,tavoli.invitiRicevuti(v.id));
         case "/visita/contatto": return fine(200,utenti.contatto(dati,t));
