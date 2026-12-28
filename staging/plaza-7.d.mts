@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
-export function collaudo(origini: string[], volume?: {file:string;chiave:string;ripresa:boolean}, simulazioni?:boolean, conferma?:()=>Promise<void>): {
+export function collaudo(origini: string[], volume?: {file:string;chiave:string;ripresa:boolean}, simulazioni?:boolean, conferma?:()=>Promise<void>, fonte?: undefined, senzaFeed?:boolean): {
   canale: Server;
   permesso(req: IncomingMessage, res: ServerResponse): Promise<void>;
   chiudi: (()=>Promise<void>) & {individuale?:{richiesta:(u:string,d:any)=>any};sportL2?:{consulta:unknown;aggiorna:()=>Promise<void>};cassa?:{leggi:(u:string)=>number;pausa:(u:string)=>number}};
@@ -9,3 +9,10 @@ export function collaudo(origini: string[], volume?: {file:string;chiave:string;
 };
 
 export function laterali(a:number,b:number,c:number,pp:number,tre:number): {pari:number;trio:number;pp:number;tre:number};
+export function giochiVisita(io: import('socket.io').Server, db: import('node:sqlite').DatabaseSync): {
+  cassa: { leggi(id:string):number; pausa(id:string):number; storico(id:string):unknown[] };
+  solo: { richiesta(id:string, dati:unknown):unknown; manutenzione():boolean };
+  chiudi():void;
+  modelli:string[];
+  posto(id:string, modello:unknown):Promise<{ticket:string}>;
+};

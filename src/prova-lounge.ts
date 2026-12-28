@@ -14,6 +14,7 @@ import { ConfermeViaggio } from './journey/rinnovo.js';
 import { cartellaProva, copia } from './config/archivi7.js';
 const simulazioni = process.env.PZ7_VAULT === 'simulazione' && !!process.env.PZ7_COLLAUDO;
 const config = allenamentoSeparato(process.env);
+const visita = simulazioni && process.env.RENDER_SERVICE_NAME === 'pz7-sala-prova-709c';
 const mondo =
   process.env.PZ7_COLLAUDO === 'temporaneo' || cartellaProva
     ? (await import('../staging/plaza-7.mjs')).collaudo(
@@ -21,8 +22,17 @@ const mondo =
         cartellaProva,
         simulazioni,
         copia?.conferma,
+        undefined,
+        visita,
       )
     : undefined;
+async function ospiti() {
+  const { salaOspiti, origineVisita } = await import('./ospiti-prova.js');
+  if (config.origini.length !== 1 || config.origini[0] !== origineVisita)
+    throw Error('Origine della visita non consentita.');
+  return salaOspiti();
+}
+const visite = visita && mondo ? await ospiti() : undefined;
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
 const sala = new Lounge({
   viaggio: config.viaggio,
@@ -39,6 +49,11 @@ let chiusura = false;
 const pronto = () =>
   (!copia || copia.disponibile()) && !chiusura && sala.pronta() && (!mondo || mondo.pronto());
 const http = createServer((req, res) => {
+  if (visite && req.url?.startsWith('/visita/')) {
+    if (!pronto()) { res.writeHead(503); res.end(); return; }
+    void visite.rispondi(req,res).catch(() => res.destroy());
+    return;
+  }
   if (mondo && req.url?.startsWith('/permesso/')) {
     void mondo.permesso(req, res).catch(() => res.destroy());
     return;
@@ -62,7 +77,7 @@ const http = createServer((req, res) => {
         valuta: 'fiches',
         pronto: disponibile,
         ...(cartellaProva && { archivio: true }),
-        ...(simulazioni && mondo && { vault: true, versione: "PZ6 R1 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
+        ...(simulazioni && mondo && { vault: true, ospiti: !!visite, fontiEsterne: !visita, versione: "PZ6 R2 " + (process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? "locale") }),
       }),
     );
     return;
@@ -147,25 +162,29 @@ let fermaPz: (()=>Promise<void>)|undefined
 if (simulazioni && cartellaProva && copia && mondo?.chiudi.sportL2 && mondo.chiudi.cassa &&
     process.env.RENDER_SERVICE_NAME==='pz7-sala-prova-709c') {
  const {collega}=await import('./odds/servizio.js')
- fermaPz=collega(mondo.chiudi.sportL2,mondo.chiudi.cassa,cartellaProva,copia.conferma)
- console.info('PZ4 motore attivo',!!process.env.API_FOOTBALL_KEY?.trim(),!!process.env.PZ_ADMIN_USER_ID)
+ fermaPz=collega(mondo.chiudi.sportL2,mondo.chiudi.cassa,cartellaProva,copia.conferma,visita)
+ console.info('PZ6 R2 · Zeta Bet · archivio e virtuali, aggiornamenti esterni sospesi')
 }
 tris?.riprendi();
-// I due motori Socket.IO ricevono soltanto i propri upgrade, così nessuno
-// dei due può chiudere per errore una connessione in corso sull’altro.
+// Smistamento per percorso esatto. Le visite non condividono server Socket.IO,
+// chiave di firma o database con i giocatori autenticati.
 const porta = mondo ? createServer((req, res) => http.emit('request', req, res)) : http;
 if (mondo) {
   porta.on('upgrade', (req, socket, head) => {
     const path = req.url?.split('?')[0];
     const gestore =
+      path === '/visita/socket.io/' ? visite?.canale :
       path === '/socket.io/' ? mondo.canale : path === '/allenamento-7/socket.io/' ? http : null;
     if (!gestore || !pronto()) socket.destroy();
     else gestore.emit('upgrade', req, socket, head);
   });
 }
-porta.listen({ host: config.host, port: config.port }, () =>
-  console.log('Poker Lounge pronta · sole fiches di allenamento.'),
-);
+porta.listen({ host: config.host, port: config.port }, () => {
+  console.log('Poker Lounge pronta · sole fiches di allenamento.', 'PZ6 R2', process.env.RENDER_GIT_COMMIT?.slice(0,8) ?? 'locale', 'visita', !!visite);
+  if (visite) void visite.verificaAvvio(config.port)
+    .catch(() => false)
+    .then(ok => console.info('PZ6 R2 · verifica interna readyz, CORS, visita e WebSocket', ok ? 'OK' : 'non conclusa'));
+});
 async function ferma() {
   if (chiusura) return;
   chiusura = true;
@@ -178,7 +197,7 @@ async function ferma() {
     tris?.ferma();
     twister.ferma();
     try {
-      await Promise.all([io.close(), mondo?.chiudi()]);
+      await Promise.all([io.close(), mondo?.chiudi(), visite?.ferma()]);
     } finally {
       try { chiudiExtra?.(); await fermaPz?.() } finally { await copia?.chiudi() }
     }

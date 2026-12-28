@@ -33,3 +33,11 @@ Il catalogo gratuito viene letto all'avvio su pz7-sala-prova-709c. La prima veri
 La quota massima mensile `PZ7_LIMITE_ODDS` è predefinita a 470 su 500, con almeno 10 crediti di riserva. Nessuna configurazione nuova necessaria. Cache condivisa del processo, 60 secondi vicino al calcio d'inizio, 15 minuti per eventi lontani e un'ora se vuota. Una quota è sospesa dopo 120 secondi anche se la prossima lettura è più tardi. Risultati su richiesta o per competizioni con schedine in attesa dopo 105 minuti, al massimo ogni 30 minuti. Rinvii e annullamenti neutralizzano la riga. Dopo 72 ore senza esito vale il rimborso.
 
 Per il ritorno alla versione e65e17e attendere la chiusura delle multiple e delle sessioni e ripristinare insieme client e servizio di prova. Conservare integralmente archivio e registro. Le versioni precedenti non sanno liquidare una multipla.
+
+## PZ6 R2 · visita dall'anteprima
+
+Solo il servizio di prova `pz7-sala-prova-709c` con simulazioni abilitate accetta visite dall'origine esatta della preview collegata. In `/readyz` verificare `ospiti: true`, `fontiEsterne: false`, `pronto: true` e la revisione del server. All'avvio il processo controlla internamente disponibilità, CORS, creazione di una visita effimera e apertura WebSocket. Il controllo non verifica la rete esterna.
+
+La visita usa `/visita/entra`, un pass per scheda, il percorso Socket.IO `/visita/socket.io` e una contabilità autonoma in memoria. Durata massima otto ore o fino al riavvio del processo. Nessun accesso a profili, premi, acquisti o funzioni di amministrazione. Le sessioni autenticate mantengono il proprio archivio. I fornitori sportivi sono in pausa in entrambe le modalità di questo collaudo. I virtuali PZ restano disponibili.
+
+Nessuna nuova variabile o migrazione. Per tornare alla versione precedente distribuire il commit `21dcb3df78b81f0d01d745bdd7d3038dd65de75e` solo sul servizio di prova, con il client precedente. La versione precedente può riattivare il pianificatore sportivo, quindi verificare i limiti prima di tornare indietro. Non ripristinare copie obsolete del database.

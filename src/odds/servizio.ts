@@ -24,7 +24,7 @@ export function calcola(post:number,righe:{quota:number;esito?:number}[]){
  if(!Number.isSafeInteger(quota)||lordo>10000000)throw Error('Ritorno massimo di prova 10.000.000 ZC.')
  return {lordo,quota}
 }
-export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now){
+export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false){
  db.exec(`CREATE TABLE IF NOT EXISTS pz4_dati(k TEXT PRIMARY KEY,d TEXT NOT NULL) STRICT;
  CREATE TABLE IF NOT EXISTS pz4_schede(u TEXT NOT NULL,id TEXT NOT NULL,d TEXT NOT NULL,aperta INTEGER NOT NULL,PRIMARY KEY(u,id)) STRICT;
  CREATE INDEX IF NOT EXISTS pz4_attesa ON pz4_schede(aperta);
@@ -50,7 +50,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  const versione=db.prepare('INSERT OR IGNORE INTO pz4_revisioni VALUES(?,?)')
  const attese=()=>[...new Set(pendenti.all().flatMap(r=>(JSON.parse(String(r.d)) as Schedina).righe.map(g=>g.evento).filter(id=>!id.startsWith('vp1:'))))]
  const aut=sincronizzatore(k,attese,chiave)
- const oa=alternativa(k,riserva(),attese)
+ const oa=alternativa(k,soloCache?'':riserva(),attese)
  const riservata=()=>process.env.PZ_SPORT_SOURCE==='odds-api'||!chiave||!!k.get('restrizione')||!!k.get('stato')?.errore
  function transazione(fn:()=>void){
   db.exec('BEGIN IMMEDIATE')
@@ -66,6 +66,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  function mercato(){return riservata()?archiviate():eventi()}
  function valido(e:Evento,t:number){
    if(e.fonte===fontePZ)return e.inizio>t&&e.inizio<=t+720000
+   if(soloCache)return false
    const stato=k.get('stato')
    if(e.fonte==='The Odds API')return riservata()&&!k.get('oa')?.errore&&listinoOA(e,t).length===3
    return !riservata()&&!!chiave&&!!stato&&!stato.errore&&!k.get('restrizione')&&e.stato==='Programmato'&&e.inizio>t&&e.letto+7*ora>t&&e.inizio<=t+7*24*ora
@@ -162,6 +163,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
     base.fonte='The Odds API · '+(oa?.msg??(riserva()?'Verifica in corso':'non configurata'))+' · API-Football · '+base.fonte
     base.ultimo=oa?.ultimoSync??base.ultimo
   }
+  if(soloCache)base.fonte="Collaudo · solo archivio. Aggiornamenti e pronostici esterni in pausa."
   if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',disponibili:[]}
   if(azione==='diagnostica'){
    if(!base.amministratore)throw Error('Accesso riservato')
@@ -209,18 +211,18 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   return {...base,...risposta,archivio}
  }
  async function ciclo(){
-   try{await aut();await oa(tempo(),riservata())}finally{if(aggiornaSchede())await salva()}
+   try{if(!soloCache){await aut();await oa(tempo(),riservata())}}finally{if(aggiornaSchede())await salva()}
  }
  return {consulta,ciclo,k,aggiornaSchede}
 }
-export function collega(sport:{consulta:unknown;aggiorna:()=>Promise<void>},cassa:Cassa,volume:{file:string;chiave:string},salva:()=>Promise<void>){
+export function collega(sport:{consulta:unknown;aggiorna:()=>Promise<void>},cassa:Cassa,volume:{file:string;chiave:string},salva:()=>Promise<void>,soloCache=false){
  const id=process.env.PZ_ADMIN_USER_ID?.toLowerCase()
  const admin=id&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)?createHmac('sha256',volume.chiave).update('pz7/persona/'+id).digest('hex').slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5'):''
  const db=new DatabaseSync(volume.file)
- const s=servizio(db,cassa,salva,admin,process.env.API_FOOTBALL_KEY?.trim()??'')
+ const s=servizio(db,cassa,salva,admin,process.env.API_FOOTBALL_KEY?.trim()??'',Date.now,soloCache)
  const precedente=sport.aggiorna.bind(sport)
  sport.consulta=s.consulta
  let inCorso:Promise<void>|undefined
- sport.aggiorna=()=>inCorso??=Promise.all([precedente(),s.ciclo()]).then(()=>{}).finally(()=>{inCorso=undefined})
+ sport.aggiorna=()=>inCorso??=Promise.all([soloCache?undefined:precedente(),s.ciclo()]).then(()=>{}).finally(()=>{inCorso=undefined})
  return async()=>{await inCorso?.catch(()=>{});db.close()}
 }

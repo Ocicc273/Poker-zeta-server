@@ -1,3 +1,18 @@
+// src/features/players/nomi.ts
+var nomiModelli = {
+  phantom: "Hush",
+  boss: "Vito Capone",
+  "don-banana": "Chiquito Bandido",
+  bouncer: "Krauss",
+  butler: "Beaumont",
+  centurion: "Cassio",
+  "pink-panther": "Hoopz",
+  zico: "Ziko",
+  slayz: "Slayz",
+  goblin: "Vex",
+  purple: "Zun Zun"
+};
+
 // src/lib/journey.ts
 var JOURNEY_STOPS = [
   // --- Il mondo PZ ---------------------------------------------------
@@ -774,16 +789,16 @@ function reward(city) {
 }
 var roster = {
   ocicc: { name: "O Cicc", stop: null },
-  goblin: { name: "Vex", stop: null },
-  purple: { name: "Zun Zun", stop: null },
-  phantom: { name: "Neon Phantom PZ", stop: null },
-  butler: { name: "Elegant Butler", stop: reward("montecarlo") },
-  centurion: { name: "Crimson Centurion", stop: reward("roma") },
+  goblin: { name: nomiModelli.goblin, stop: null },
+  purple: { name: nomiModelli.purple, stop: null },
+  phantom: { name: nomiModelli.phantom, stop: null },
+  butler: { name: nomiModelli.butler, stop: reward("montecarlo") },
+  centurion: { name: nomiModelli.centurion, stop: reward("roma") },
   mime: { name: "Midnight Mime", stop: reward("parigi") },
-  bouncer: { name: "Berlin Bouncer", stop: reward("berlino") },
+  bouncer: { name: nomiModelli.bouncer, stop: reward("berlino") },
   giarack: { name: "Giarack", stop: null },
   "giarack-street": { name: "Giarack · Street", stop: null },
-  boss: { name: "Boss", stop: null },
+  boss: { name: nomiModelli.boss, stop: null },
   shyvana: { name: "Shyvana", stop: null },
   zena: { name: "Zena", stop: null },
   krypt: { name: "Krypt", stop: null },
@@ -792,12 +807,12 @@ var roster = {
   zen: { name: "Zen", stop: reward("tokyo") },
   crokz: { name: "Crokz", stop: reward("praga") },
   golem: { name: "The Golem", stop: reward("praga") },
-  zico: { name: "Ziko", stop: reward("rio") },
+  zico: { name: nomiModelli.zico, stop: reward("rio") },
   mokko: { name: "Mokko", stop: reward("seoul") },
   zayra: { name: "Zayra", stop: reward("santiago") },
   "don-kong": { name: "Don Kong", stop: reward("new-york") },
   "black-jackal": { name: "Black Jackal", stop: reward("singapore") },
-  "pink-panther": { name: "Pink Panther", stop: reward("los-angeles") },
+  "pink-panther": { name: nomiModelli["pink-panther"], stop: reward("los-angeles") },
   tricky: { name: "Tricky", stop: reward("dubai") },
   "jack-frost": { name: "Jack Frost", stop: reward("londra") },
   "tutank-z": { name: "Tutank Z", stop: reward("il-cairo") },
@@ -820,10 +835,10 @@ var roster = {
   cypher: { name: "Cypher", stop: reward("hong-kong") },
   krazy: { name: "Krazy", stop: reward("las-vegas") },
   toxik: { name: "Toxik", stop: reward("shanghai") },
-  slayz: { name: "Slayz", stop: null },
+  slayz: { name: nomiModelli.slayz, stop: null },
   "capitan-z": { name: "Capitan Z", stop: reward("lisbona") },
   vyxen: { name: "Vyxen", stop: reward("madrid") },
-  "don-banana": { name: "Don Banana", stop: reward("buenos-aires") },
+  "don-banana": { name: nomiModelli["don-banana"], stop: reward("buenos-aires") },
   eclipse: { name: "Eclipse Zero", stop: null },
   onyx: { name: "Onyx", stop: null }
 };
@@ -1146,7 +1161,7 @@ async function verificaProfilo(context) {
 
 // servizi/plaza/prova-integrata.ts
 import { createServer } from "node:http";
-import { randomBytes } from "node:crypto";
+import { randomBytes as randomBytes2 } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 // src/features/plaza/conferma.ts
@@ -1157,6 +1172,16 @@ function codiceConferma(v) {
   return v;
 }
 var CONFERMA = "presenza:verifica";
+
+// src/features/plaza/nomi.ts
+var nomiPiani = {
+  plaza: "Zeta Plaza",
+  club: "Poker Lounge",
+  future: "Zeta Royale",
+  fashion: "Zeta Shop",
+  prestige: "Zeta Residence"
+};
+var salaSport = "Zeta Bet";
 
 // src/features/residence/pianta.ts
 var salone = { sinistra: 12.22, destra: 27.74, fondo: 6.62, vetri: 20.48, y: -3.78 };
@@ -1294,7 +1319,7 @@ var piani = [
   {
     ...piano,
     id: "plaza",
-    name: "Zeta Plaza",
+    name: nomiPiani.plaza,
     icon: "orbit",
     activity: "The Journey · Reception · Lounge",
     mete: ["journey", "map", "radio"],
@@ -1304,7 +1329,7 @@ var piani = [
   {
     ...piano,
     id: "club",
-    name: "Poker Lounge",
+    name: nomiPiani.club,
     icon: "club",
     activity: "Quattro sale · Academy · Amici",
     spawn: { x: 0, z: 7.64, yaw: Math.PI },
@@ -1315,7 +1340,7 @@ var piani = [
   {
     ...piano,
     id: "future",
-    name: "The Vault",
+    name: nomiPiani.future,
     icon: "vault",
     activity: "Blackjack · Roulette · Slot · Sport · Corse",
     mete: ["tables", "roulette", "slots", "sports", "virtual"],
@@ -1325,7 +1350,7 @@ var piani = [
   {
     ...piano,
     id: "fashion",
-    name: "Zeta Atelier",
+    name: nomiPiani.fashion,
     icon: "shirt",
     activity: "Boutique · The Mirror",
     spawn: { x: -1.62, z: 6.98, yaw: Math.PI - 0.042 },
@@ -1336,7 +1361,7 @@ var piani = [
   {
     ...piano,
     id: "prestige",
-    name: "Zeta Residence",
+    name: nomiPiani.prestige,
     icon: "home",
     activity: "Salone privato · Camera · Museo",
     spawn: ingressoCasa,
@@ -4534,7 +4559,7 @@ var isoleL1 = stanzeL1.flatMap(
 
 // src/features/plaza/gallerie.ts
 var ala = {
-  sports: { indice: 4, nome: "Zeta Bet", tinta: "#66ecff" },
+  sports: { indice: 4, nome: salaSport, tinta: "#66ecff" },
   virtual: { indice: 2, nome: "Virtual Arena", tinta: "#74ffd0" },
   tables: { indice: 0, nome: "Blackjack Hall", tinta: "#ffcb81" },
   roulette: { indice: 14, nome: "Roulette Hall", tinta: "#ff86a7" },
@@ -5399,6 +5424,7 @@ function istanze(server, {
   supporto,
   album,
   vault,
+  senzaFeed,
   conferma
 }) {
   if (!Number.isInteger(limite2) || limite2 < 2 || limite2 > 24 || !origini.length || origini.some((o) => new URL(o).origin !== o || !/^https?:\/\//.test(o)))
@@ -5414,7 +5440,7 @@ function istanze(server, {
   const vesti = album ? guardaroba(db) : void 0;
   const beni = album ? emporio(db) : void 0;
   const cassa = vault && beni ? contoL2(db) : void 0;
-  const sportL2 = cassa ? mercato(db, cassa, conferma) : void 0;
+  const sportL2 = cassa ? mercato(db, cassa, conferma, senzaFeed ? { simulato: false, catalogo: async () => [], leggi: async () => [] } : void 0) : void 0;
   const individuale = cassa ? singolo(db, cassa) : void 0;
   let casa;
   let pronto = true;
@@ -5430,7 +5456,7 @@ function istanze(server, {
     });
     chiusure.push(() => void io.close());
     if (sportL2) {
-      if (process.env.RENDER_SERVICE_NAME === "pz7-sala-prova-709c") void sportL2.verifica().catch(() => console.warn("PZ7 catalogo non raggiungibile"));
+      if (!senzaFeed && process.env.RENDER_SERVICE_NAME === "pz7-sala-prova-709c") void sportL2.verifica().catch(() => console.warn("PZ7 catalogo non raggiungibile"));
       const verifica2 = setInterval(() => {
         if (disponibile())
           void sportL2.aggiorna().catch(() => console.warn("Sincronizzazione esiti in attesa"));
@@ -5728,6 +5754,27 @@ function istanze(server, {
   });
 }
 
+// servizi/plaza/giochi-visita.ts
+import { randomBytes } from "node:crypto";
+function giochiVisita(io, db) {
+  const chiave = randomBytes(48).toString("base64url");
+  const firma = firmaVault(chiave);
+  emporio(db);
+  const cassa = contoL2(db);
+  const solo = singolo(db, cassa);
+  const chiudi2 = tavoli(io, db, chiave, cassa);
+  return {
+    cassa,
+    solo,
+    chiudi: chiudi2,
+    modelli: models.filter((id2) => !isSpecial(id2)),
+    async posto(id2, modello) {
+      if (!isModel(modello) || isSpecial(modello)) throw Error("Personaggio non disponibile.");
+      return { ticket: await firma.emetti({ id: id2, modello, cassa: true }) };
+    }
+  };
+}
+
 // servizi/plaza/prova-integrata.ts
 function richiesta(url, corpo) {
   const v = JSON.parse(corpo);
@@ -5804,8 +5851,8 @@ async function utente(authorization, tempo = 12e3) {
   const tester = !!process.env.PZ7_COLLAUDO && !!id2 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id2) && data.user.id === id2;
   return { supabase, userId: data.user.id, tester };
 }
-function collaudo(origini, volume, simulazioni = false, conferma, fonte2) {
-  const chiave = volume?.chiave ?? randomBytes(48).toString("base64url");
+function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaFeed = false) {
+  const chiave = volume?.chiave ?? randomBytes2(48).toString("base64url");
   const canale = createServer();
   const chiudi2 = istanze(canale, {
     chiave,
@@ -5814,6 +5861,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2) {
     archivio: volume?.file ?? ":memory:",
     ripresa: volume?.ripresa,
     vault: simulazioni,
+    senzaFeed,
     conferma,
     album: !!volume,
     supporto: !!volume,
@@ -5827,7 +5875,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2) {
     return chiudi2.vesti(alias, owned, null).modello ?? "ocicc";
   }
   let pendenti = 0, avvio = 0, richieste = 0;
-  const eventi = tabellone(simulazioni ? fonte2 : void 0);
+  const eventi = tabellone(simulazioni && !senzaFeed ? fonte2 : void 0);
   async function permesso(req, res) {
     const fine = (s, body) => {
       res.writeHead(s, { "Content-Type": "application/json" });
@@ -5968,5 +6016,6 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2) {
 }
 export {
   collaudo,
+  giochiVisita,
   laterali
 };
