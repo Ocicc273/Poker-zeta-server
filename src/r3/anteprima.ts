@@ -36,7 +36,7 @@ const server=createServer(async(req,res)=>{
     if(chemin==="/"){res.writeHead(302,{Location:"/ospite"});return res.end()}
     if(chemin==="/readyz"){
       res.setHeader("Content-Type","application/json");
-      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R3",revisione:"PZ6 R3",isolata:true}));
+      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R3",revisione:"PZ6 R3",isolata:true,presenza:visita.presenzaPronta()}));
     }
     if(/^\/ospite\/?$/.test(chemin)){
       const rendered=await web.fetch(new Request(origine+"/ospite"),{},{waitUntil(){}});
@@ -76,7 +76,11 @@ const server=createServer(async(req,res)=>{
   }catch{if(res.headersSent)res.destroy();else stop(500)}
 });
 server.on("upgrade",(req,socket,head)=>{
- if(!req.url?.startsWith("/visita/socket.io/")||req.headers.origin!==origine){socket.destroy();return}
+ if(req.headers.origin!==origine){socket.destroy();return}
+ if(req.url?.startsWith("/visita/presenza/")&&visita.presenza&&visita.presenzaPronta()){
+   visita.presenza.emit("upgrade",req,socket,head);return;
+ }
+ if(!req.url?.startsWith("/visita/socket.io/")){socket.destroy();return}
  visita.canale.emit("upgrade",req,socket,head);
 });
 server.listen(cloud?3000:4973,cloud?"0.0.0.0":"127.0.0.1",()=>console.info("PZ6 R3 · sala privata pronta"));

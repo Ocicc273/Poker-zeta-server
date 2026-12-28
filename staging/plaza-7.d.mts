@@ -11,10 +11,24 @@ export function collaudo(origini: string[], volume?: {file:string;chiave:string;
 
 export function laterali(a:number,b:number,c:number,pp:number,tre:number): {pari:number;trio:number;pp:number;tre:number};
 export function giochiVisita(io: import('socket.io').Server, db: import('node:sqlite').DatabaseSync, isolata?: boolean): {
-  scheda?: {salotto:(id:string,dato:unknown)=>{id:string;saldo:number;prezzo:number;abilitato:boolean},opera:(id:string,permanente:boolean,dati:unknown)=>{nome:string;modello:string;dorso:{dorso:string|null}},attesta:(id:string,cosa:string)=>void,dorso:(id:string)=>string|null,modello:(id:string)=>string};
+  scheda?: {condivisa:(id:string,area:string,sala:string,mano:string)=>void,salotto:(id:string,dato:unknown)=>{id:string;saldo:number;prezzo:number;abilitato:boolean},opera:(id:string,permanente:boolean,dati:unknown)=>{nome:string;modello:string;dorso:{dorso:string|null}},attesta:(id:string,cosa:string)=>void,dorso:(id:string)=>string|null,modello:(id:string)=>string};
   cassa: { leggi(id:string):number; pausa(id:string):number; storico(id:string):unknown[] };
   solo: { richiesta(id:string, dati:unknown):unknown; manutenzione():boolean };
   chiudi():void;
   modelli:string[];
   posto(id:string, modello:unknown):Promise<{ticket:string}>;
+};
+export function retePrivata(opzioni: {
+  db: import('node:sqlite').DatabaseSync;
+  origine: string;
+  archivio: string;
+  cerca: (alias:string) => string;
+  nome: (utente:string) => string|undefined;
+}): {
+  canale: Server;
+  comitiva(utente:string, dati:unknown): unknown;
+  permesso(utente:string, dati:unknown): Promise<unknown>;
+  pronto():boolean;
+  scollega(id:string): void;
+  chiudi(): Promise<void>;
 };

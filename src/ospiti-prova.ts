@@ -15,7 +15,7 @@ import {
 } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { Server } from "socket.io";
-import { giochiVisita } from "../staging/plaza-7.mjs";
+import { giochiVisita, retePrivata } from "../staging/plaza-7.mjs";
 import { innesta } from "./vault/estensioni.js";
 import { servizio } from "./odds/servizio.js";
 
@@ -51,6 +51,16 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
   db.exec("PRAGMA max_page_count=8192");
   const { cassa, solo, chiudi, modelli, posto, scheda } = giochiVisita(io, db, !!r3);
   const utenti = r3 && identita(db,origine.startsWith("https:"));
+  const rete=r3&&utenti&&retePrivata({
+    db,origine,archivio:join(dirname(r3.file),"presenza.sqlite"),
+    cerca:alias=>utenti.contatto(alias,Date.now()).id,
+    nome:id=>{
+      try{
+        const u=utenti.dati(id,Date.now());
+        return (u.permanente?"Profilo":"Ospite")+" "+id.slice(0,5).toUpperCase()
+      }catch{return undefined}
+    }
+  });
   const tavoli = r3 && scheda && new Lounge({
     archivio:allenamento(r3.tavoli, Date.now, {ripresa:existsSync(r3.tavoli),etichetta:"pz-r3-privata"}),
     contemporanee:8, automatici:true, dorso:scheda.dorso
@@ -83,13 +93,15 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
       lounge.collega(s,{id:v.id,nome:p.nome,tenuta:{modello:p.modello,dorso:p.dorso.dorso}});
     });
     tavoli.ascolta(id=>{
-      for (const v of visite.values()) {
-        if(sala.partita(v.id)!==id)continue;
-        const q=sala.vista(v.id);
-        if(q?.host===v.id && q.regole.privata){
-          try {scheda.attesta(v.id,"amici");} catch { /* Il registro XP non condiziona una mano. */ }
-          break;
-        }
+      for(const utente of sala.promemoria(id).keys()){
+        try {
+          const q=sala.vista(utente);
+          if(!q||q.id!==id)continue;
+          if(q.host===utente&&q.regole.privata)scheda.attesta(utente,"amici");
+          const h=q.mano;
+          if(h?.isHandComplete&&h.handId&&h.yourPlayerId===utente&&h.players.some(p=>p.playerId===utente&&p.status!=="sitting-out"))
+            scheda.condivisa(utente,q.regole.arena,id,h.handId);
+        } catch { /* Una scheda di prova non deve interrompere il turno. */ }
       }
     });
   } else io.use((_s,next)=>next(Error("Solo tavoli di prova")));
@@ -196,12 +208,15 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
           res.writeHead(200,{"Content-Type":"video/mp4","Content-Length":buf.length,"X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"});
           res.end(buf);return;
         }
+        case "/visita/comitiva": return rete?.pronto()?fine(200,rete.comitiva(v.id,dati)):fine(503);
+        case "/visita/presenza": return rete?.pronto()?fine(200,await rete.permesso(v.id,dati)):fine(503);
         case "/visita/salotto": return fine(200,scheda.salotto(v.id,dati));
         case "/visita/scheda": return fine(200,scheda.opera(v.id,!!v.permanente,dati));
         case "/visita/inviti": return fine(200,tavoli.invitiRicevuti(v.id));
         case "/visita/contatto": return fine(200,utenti.contatto(dati,t));
         case "/visita/collega": return fine(200,utenti.collega(v.id,t));
         case "/visita/termina":
+          rete?.scollega(v.id);
           utenti.termina(codice);visite.delete(codice);
           for(const s of io.sockets.sockets.values())if(s.data.visita===v)s.disconnect(true);
           for(const s of io.of("/tavoli-l2").sockets.values())if(s.data.id===v.id)s.disconnect(true);
@@ -230,6 +245,8 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
   }
   return {
     canale,
+    presenza:rete?.canale,
+    presenzaPronta:()=>rete?.pronto()===true,
     avvia:()=>lounge?.avvia(),
     rispondi,
     // Autoverifica una tantum del processo di prova. Usa la porta appena aperta,
@@ -311,6 +328,7 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
       await io.close();
       visite.clear();
       await lounge?.ferma();
+      await rete?.chiudi();
       chiudiDb();
       if(db.isOpen)db.close();
     },
