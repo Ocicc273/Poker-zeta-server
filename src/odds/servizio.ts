@@ -159,7 +159,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    anni:k.get('restrizione'),eventi:[] as any[],storico:[] as Schedina[]}
   if(riservata()){
     const oa=k.get('oa')
-    base.fonte='The Odds API · '+(oa?.msg??'Verifica in corso')+' · API-Football · '+base.fonte
+    base.fonte='The Odds API · '+(oa?.msg??(riserva()?'Verifica in corso':'non configurata'))+' · API-Football · '+base.fonte
     base.ultimo=oa?.ultimoSync??base.ultimo
   }
   if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',disponibili:[]}
@@ -189,7 +189,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   for(const e of lista){
     const q=prezzi(e,t)
     const {esterno,...pubblico}=e
-    base.eventi.push({...pubblico,aggiornato:esterno?.aggiornato,versione:q?.v,mercati:q?.righe.filter(x=>vp||d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
+    base.eventi.push({...pubblico,aggiornato:esterno?.aggiornato,scade:q?(esterno?.scade??(vp?e.inizio:Math.min(e.inizio,e.letto+7*ora))):undefined,versione:q?.v,altri:!!q&&q.righe.some(x=>!/^F:[1X2]$/.test(x.id)),mercati:q?.righe.filter(x=>vp||d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
   }
   if(vp)return {...base,...risposta,classifiche:vp.classifica}
   let analisi, classifica
