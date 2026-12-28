@@ -6292,7 +6292,7 @@ var catalogo2 = [
   ["amici", "Crea un tavolo privato", "amici", 1, "dorso"],
   ["saluto", "Saluta un amico in Plaza", "plaza", 1, "foto"],
   ["ballo", "Prova un ballo", "suite/ballo", 1, "piano"],
-  ["radio", "Ascolta una traccia su Zeta Radio", "suite/radio", 1, "replay"],
+  ["radio", "Ascolta una traccia su Zeta Radio", "plaza/radio", 1, "replay"],
   ["campioni", "Rivedi una decisione della mano dei campioni", "campioni", 1]
 ];
 var dalServer = /* @__PURE__ */ new Set(["dorso", "amici"]);
@@ -6477,8 +6477,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
               accreditaMano(u, cmd.luogo, "mano/" + cmd.ref, t);
               break;
             }
-            if (["radio", "ballo"].includes(cmd.evento) && !Object.hasOwn(shop.posti(u), cmd.evento))
-              throw Error();
+            if (cmd.evento === "ballo" && !Object.hasOwn(shop.posti(u), "ballo")) throw Error();
             attesta(u, cmd.evento, cmd.luogo, t);
             break;
           }
