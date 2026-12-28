@@ -2780,14 +2780,6 @@ function quiete(a, b2) {
   return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
 }
 
-// src/features/vault/regiaBanco.ts
-var tempoGiro = 520;
-var partenzaCarta = (i) => i * 700;
-var durataBanco = (n) => n > 1 ? partenzaCarta(n - 1) + tempoGiro : 0;
-
-// servizi/plaza/vault/tavoli.ts
-import { randomInt } from "node:crypto";
-
 // src/features/vault/tavolo.ts
 function opzioni(p, n) {
   const m = p.mani[n];
@@ -2839,6 +2831,35 @@ function maniPersonali(m) {
 function sceltaValida(v) {
   return numero(v) || typeof v === "string" && !/^\d+$/.test(v) && Object.hasOwn(zoneEuropee, v);
 }
+
+// src/features/vault/ripeti.ts
+var edizionePanno = "zc-gratuite/21-eu/3";
+var sommaPile = (pile) => pile.reduce((s, p) => s + p.posta, 0);
+function controllaPile(pile, saldo) {
+  if (!Array.isArray(pile) || !pile.length) return "Aggiungi almeno una zona";
+  if (pile.length > limiti.zone) return "Massimo 16 zone per giro";
+  const lette = /* @__PURE__ */ new Set();
+  for (const p of pile) {
+    if (!p || typeof p.zona !== "string" || !Object.hasOwn(zoneEuropee, p.zona))
+      return "Zona non disponibile";
+    if (lette.has(p.zona)) return "Una sola pila per zona";
+    lette.add(p.zona);
+    if (!verificaPosta(p.posta, "roulette")) return "Da 1 a 10.000 ZC per zona";
+  }
+  const valore = sommaPile(pile);
+  if (valore > limiti.giro) return "Superato il limite di 50.000 ZC per giro";
+  if (valore > saldo) return "Saldo insufficiente. Modifica le puntate";
+  if (!incassoSicuro(saldo, valore, valore * 36)) return "Importo oltre il limite di sicurezza";
+  return "";
+}
+
+// src/features/vault/regiaBanco.ts
+var tempoGiro = 520;
+var partenzaCarta = (i) => i * 700;
+var durataBanco = (n) => n > 1 ? partenzaCarta(n - 1) + tempoGiro : 0;
+
+// servizi/plaza/vault/tavoli.ts
+import { randomInt } from "node:crypto";
 
 // servizi/plaza/vault/laterali.ts
 function laterali(a, b2, c, pp, tre) {
@@ -3007,7 +3028,18 @@ function scadenza(t, ora, estrai = (n) => randomInt(n)) {
   t.rev++;
   return true;
 }
+function apriGiro(t, ora, r2) {
+  if (t.fase === "attesa") {
+    t.giro++;
+    t.inizio = ora;
+    t.fase = "puntate";
+    for (const g of t.posti) g.ammesso = g.online;
+    t.singolo = t.posti.filter((g) => g.ammesso).length === 1;
+    t.scade = t.singolo ? 0 : ora + (r2 ? tempiL2.roulette : tempiL2.blackjack);
+  }
+}
 function gioca(t, p, m, ora) {
+  if (m?.pile !== void 0 && !["attesa", "puntate"].includes(t.fase)) return false;
   if (!m || m.rev !== t.rev || !t.posti.includes(p) || !p.online || t.scade && ora >= t.scade)
     return false;
   if (t.fase === "attesa" || t.fase === "puntate") {
@@ -3015,7 +3047,15 @@ function gioca(t, p, m, ora) {
     const { pp = 0, tre = 0 } = m;
     if (![pp, tre].every(lateraleValida) || (r2 || m.tipo !== "Punta") && (pp || tre)) return false;
     if (t.fase === "puntate" && (p.ammesso === false || p.pronto)) return false;
-    if (m.tipo === "Annulla" || m.tipo === "Cancella") {
+    if (m.pile !== void 0) {
+      if (!r2 || m.tipo !== "Conferma" || m.edizione !== edizionePanno || m.zona !== void 0 || m.posta !== void 0 || impegno(p) || controllaPile(m.pile, p.punti)) return false;
+      const costo = sommaPile(m.pile);
+      p.puntate = m.pile.map(({ zona: zona2, posta: posta2 }) => ({ zona: zona2, posta: posta2 }));
+      p.passi = structuredClone(p.puntate);
+      p.punti -= costo;
+      p.pronto = true;
+      apriGiro(t, ora, true);
+    } else if (m.tipo === "Annulla" || m.tipo === "Cancella") {
       if (!r2 || !p.puntate.length || t.fase !== "puntate") return false;
       p.passi ??= structuredClone(p.puntate);
       if (m.tipo === "Cancella") {
@@ -3041,8 +3081,7 @@ function gioca(t, p, m, ora) {
       }
       t.rev++;
       return true;
-    }
-    if (m.tipo === "Conferma") {
+    } else if (m.tipo === "Conferma") {
       if (t.fase !== "puntate") return false;
       p.pronto = true;
     } else {
@@ -3066,14 +3105,7 @@ function gioca(t, p, m, ora) {
         p.mani.push({ posta: c, carte: [], stop: false });
         p.pronto = true;
       }
-      if (t.fase === "attesa") {
-        t.giro++;
-        t.inizio = ora;
-        t.fase = "puntate";
-        for (const g of t.posti) g.ammesso = g.online;
-        t.singolo = t.posti.filter((g) => g.ammesso).length === 1;
-        t.scade = t.singolo ? 0 : ora + (r2 ? tempiL2.roulette : tempiL2.blackjack);
-      }
+      apriGiro(t, ora, r2);
       p.punti -= c + pp + tre;
     }
     if (t.posti.every((g) => g.ammesso === false || g.pronto)) t.scade = ora;
@@ -3103,6 +3135,11 @@ function gioca(t, p, m, ora) {
 var riepilogo = (p) => descrivi(p.lati);
 var impegno = (p) => (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) + [...p.mani, ...p.puntate].reduce((s, m) => s + m.posta, 0);
 function sala(db, c, id2) {
+  db.exec(`CREATE TABLE IF NOT EXISTS l2_ripeti (
+    utente TEXT NOT NULL, tavolo TEXT NOT NULL, dati TEXT NOT NULL,
+    PRIMARY KEY (utente,tavolo)) STRICT`);
+  const ricorda = db.prepare("INSERT OR REPLACE INTO l2_ripeti VALUES (?,?,?)");
+  const precedente = db.prepare("SELECT dati FROM l2_ripeti WHERE utente=? AND tavolo=?");
   const r2 = db.prepare("SELECT dati FROM l2_tavoli WHERE id=?").get(id2);
   const salva = db.prepare("INSERT OR REPLACE INTO l2_tavoli VALUES(?,?)");
   let attuale = r2 ? JSON.parse(String(r2.dati)) : crea(id2);
@@ -3124,12 +3161,23 @@ function sala(db, c, id2) {
         if (!m || !codice(m.chiave) || !Number.isSafeInteger(m.rev) || typeof m.tipo !== "string" || m.tipo.length > 12 || m.posta !== void 0 && !Number.isSafeInteger(m.posta) || m.zona !== void 0 && (typeof m.zona !== "string" || m.zona.length > 24))
           return "dati";
         if (![m.pp, m.tre].every((n) => n === void 0 || lateraleValida(n)) || (m.pp || m.tre) && (m.tipo !== "Punta" || !id2.startsWith("blackjack"))) return "dati";
-        nota = JSON.stringify([id2, m.rev, m.tipo, m.zona, m.posta, ...m.pp || m.tre ? [m.pp, m.tre] : []]);
+        if (m.pile !== void 0 && (m.tipo !== "Conferma" || m.edizione !== edizionePanno || !id2.startsWith("roulette") || controllaPile(m.pile, 1e7))) return "dati";
+        if (m.edizione !== void 0 && m.edizione !== edizionePanno) return "dati";
+        nota = JSON.stringify([
+          id2,
+          m.rev,
+          m.tipo,
+          m.zona,
+          m.posta,
+          ...m.pp || m.tre ? [m.pp, m.tre] : [],
+          ...m.pile ? [m.edizione, m.pile.map((p2) => [p2.zona, p2.posta])] : []
+        ]);
         const gia = c.usata(u, m.chiave);
         if (gia !== void 0) return gia === nota ? "duplicata" : "dati";
         const p = t.posti.find((g) => g.alias === u);
         if (!p || m.rev !== t.rev) return "aggiorna";
-        if (["Punta", "Dividi", "Raddoppia"].includes(m.tipo) && c.pausa(u) > ora) return "pausa";
+        if (m.pile && sommaPile(m.pile) > p.punti) return "credito";
+        if ((m.pile || ["Punta", "Dividi", "Raddoppia"].includes(m.tipo)) && c.pausa(u) > ora) return "pausa";
         if (m.tipo === "Punta" && verificaPosta(m.posta, id2.startsWith("roulette") ? "roulette" : "blackjack") && p.punti < m.posta + (m.pp ?? 0) + (m.tre ?? 0))
           return "credito";
         if (m.tipo === "Punta" && !verificaPosta(m.posta, id2.startsWith("roulette") ? "roulette" : "blackjack")) return "dati";
@@ -3137,6 +3185,16 @@ function sala(db, c, id2) {
         if (!gioca(t, p, m, ora)) return "turno";
         if (t.fase === "puntate" && t.scade && t.scade <= ora) scadenza(t, ora, estrai);
         costo = Math.max(0, impegno(p) - pre);
+        if (m.tipo === "Punta" && id2.startsWith("blackjack")) {
+          ricorda.run(u, id2, JSON.stringify({
+            tavolo: id2,
+            edizione: edizionePanno,
+            gioco: "blackjack",
+            principale: m.posta,
+            pp: m.pp ?? 0,
+            tre: m.tre ?? 0
+          }));
+        }
       } else if (!fn(t) && !scadenza(t, ora, estrai)) return "invariata";
       const chiusura = t.fase === "risultati" && attuale.fase !== "risultati";
       for (const p of t.posti) {
@@ -3144,6 +3202,14 @@ function sala(db, c, id2) {
         const delta2 = p.punti - (prima.get(u) ?? p.punti);
         if (io)
           c.movimento(u, azione2.m.chiave, id2, spesa, chiusura ? 0 : delta2 + spesa, nota, ora);
+        if (t.fase === "ruota" && attuale.fase !== "ruota" && p.puntate.length) {
+          ricorda.run(u, id2, JSON.stringify({
+            tavolo: id2,
+            edizione: edizionePanno,
+            gioco: "roulette",
+            pile: p.puntate
+          }));
+        }
         if (chiusura && impegno(p)) {
           const dettagli = t.uscito !== void 0 ? "N° " + t.uscito : "Banco " + totale(t.banco) + " · " + p.mani.map((m) => totale(m.carte) + " " + m.esito).join(", ") + riepilogo(p);
           const liquidata = p.liquidazione;
@@ -3167,6 +3233,10 @@ function sala(db, c, id2) {
     return risultato;
   }
   return {
+    ultima(u) {
+      const row = precedente.get(u, id2);
+      return row ? JSON.parse(String(row.dati)) : void 0;
+    },
     get stato() {
       return attuale;
     },
@@ -3190,6 +3260,7 @@ function tavoli(io, db, chiave, c, conferma) {
         ...pubblico,
         ora: Date.now(),
         io: g.posto,
+        ultima: sale.get(t.id)?.ultima(g.alias),
         pausa: c.pausa(g.alias),
         banco: t.fase === "turno" ? banco.slice(0, 1) : banco,
         posti: posti.map(({ alias, assente, passi, ...p }) => ({
@@ -3387,6 +3458,8 @@ function valida(v) {
   if (typeof o.chiave !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(o.chiave) || !Number.isSafeInteger(o.versione) || Number(o.versione) < 0)
     return false;
   const base = ["chiave", "versione", "tipo"];
+  if ((o.tipo === "blackjack" || o.tipo === "laterali") && (o.tavolo === 1 || o.tavolo === 2))
+    base.push("tavolo");
   if (o.tipo === "corsa" && "posta" in o)
     return esatte(o, ...base, "posta", "disciplina", "selezione", "finoA") && Number.isSafeInteger(o.finoA) && virtualeValido(o.disciplina, o.selezione, o.posta);
   if (o.tipo === "corsa" || o.tipo === "carta" || o.tipo === "resta" || o.tipo === "dividi" || o.tipo === "raddoppia" || o.tipo === "fine" || o.tipo === "apri" || o.tipo === "pausa")
@@ -3748,6 +3821,17 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
         };
       if (["limite", "punti", "uscita"].includes(s.fine)) s.fine = "";
       if (m.tipo === "fine") s.prossima = 0;
+      if ((m.tipo === "laterali" || m.tipo === "blackjack") && m.tavolo) {
+        s.proposte21 ??= {};
+        s.proposte21[m.tavolo] = {
+          tavolo: "solo21/" + m.tavolo,
+          gioco: "blackjack",
+          edizione: edizionePanno,
+          principale: m.posta,
+          pp: m.tipo === "laterali" ? m.pp : 0,
+          tre: m.tipo === "laterali" ? m.tre : 0
+        };
+      }
       registra(m.chiave, mano || m.tipo === "laterali" ? "blackjack" : m.tipo, costo, nota);
       return vista();
     });
