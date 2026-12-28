@@ -1,3 +1,8 @@
+import {existsSync} from "node:fs";
+import {identita} from "./r3/identita.js";
+import {CanaleLounge} from "./lounge/socket.js";
+import {Lounge} from "./lounge/servizio.js";
+import {allenamento} from "./lounge/allenamento.js";
 // Solo su pz7-sala-prova-709c. Nessuna credenziale Supabase, nessuna replica
 // dell'archivio utenti. La scheda del browser conserva solo un pass effimero.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -17,6 +22,7 @@ export const origineVisita =
 const durata = 8 * 60 * 60 * 1000;
 const nuovo = () => randomBytes(32).toString("hex");
 type Visita = {
+  permanente?:boolean; alias?:string;
   id: string;
   scope: string;
   scade: number;
@@ -24,7 +30,8 @@ type Visita = {
   operazioni: number;
 };
 
-export function salaOspiti() {
+export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
+  const origine=r3?.origine??origineVisita;
   const canale = createServer();
   const io = new Server(canale, {
     path: "/visita/socket.io",
@@ -35,22 +42,61 @@ export function salaOspiti() {
     allowRequest: (req, ok) =>
       ok(
         null,
-        req.headers.origin === origineVisita && io.engine.clientsCount < 96,
+        req.headers.origin === origine && io.engine.clientsCount < 96,
       ),
   });
-  io.use((_s, next) => next(Error("Solo tavoli di prova")));
-  const db = new DatabaseSync(":memory:");
+  const db = new DatabaseSync(r3?.file ?? ":memory:");
   db.exec("PRAGMA max_page_count=8192");
-  const { cassa, solo, chiudi, modelli, posto } = giochiVisita(io, db);
+  const { cassa, solo, chiudi, modelli, posto, scheda } = giochiVisita(io, db, !!r3);
+  const utenti = r3 && identita(db,origine.startsWith("https:"));
+  const tavoli = r3 && scheda && new Lounge({
+    archivio:allenamento(r3.tavoli, Date.now, {ripresa:existsSync(r3.tavoli),etichetta:"pz-r3-privata"}),
+    contemporanee:8, automatici:true, dorso:scheda.dorso
+  });
+  const lounge=tavoli && new CanaleLounge(tavoli);
   const chiudiDb = innesta(solo, db);
-  const sport = servizio(db, cassa, async () => {}, "", "", Date.now, true);
+  const sport = servizio(db, cassa, async () => {}, "", "", Date.now, true, !!r3);
   const visite = new Map<string, Visita>();
+  function ritrova(pass:string) {
+    const v=visite.get(pass) ?? utenti?.ritrova(pass,Date.now());
+    if(v && v.scade>Date.now()){
+      if(!visite.has(pass))visite.set(pass,v);
+      return v;
+    }
+  }
+  if(lounge && tavoli && scheda) {
+    const sala=tavoli;
+    io.use((s,next)=>{
+      const pass=s.handshake.auth?.visita;
+      const v=typeof pass==="string"&&/^[a-f0-9]{64}$/.test(pass)&&ritrova(pass);
+      if(!v || !sala.pronta()) return next(Error("Visita scaduta"));
+      s.data.visita=v;
+      next();
+    });
+    io.on("connection",s=>{
+      const v=s.data.visita as Visita;
+      const p=scheda.opera(v.id,!!v.permanente,{tipo:"leggi"});
+      s.emit("server:lounge-capabilities",{attiva:true,promemoria:true,riscontro:true,allenamento:true});
+      lounge.collega(s,{id:v.id,nome:p.nome,tenuta:{modello:p.modello,dorso:p.dorso.dorso}});
+    });
+    tavoli.ascolta(id=>{
+      for (const v of visite.values()) {
+        if(sala.partita(v.id)!==id)continue;
+        const q=sala.vista(v.id);
+        if(q?.host===v.id && q.regole.privata){
+          try {scheda.attesta(v.id,"amici");} catch { /* Il registro XP non condiziona una mano. */ }
+          break;
+        }
+      }
+    });
+  } else io.use((_s,next)=>next(Error("Solo tavoli di prova")));
   let fermo = false;
   const timer = setInterval(() => {
     const t = Date.now();
     for (const [k, v] of visite) {
       if (v.scade > t) continue;
       visite.delete(k);
+      for(const s of io.sockets.sockets.values())if(s.data.visita===v)s.disconnect(true);
       for (const s of io.of("/tavoli-l2").sockets.values()) {
         if (s.data.id === v.id) s.disconnect(true);
       }
@@ -73,8 +119,8 @@ export function salaOspiti() {
     };
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Vary", "Origin");
-    if (req.headers.origin !== origineVisita) return fine(403);
-    res.setHeader("Access-Control-Allow-Origin", origineVisita);
+    if (req.headers.origin !== origine) return fine(403);
+    res.setHeader("Access-Control-Allow-Origin", origine);
     if (req.method === "OPTIONS") {
       res.setHeader("Access-Control-Allow-Methods", "POST");
       res.setHeader("Access-Control-Allow-Headers", "content-type,x-pz-visita");
@@ -108,7 +154,7 @@ export function salaOspiti() {
       const hdr = req.headers["x-pz-visita"];
       const codice =
         typeof hdr === "string" && /^[a-f0-9]{64}$/.test(hdr) ? hdr : "";
-      const v = visite.get(codice);
+      const v = ritrova(codice);
       const t = Date.now();
       if (v && t < v.scade) {
         if (t - v.inizio >= 1000) {
@@ -118,26 +164,38 @@ export function salaOspiti() {
         if (++v.operazioni > 24) return fine(429);
       } else if (hdr || req.url !== "/visita/entra") return fine(401);
       if (req.url === "/visita/entra") {
-        if (dati !== null) return fine(400);
+        if (dati !== null && (!utenti || v)) return fine(400);
         if (!v && visite.size >= 80) return fine(429);
         const pass = codice || nuovo();
         const p = v ?? {
-          id: randomUUID(),
-          scope: nuovo(),
+          ...(utenti?utenti.dati(utenti.apri(req,res,t,dati),t):{id:randomUUID(),scope:nuovo(),permanente:false,alias:undefined}),
           scade: t + durata,
           inizio: t,
           operazioni: 1,
         };
         visite.set(pass, p);
+        utenti?.autentica(pass,p.id,p.scade);
         return fine(200, {
           pass,
           scope: p.scope,
+          ...(scheda && {scheda:scheda.opera(p.id,!!p.permanente,{tipo:"leggi"}), alias:p.alias}),
           modelli,
           scade: p.scade,
           saldo: cassa.leggi(p.id),
         });
       }
       if (!v) return fine(401);
+      if (utenti && scheda && tavoli) switch(req.url) {
+        case "/visita/scheda": return fine(200,scheda.opera(v.id,!!v.permanente,dati));
+        case "/visita/inviti": return fine(200,tavoli.invitiRicevuti(v.id));
+        case "/visita/contatto": return fine(200,utenti.contatto(dati,t));
+        case "/visita/collega": return fine(200,utenti.collega(v.id,t));
+        case "/visita/termina":
+          utenti.termina(codice);visite.delete(codice);
+          for(const s of io.sockets.sockets.values())if(s.data.visita===v)s.disconnect(true);
+          for(const s of io.of("/tavoli-l2").sockets.values())if(s.data.id===v.id)s.disconnect(true);
+          return fine(200,{ok:true});
+      }
       switch (req.url) {
         case "/visita/vault":
           return fine(200, await posto(v.id, dati));
@@ -161,13 +219,14 @@ export function salaOspiti() {
   }
   return {
     canale,
+    avvia:()=>lounge?.avvia(),
     rispondi,
     // Autoverifica una tantum del processo di prova. Usa la porta appena aperta,
     // senza chiamare il provider, occupare una sedia o toccare il conto di un utente.
     async verificaAvvio(porta: number) {
       const origine = "127.0.0.1:" + porta;
       const headers = {
-        origin: origineVisita,
+        origin: origine,
         "content-type": "application/json",
       };
       const signal = AbortSignal.timeout(8000);
@@ -180,7 +239,7 @@ export function salaOspiti() {
           ...(method === "POST" && { body: "null" }),
         });
       const cors = (r: Response) =>
-        r.headers.get("access-control-allow-origin") === origineVisita;
+        r.headers.get("access-control-allow-origin") === origine;
       const risposta = await esegui("/readyz", "GET");
       const stato = await risposta.json();
       if (
@@ -218,7 +277,7 @@ export function salaOspiti() {
         const ws = new Client(
           "ws://" + origine + "/visita/socket.io/?EIO=4&transport=websocket",
           {
-            headers: { origin: origineVisita },
+            headers: { origin: origine },
           },
         );
         function fine(ok: boolean) {
@@ -240,7 +299,9 @@ export function salaOspiti() {
       chiudi();
       await io.close();
       visite.clear();
+      await lounge?.ferma();
       chiudiDb();
+      if(db.isOpen)db.close();
     },
   };
 }

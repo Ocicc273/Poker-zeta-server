@@ -4,12 +4,14 @@ export function collaudo(origini: string[], volume?: {file:string;chiave:string;
   canale: Server;
   permesso(req: IncomingMessage, res: ServerResponse): Promise<void>;
   chiudi: (()=>Promise<void>) & {individuale?:{richiesta:(u:string,d:any)=>any};sportL2?:{consulta:unknown;aggiorna:()=>Promise<void>};cassa?:{leggi:(u:string)=>number;pausa:(u:string)=>number}};
+  dorsoPubblico(id: string): Promise<string | null>;
   tenuta(id: string, token: string): Promise<{ modello: string; dorso: string | null } | undefined>;
   pronto(): boolean;
 };
 
 export function laterali(a:number,b:number,c:number,pp:number,tre:number): {pari:number;trio:number;pp:number;tre:number};
-export function giochiVisita(io: import('socket.io').Server, db: import('node:sqlite').DatabaseSync): {
+export function giochiVisita(io: import('socket.io').Server, db: import('node:sqlite').DatabaseSync, isolata?: boolean): {
+  scheda?: {opera:(id:string,permanente:boolean,dati:unknown)=>{nome:string;modello:string;dorso:{dorso:string|null}},attesta:(id:string,cosa:string)=>void,dorso:(id:string)=>string|null,modello:(id:string)=>string};
   cassa: { leggi(id:string):number; pausa(id:string):number; storico(id:string):unknown[] };
   solo: { richiesta(id:string, dati:unknown):unknown; manutenzione():boolean };
   chiudi():void;

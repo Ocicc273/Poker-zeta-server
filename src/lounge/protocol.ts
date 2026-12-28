@@ -122,6 +122,7 @@ export type Quadro = Sintesi & {
   vincitore?: string;
   partenza?: number;
   posti: {
+    tenuta?: TableView["players"][number]["tenuta"];
     id: string;
     nome: string;
     stack: number;

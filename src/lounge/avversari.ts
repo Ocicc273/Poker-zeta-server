@@ -11,18 +11,21 @@ const identifica = (s: Stato, posto: number) => `lz-bot:${s.id}:${posto}`;
 export function aggiungiBot(s: Stato, importo: number, movimenti: Movimento[]) {
   for (const b of BOTS.slice(0, s.regole.bot ?? 0)) {
     const id = identifica(s, b.seat);
+    const {minimo,massimo}=s.regole;
+    const stack=s.regole.modo==="ring"&&massimo>minimo
+      ? minimo+Math.round((massimo-minimo)*((b.seat*37+19)%100)/100) : importo;
     s.posti.push({
       id,
       nome: b.name,
       posto: b.seat,
-      stack: importo,
+      stack,
       bot: true,
       pronto: true,
       assente: null,
       uscita: false,
       riserva: false,
     });
-    movimenti.push({ id, delta: -importo, motivo: 'ingresso' });
+    movimenti.push({ id, delta: -stack, motivo: 'ingresso' });
   }
 }
 

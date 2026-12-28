@@ -61,6 +61,7 @@ export const codiceValido = (x: unknown): x is string =>
 export type Cerca = { id?: string; codice?: string };
 type Esito = { autore: string | null; impronta: string; id: string };
 type Opzioni = {
+  dorso?: (id: string) => Promise<string | null> | string | null;
   archivio?: Archivio;
   contemporanee?: number;
   viaggio?: boolean;
@@ -228,6 +229,13 @@ export class Lounge {
     };
   }
   // Solo per una connessione che ha già verificato il codice e il permesso.
+  invitiRicevuti(io:string) {
+    const ora=this.ora();
+    return [...this.banchi.values()].flatMap(s=>{
+      const i=s.inviti?.find(v=>v.per===io&&v.scade>ora);
+      return i && autorizzato(s,io,ora) ? [{codice:s.codice,scade:i.scade,nome:s.regole.nome,arena:s.regole.arena}] : [];
+    });
+  }
   accesso(io: string, id: string) {
     const s = this.perId(id),
       ora = this.ora();
@@ -288,6 +296,19 @@ export class Lounge {
       v.arrivi = arrivi(this.perId(v.stato.id), v.stato, this.ora());
     this.codiciInScrittura.add(v.stato.codice);
     try {
+      const leggi = this.opzioni.dorso;
+      const s = v.stato;
+      if (leggi && s.mano && !this.sospese.has(n) && this.perId(s.id)?.mano?.handId !== s.mano.handId) {
+        // La scelta pubblica proviene dall'archivio. Una sola istantanea per mano,
+        // anche quando il primo salvataggio va riconciliato dopo una risposta persa.
+        await Promise.all(s.posti.filter(p => !p.bot).map(async p => {
+          try {
+            const id = await leggi(p.id);
+            if (id !== null && !['neon-core','royal-gold','black-diamond','cosmic-vault','zeta-eclipse','championship'].includes(id)) return;
+            p.tenuta = { modello: p.tenuta?.modello ?? 'ocicc', dorso: id };
+          } catch { /* assenza temporanea: conserva la scelta già convalidata */ }
+        }));
+      }
       await this.archivio.salva(v);
     } catch (e) {
       // Un errore applicativo esplicito equivale a rollback. Una risposta persa

@@ -1,3 +1,4 @@
+import {calendarioProva,fonteProva,garaProva,listinoProva} from './calendario-r3.js'
 import {garaPZ,fontePZ,risultatoPZ,lavagna,palinsesto,type EventoPZ} from './virtuali.js'
 import {alternativa,listinoOA} from './alternativa.js'
 import {riserva} from './scelta.js'
@@ -24,7 +25,8 @@ export function calcola(post:number,righe:{quota:number;esito?:number}[]){
  if(!Number.isSafeInteger(quota)||lordo>10000000)throw Error('Ritorno massimo di prova 10.000.000 ZC.')
  return {lordo,quota}
 }
-export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false){
+export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false,calendario=false){
+ if(calendario&&(!soloCache||chiave||admin))throw Error('Calendario di test solo nel nodo isolato.')
  db.exec(`CREATE TABLE IF NOT EXISTS pz4_dati(k TEXT PRIMARY KEY,d TEXT NOT NULL) STRICT;
  CREATE TABLE IF NOT EXISTS pz4_schede(u TEXT NOT NULL,id TEXT NOT NULL,d TEXT NOT NULL,aperta INTEGER NOT NULL,PRIMARY KEY(u,id)) STRICT;
  CREATE INDEX IF NOT EXISTS pz4_attesa ON pz4_schede(aperta);
@@ -40,7 +42,13 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   if(!cal||Math.floor(t/60000)!==turno){cal=palinsesto(t,seed);turno=Math.floor(t/60000)}
   return cal
  }
- const storico=db.prepare('SELECT d FROM pz4_schede WHERE u=? ORDER BY rowid DESC LIMIT 25 OFFSET ?')
+ // Filtra prima della paginazione, incluse le ricevute precedenti alla R3.
+ const famiglia="(substr(json_extract(d,'$.righe[0].evento'),1,4)='vp1:')"
+ const storico=db.prepare("SELECT d FROM pz4_schede WHERE u=? AND "+famiglia+"=? ORDER BY rowid DESC LIMIT 25 OFFSET ?")
+ const voci=db.prepare(`WITH libro(utente,chiave,gioco,istante,addebito,accredito,saldo,causale)
+   AS (SELECT * FROM l2_ricevute)
+   SELECT istante,addebito,accredito,saldo FROM libro
+   WHERE utente=? AND chiave IN (?,?) ORDER BY istante`)
  const pendenti=db.prepare('SELECT u,d FROM pz4_schede WHERE aperta=1')
  const una=db.prepare('SELECT d FROM pz4_schede WHERE u=? AND id=?')
  const chiudi=db.prepare('UPDATE pz4_schede SET d=?,aperta=0 WHERE u=? AND id=? AND aperta=1')
@@ -63,9 +71,10 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  }
  function eventi():Evento[]{return k.get('eventi')??[]}
  function archiviate():Evento[]{return k.get('oaGare')??[]}
- function mercato(){return riservata()?archiviate():eventi()}
+ function mercato(t=tempo()){return calendario?calendarioProva(t):riservata()?archiviate():eventi()}
  function valido(e:Evento,t:number){
    if(e.fonte===fontePZ)return e.inizio>t&&e.inizio<=t+720000
+   if(calendario)return e.fonte===fonteProva && e.inizio>t && e.stato==='Programmato'
    if(soloCache)return false
    const stato=k.get('stato')
    if(e.fonte==='The Odds API')return riservata()&&!k.get('oa')?.errore&&listinoOA(e,t).length===3
@@ -78,6 +87,10 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    if(e.fonte===fontePZ){
      const righe=lavagna(e as EventoPZ),d=JSON.stringify({tipo:"vp1",id:e.id,righe}),v=hash(d)
      return {v,d,righe}
+   }
+   if(calendario){
+     const righe=listinoProva(e),d=JSON.stringify({tipo:'r3c',id:e.id,inizio:e.inizio,righe})
+     return {v:hash(d),d,righe}
    }
    if(e.esterno){
      const righe=listinoOA(e,t),d=JSON.stringify({id:e.id,inizio:e.inizio,fonte:e.fonte,quote:e.esterno})
@@ -104,7 +117,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    const u=String(p.u),s=JSON.parse(String(p.d)) as Schedina
    let cambiata=false
    for(const g of s.righe){
-    const e=m.get(g.evento)??garaPZ(g.evento,oraMs,seed)
+    const e=(calendario?garaProva(g.evento,oraMs):m.get(g.evento))??garaPZ(g.evento,oraMs,seed)
     const annullata=e?.stato==='Annullato'||(e?.stato==='Programmato'&&e.inizio!==g.inizio)
     const v=annullata?0:e?.fonte===fontePZ?risultatoPZ(e as EventoPZ,g.mercato):e?.verificato&&e.gol?esito(g.mercato,e.gol):null
     const es=v??(oraMs>=g.inizio+72*ora?0:undefined)
@@ -120,14 +133,14 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   return modifiche
  }
  function ordine(u:string,d:any,t:number){
-   const disponibili=d.virtuali===true?virtuali(t).eventi:mercato()
+   const disponibili=d.virtuali===true?virtuali(t).eventi:mercato(t)
    const r:RigaPresa[]=d.righe
    if(!Array.isArray(r)||!r.length||r.length>10||new Set(r.map(x=>x?.evento)).size!==r.length||
       ![2,4,6].includes(d.posta)||typeof d.id!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(d.id))throw Error('Seleziona da 1 a 10 incontri distinti e un importo valido.')
    const prima=una.get(u,d.id)
    if(prima){
      const registrata=JSON.parse(String(prima.d)) as Schedina
-     if(registrata.posta!==d.posta||r.length!==registrata.righe.length||r.some((x,i)=>{
+     if(registrata.righe[0].evento.startsWith("vp1:")!==(d.virtuali===true)||registrata.posta!==d.posta||r.length!==registrata.righe.length||r.some((x,i)=>{
       const g=registrata.righe[i];return !x||g.evento!==x.evento||g.mercato!==x.mercato||x.quota!==g.quota||x.inizio!==g.inizio||x.versione!==g.versione
      }))throw Error('Codice già utilizzato.')
      return {ricevuta:registrata}
@@ -158,12 +171,13 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   const base={motore:VERSIONE,ora:t,account:chi,saldo:cassa.leggi(u),pausa:cassa.pausa(u),amministratore:!!admin&&u===admin,
    fonte:chiave?stato?.msg??'Sincronizzazione in corso':'API-Football non configurata',ultimo:stato?.ultimo,
    anni:k.get('restrizione'),eventi:[] as any[],storico:[] as Schedina[]}
-  if(riservata()){
+  if(!soloCache&&riservata()){
     const oa=k.get('oa')
     base.fonte='The Odds API · '+(oa?.msg??(riserva()?'Verifica in corso':'non configurata'))+' · API-Football · '+base.fonte
     base.ultimo=oa?.ultimoSync??base.ultimo
   }
   if(soloCache)base.fonte="Collaudo · solo archivio. Aggiornamenti e pronostici esterni in pausa."
+  if(calendario){base.fonte=fonteProva+' · fonti esterne sospese';base.ultimo=t;base.anni=undefined}
   if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',disponibili:[]}
   if(azione==='diagnostica'){
    if(!base.amministratore)throw Error('Accesso riservato')
@@ -174,9 +188,9 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   if(vp){
    base.fonte="Simulazione PZ · eventi interni, nessun fornitore esterno"
    base.ultimo=t;base.anni=undefined
-   if(aggiornaSchede())await salva()
   }
-  let risposta={}
+  if((vp||calendario)&&aggiornaSchede()){await salva();base.saldo=cassa.leggi(u)}
+  let risposta={};
   if(azione==='calcola'||azione==='conferma'){
    try{risposta=ordine(u,d,t)}catch(e){
     const msg=e instanceof Error?e.message:''
@@ -186,14 +200,18 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    base.saldo=cassa.leggi(u)
   }
   const pagina=Number.isSafeInteger(d?.pagina)&&d.pagina>=0&&d.pagina<100000?d.pagina:0
-  base.storico=storico.all(u,pagina*25).map(r=>JSON.parse(String(r.d)))
-  const lista=(vp?.eventi??mercato()).filter(e=>e.inizio>=t-7*24*ora&&e.inizio<=t+7*24*ora).sort((a,b)=>a.inizio-b.inizio)
+  base.storico=storico.all(u,Number(!!vp),pagina*25).map(r=>{
+    const s=JSON.parse(String(r.d)) as Schedina
+    return {...s,movimenti:voci.all(u,'pz4/'+s.id,'pz4/esito/'+s.id)}
+  })
+  const lista=(vp?.eventi??mercato(t)).filter(e=>e.inizio>=t-7*24*ora&&e.inizio<=t+7*24*ora).sort((a,b)=>a.inizio-b.inizio)
   for(const e of lista){
     const q=prezzi(e,t)
     const {esterno,...pubblico}=e
-    base.eventi.push({...pubblico,aggiornato:esterno?.aggiornato,scade:q?(esterno?.scade??(vp?e.inizio:Math.min(e.inizio,e.letto+7*ora))):undefined,versione:q?.v,altri:!!q&&q.righe.some(x=>!/^F:[1X2]$/.test(x.id)),mercati:q?.righe.filter(x=>vp||d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
+    base.eventi.push({...pubblico,aggiornato:esterno?.aggiornato,scade:q?(esterno?.scade??(vp?e.inizio:Math.min(e.inizio,e.letto+7*ora))):undefined,versione:q?.v,altri:!!q&&q.righe.some(x=>!/^F:[1X2]$/.test(x.id)),mercati:q?.righe.filter(x=>vp||calendario||d?.evento===e.id||/^F:[1X2]$/.test(x.id)).map(({id,nome,quota,gruppo})=>({id,nome,quota,gruppo}))})
   }
   if(vp)return {...base,...risposta,classifiche:vp.classifica}
+  if(calendario)return {...base,...risposta,collaudo:true,simulato:true}
   let analisi, classifica
   if(arch?.partite?.length){
    const gare=arch.partite as Gara[]

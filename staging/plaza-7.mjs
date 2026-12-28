@@ -780,6 +780,23 @@ function levelFromXp(xp) {
   }
   return Math.floor((1 + Math.sqrt(1 + 4 * xp / XP_K)) / 2);
 }
+var XP_AWARDS = {
+  handPlayed: 25,
+  handWon: 75,
+  // in aggiunta a handPlayed
+  sessionProfit: 100,
+  // tavolo lasciato in utile
+  twisterWin: 300,
+  tournament: { first: 1e3, second: 500, third: 200 },
+  missionClaimed: 150,
+  cityCompleted: 500
+};
+function stopForLevel(level) {
+  return JOURNEY_STOPS.find((s) => level >= s.levelStart && level <= s.levelEnd) ?? JOURNEY_STOPS[JOURNEY_STOPS.length - 1];
+}
+function nextStop(level) {
+  return JOURNEY_STOPS.find((s) => s.levelStart > level) ?? null;
+}
 
 // src/features/players/collection.ts
 function reward(city) {
@@ -1412,12 +1429,12 @@ function firmatario(segreto, ambito, valido2) {
     false,
     ["sign", "verify"]
   );
-  async function firma(m) {
+  async function firma2(m) {
     return new Uint8Array(await crypto.subtle.sign("HMAC", await key, utf8.encode(m)));
   }
   async function alias(userId) {
     const hex = Array.from(
-      (await firma("pz7/persona/" + userId)).slice(0, 16),
+      (await firma2("pz7/persona/" + userId)).slice(0, 16),
       (v) => v.toString(16).padStart(2, "0")
     ).join("");
     return hex.replace(/^(........)(....)(....)(....)(.*)$/, "$1-$2-$3-$4-$5");
@@ -1428,7 +1445,7 @@ function firmatario(segreto, ambito, valido2) {
       scade: Date.now() + 45e3,
       uso: crypto.randomUUID()
     });
-    const sig = await firma(ambito + payload);
+    const sig = await firma2(ambito + payload);
     return btoa(String.fromCharCode(...sig)) + "." + btoa(String.fromCharCode(...utf8.encode(payload)));
   }
   async function leggi(ticket) {
@@ -3157,7 +3174,7 @@ function sala(db, c, id2) {
   };
 }
 function tavoli(io, db, chiave, c, conferma) {
-  const spazio = io.of("/tavoli-l2"), pass = ingressi(db), firma = firmaVault(chiave);
+  const spazio = io.of("/tavoli-l2"), pass = ingressi(db), firma2 = firmaVault(chiave);
   const sale = new Map(
     ["blackjack1", "blackjack2", "roulette1", "roulette2"].map((id2) => [id2, sala(db, c, id2)])
   );
@@ -3196,7 +3213,7 @@ function tavoli(io, db, chiave, c, conferma) {
   }
   spazio.use(async (s, next) => {
     try {
-      const p = await firma.leggi(s.handshake.auth?.ticket), id2 = s.handshake.auth?.tavolo;
+      const p = await firma2.leggi(s.handshake.auth?.ticket), id2 = s.handshake.auth?.tavolo;
       if (!p.cassa || !p.modello || !sale.has(id2) || p.scade <= Date.now() || !pass.accetta(p) || s.conn.readyState !== "open")
         throw Error();
       s.data = { id: p.id, modello: p.modello, tavolo: id2 };
@@ -4421,7 +4438,7 @@ function verifica(g, seme, dati2) {
 // servizi/plaza/arcade.ts
 var finestra = 12 * 6e4;
 function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
-  const n = io.of("/arcade"), firma = firmaArcade(chiave);
+  const n = io.of("/arcade"), firma2 = firmaArcade(chiave);
   db.exec(
     "CREATE TABLE IF NOT EXISTS record_arcade(utente TEXT NOT NULL,gioco TEXT NOT NULL,nome TEXT NOT NULL,punti INTEGER NOT NULL,PRIMARY KEY(utente,gioco))"
   );
@@ -4478,7 +4495,7 @@ function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
   }
   n.use(async (socket, prosegui) => {
     try {
-      const t = await firma.leggi(socket.handshake.auth?.ticket);
+      const t = await firma2.leggi(socket.handshake.auth?.ticket);
       if (socket.conn.readyState !== "open") throw Error();
       if (!pass.accetta(t)) throw Error("Permesso non valido.");
       socket.data.t = t;
@@ -5756,21 +5773,201 @@ function istanze(server, {
 
 // servizi/plaza/giochi-visita.ts
 import { randomBytes } from "node:crypto";
-function giochiVisita(io, db) {
+
+// servizi/plaza/scheda-r3.ts
+import { randomInt as randomInt4 } from "node:crypto";
+
+// src/features/collaudo/scheda.ts
+var settori2 = [250, 500, 100, 750, 300, 1e3, 150, 400];
+
+// servizi/plaza/scheda-r3.ts
+var roma = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" });
+function calendario(ora) {
+  const oggi = roma.format(ora);
+  const giorno3 = Date.parse(oggi + "T00:00:00Z") / 864e5;
+  return { oggi, giorno: giorno3, settimana: Math.floor((giorno3 + 3) / 7) };
+}
+var tappe = new Set(JOURNEY_STOPS.map((t) => t.id));
+var piani2 = /* @__PURE__ */ new Set(["plaza", "suite", "club", "future", "fashion", "prestige"]);
+var premi = XP_AWARDS.missionClaimed;
+var catalogo2 = [
+  ["mano", "Concludi una mano nella tappa corrente", "journey", 1],
+  ["arena", "Visita due arene diverse", "journey", 2],
+  ["piano", "Esplora due piani", "plaza", 2],
+  ["foto", "Fotografa un panorama", "panorama", 1],
+  ["dorso", "Indossa un dorso dalla collezione", "dorsi", 1],
+  ["replay", "Guarda un replay Virtual fino alla fine", "future/virtual", 1],
+  ["trofeo", "Osserva un trofeo a Championship", "trofei", 1],
+  ["sorpresa", "Scopri una sorpresa di una città", "panorama", 1],
+  ["lezione", "Completa una lezione Academy", "club/academy", 1],
+  ["vex", "Ritira il cocktail di Vex", "journey/lounge-bar", 1],
+  ["amici", "Crea un tavolo privato", "amici", 1, "dorso"],
+  ["saluto", "Saluta un amico in Plaza", "plaza", 1, "foto"],
+  ["ballo", "Prova un ballo", "suite/ballo", 1, "piano"],
+  ["radio", "Ascolta una traccia su Zeta Radio", "suite/radio", 1, "replay"],
+  ["campioni", "Rivedi una decisione della mano dei campioni", "trofei", 1]
+];
+var dalServer = /* @__PURE__ */ new Set(["dorso", "amici"]);
+var tipi = new Set(catalogo2.map((c) => c[0]));
+function rotazione(t) {
+  const { giorno: giorno3, giorno: indice, settimana } = calendario(t);
+  const singole = [0, 2 + giorno3 % 2, 4 + indice % 6, 10 + indice % 4];
+  const lunghe = [1, 14, 4 + settimana % 6];
+  return [singole, lunghe].flatMap((ids, i) => ids.map((n) => ({
+    voce: catalogo2[n],
+    settimana: i === 1
+  })));
+}
+function creaScheda(db, cassa, shop, ora = Date.now) {
+  const dorsi = mazzo(db);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS r3_giri(utente TEXT NOT NULL,giorno TEXT NOT NULL,indice INTEGER NOT NULL,
+      importo INTEGER NOT NULL,istante INTEGER NOT NULL,PRIMARY KEY(utente,giorno)) STRICT;
+    CREATE TABLE IF NOT EXISTS r3_tracce(utente TEXT NOT NULL,giorno TEXT NOT NULL,settimana INTEGER NOT NULL,
+      tipo TEXT NOT NULL,luogo TEXT NOT NULL,PRIMARY KEY(utente,giorno,tipo,luogo)) STRICT;
+    CREATE TABLE IF NOT EXISTS r3_xp(utente TEXT NOT NULL,chiave TEXT NOT NULL,istante INTEGER NOT NULL,
+      punti INTEGER NOT NULL CHECK(punti>0),arena TEXT,PRIMARY KEY(utente,chiave)) STRICT;
+    CREATE TABLE IF NOT EXISTS r3_pilota(utente TEXT PRIMARY KEY,modello TEXT NOT NULL) STRICT;
+    CREATE INDEX IF NOT EXISTS r3_settimana ON r3_tracce(utente,settimana,tipo);
+  `);
+  const somma = db.prepare("SELECT coalesce(sum(punti),0) as totale FROM r3_xp WHERE utente=?");
+  const leggiXP = (u) => Number(somma.get(u).totale);
+  const compiuto = db.prepare("SELECT 1 FROM r3_xp WHERE utente=? AND chiave=?");
+  const accredita = db.prepare("INSERT OR IGNORE INTO r3_xp VALUES(?,?,?,?,?)");
+  const accaduto = db.prepare("INSERT OR IGNORE INTO r3_tracce VALUES(?,?,?,?,?)");
+  const giro = db.prepare("SELECT giorno,indice,importo,istante FROM r3_giri WHERE utente=? AND giorno=?");
+  const visti = db.prepare("SELECT tipo, count(DISTINCT luogo) n FROM r3_tracce WHERE utente=? AND (giorno=? OR (?=1 AND settimana=?)) GROUP BY tipo");
+  const ultimo = db.prepare("SELECT chiave id,arena,punti xp FROM r3_xp WHERE utente=? AND arena IS NOT NULL ORDER BY rowid DESC LIMIT 1");
+  const posseduti = incisioni.map((p) => p[0]);
+  function missioni(u, t) {
+    const c = calendario(t);
+    const eventi = [0, 1].map((w) => new Map(visti.all(u, c.oggi, w, c.settimana).map((r2) => [r2.tipo, Number(r2.n)])));
+    return rotazione(t).map(({ voce, settimana }) => {
+      const [k, nome, azione2, totale2, alt] = voce;
+      const stato = eventi[+settimana];
+      const id2 = (settimana ? "s" + c.settimana : c.oggi) + "/" + k;
+      const fatto = Math.min(totale2, Math.max(stato.get(k) ?? 0, alt ? stato.get(alt) ?? 0 : 0));
+      return {
+        id: id2,
+        nome,
+        azione: azione2,
+        totale: totale2,
+        fatto,
+        xp: settimana ? premi * 2 : premi,
+        scadenza: settimana ? "settimana" : "oggi",
+        riscosso: !!compiuto.get(u, id2),
+        alternativa: alt
+      };
+    });
+  }
+  function attesta(u, tipo, luogo = "", t = ora()) {
+    if (!tipi.has(tipo)) throw Error("Attività assente");
+    const c = calendario(t);
+    if (tipo === "piano" && !piani2.has(luogo) || ["arena", "mano"].includes(tipo) && !tappe.has(luogo)) throw Error("Luogo assente");
+    accaduto.run(u, c.oggi, c.settimana, tipo, tipo === "piano" || tipo === "arena" ? luogo : "");
+  }
+  function modello(u) {
+    const m = db.prepare("SELECT modello FROM r3_pilota WHERE utente=?").get(u)?.modello;
+    return typeof m === "string" && isModel(m) && !isSpecial(m) ? m : "ocicc";
+  }
+  function scheda(u, permanente, t) {
+    const { oggi } = calendario(t), xp = leggiXP(u), livello = levelFromXp(xp);
+    const scaffale = shop.esegui(u, null);
+    return {
+      id: u,
+      permanente,
+      nome: (permanente ? "Profilo" : "Ospite") + " " + u.slice(0, 5).toUpperCase(),
+      giorno: oggi,
+      saldo: scaffale.saldo,
+      modello: modello(u),
+      xp,
+      ora: t,
+      tappa: stopForLevel(livello).id,
+      prossima: nextStop(livello)?.id,
+      missioni: missioni(u, t),
+      ruota: giro.get(u, oggi),
+      dorso: dorsi(u, null),
+      prestiti: posseduti,
+      scaffale,
+      visitate: db.prepare("SELECT DISTINCT luogo FROM r3_tracce WHERE utente=? AND tipo='arena'").all(u).map((v) => String(v.luogo)),
+      mani: Number(db.prepare("SELECT count(*) n FROM r3_xp WHERE utente=? AND arena IS NOT NULL").get(u)?.n),
+      ultima: ultimo.get(u)
+    };
+  }
+  function opera(u, permanente, cmd) {
+    const t = ora(), { oggi } = calendario(t);
+    if (!cmd || typeof cmd !== "object" || "giorno" in cmd && cmd.giorno !== oggi) throw Error("Ricarica la giornata");
+    if (cmd.tipo === "ordine") {
+      const esito = shop.esegui(u, cmd.dati);
+      return { ...scheda(u, permanente, t), scaffale: esito };
+    }
+    let conflitto = false;
+    if (cmd.tipo !== "leggi") cassa.transazione(() => {
+      switch (cmd.tipo) {
+        case "giro": {
+          if (cmd.giorno !== oggi) throw Error();
+          if (giro.get(u, oggi)) break;
+          const i = randomInt4(settori2.length), premio = settori2[i];
+          db.prepare("INSERT INTO r3_giri VALUES(?,?,?,?,?)").run(u, oggi, i, premio, t);
+          cassa.movimento(u, "ruota/" + oggi, "ruota", 0, premio, "Zeta Wheel · " + oggi, t);
+          break;
+        }
+        case "modello":
+          if (!isModel(cmd.id) || isSpecial(cmd.id)) throw Error();
+          db.prepare("INSERT INTO r3_pilota VALUES(?,?) ON CONFLICT(utente) DO UPDATE SET modello=excluded.modello").run(u, cmd.id);
+          break;
+        case "dorso": {
+          if (!dorsoValido(cmd.dorso) || !posseduti.includes(cmd.dorso)) throw Error();
+          const scelta = dorsi(u, { dorso: cmd.dorso, versione: cmd.versione });
+          conflitto = !!scelta.conflitto;
+          if (!conflitto) attesta(u, "dorso", "", t);
+          break;
+        }
+        case "riscuoti": {
+          const m = missioni(u, t).find((v) => v.id === cmd.id);
+          if (cmd.giorno !== oggi || !m || m.fatto !== m.totale) throw Error();
+          accredita.run(u, m.id, t, m.xp, null);
+          break;
+        }
+        case "evento": {
+          if (cmd.giorno !== oggi || dalServer.has(cmd.evento) || typeof (cmd.luogo ?? "") !== "string") throw Error();
+          if (cmd.evento === "mano") {
+            if (!cmd.luogo || !tappe.has(cmd.luogo) || !cmd.ref || !/^[a-zA-Z0-9:-]{6,80}$/.test(cmd.ref)) throw Error();
+            const tappa = stopForLevel(levelFromXp(leggiXP(u))).id;
+            if (!accredita.run(u, "mano/" + cmd.ref, t, XP_AWARDS.handPlayed, cmd.luogo).changes || cmd.luogo !== tappa) break;
+          }
+          if (["radio", "ballo"].includes(cmd.evento) && !Object.hasOwn(shop.posti(u), cmd.evento)) throw Error();
+          attesta(u, cmd.evento, cmd.luogo, t);
+          break;
+        }
+        default:
+          throw Error();
+      }
+    });
+    const vista = scheda(u, permanente, t);
+    if (conflitto) vista.dorso.conflitto = true;
+    return vista;
+  }
+  return { opera, attesta, dorso: (u) => dorsi(u, null).dorso, modello };
+}
+
+// servizi/plaza/giochi-visita.ts
+function giochiVisita(io, db, isolata = false) {
   const chiave = randomBytes(48).toString("base64url");
-  const firma = firmaVault(chiave);
-  emporio(db);
+  const firma2 = firmaVault(chiave);
+  const shop = emporio(db);
   const cassa = contoL2(db);
   const solo = singolo(db, cassa);
   const chiudi2 = tavoli(io, db, chiave, cassa);
   return {
     cassa,
+    scheda: isolata ? creaScheda(db, cassa, shop) : void 0,
     solo,
     chiudi: chiudi2,
     modelli: models.filter((id2) => !isSpecial(id2)),
     async posto(id2, modello) {
       if (!isModel(modello) || isSpecial(modello)) throw Error("Personaggio non disponibile.");
-      return { ticket: await firma.emetti({ id: id2, modello, cassa: true }) };
+      return { ticket: await firma2.emetti({ id: id2, modello, cassa: true }) };
     }
   };
 }
@@ -5998,11 +6195,12 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
       pendenti--;
     }
   }
+  const dorsoPubblico = async (id2) => chiudi2.dorsi(await firma.alias("dorsi/" + id2), null).dorso;
   async function tenuta(id2, token) {
     if (!volume || !chiudi2.dorsi || !chiudi2.vesti) return;
-    const firma = firmaAlbum(chiave);
-    const dorso = chiudi2.dorsi(await firma.alias("dorsi/" + id2), null).dorso;
-    const alias = await firma.alias("guardaroba/" + id2);
+    const firma2 = firmaAlbum(chiave);
+    const dorso = await dorsoPubblico(id2);
+    const alias = await firma2.alias("guardaroba/" + id2);
     if (chiudi2.vesti(alias, models, null).modello) {
       try {
         const ctx = await utente("Bearer " + token, 2600);
@@ -6012,7 +6210,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
     }
     return { dorso, modello: "ocicc" };
   }
-  return { canale, permesso, chiudi: chiudi2, tenuta, pronto: chiudi2.pronto };
+  return { canale, permesso, chiudi: chiudi2, tenuta, dorsoPubblico, pronto: chiudi2.pronto };
 }
 export {
   collaudo,
