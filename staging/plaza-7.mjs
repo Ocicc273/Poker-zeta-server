@@ -6304,10 +6304,17 @@ function rotazione(t) {
   if (variabile === dellaSettimana) variabile = 4 + (indice + 1) % 6;
   const singole = [0, 2 + giorno3 % 2, variabile, 10 + indice % 4];
   const lunghe = [1, 14, dellaSettimana];
+  const attive = new Set([...singole, ...lunghe].map((n) => catalogo2[n][0]));
+  const alternativa = (n) => {
+    const altra = catalogo2[n][4];
+    if (!altra) return;
+    return [altra, "dorso", "foto", "piano", "replay"].find((k) => !attive.has(k));
+  };
   return [singole, lunghe].flatMap(
     (ids, i) => ids.map((n) => ({
       voce: catalogo2[n],
-      settimana: i === 1
+      settimana: i === 1,
+      alternativa: alternativa(n)
     }))
   );
 }
@@ -6346,8 +6353,8 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     const eventi = [0, 1].map(
       (w) => new Map(visti.all(u, c.oggi, w, c.settimana).map((r2) => [r2.tipo, Number(r2.n)]))
     );
-    return rotazione(t).map(({ voce, settimana }) => {
-      const [k, nome, azione2, totale2, alt] = voce;
+    return rotazione(t).map(({ voce, settimana, alternativa: alt }) => {
+      const [k, nome, azione2, totale2] = voce;
       const stato = eventi[+settimana];
       const id2 = (settimana ? "s" + c.settimana : c.oggi) + "/" + k;
       const fatto = Math.min(totale2, Math.max(stato.get(k) ?? 0, alt ? stato.get(alt) ?? 0 : 0));
@@ -6378,6 +6385,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     const c = calendario(t);
     if (tipo === "piano" && !piani2.has(luogo) || ["arena", "mano"].includes(tipo) && !tappe.has(luogo))
       throw Error("Luogo assente");
+    if (tipo === "piano" && luogo === "suite") luogo = "plaza";
     accaduto.run(u, c.oggi, c.settimana, tipo, tipo === "piano" || tipo === "arena" ? luogo : "");
   }
   function modello(u) {
