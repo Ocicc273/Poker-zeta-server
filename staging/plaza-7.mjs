@@ -2751,6 +2751,177 @@ function segui(accetta2) {
   };
 }
 
+// src/features/plaza/padiglioni.ts
+var padiglioni = [
+  { id: "cash", nome: "Texas Hold’em", indice: 3, tinta: 13209087, tavoli: [1, 5], segno: "♠" },
+  { id: "omaha", nome: "Omaha", indice: 1, tinta: 6485489, tavoli: [3, 7], segno: "♦" },
+  { id: "twister", nome: "Twister", indice: 15, tinta: 16745106, tavoli: [8, 9], segno: "♥" },
+  {
+    id: "tournament",
+    nome: "Tournaments",
+    indice: 13,
+    tinta: 16764025,
+    tavoli: [2, 6],
+    segno: "♣"
+  }
+];
+var limiteL1 = 29;
+var corridoioL1 = 16.48;
+var pareteL1 = 27.24;
+var fiancoL1 = 6.546;
+var centroL1 = (corridoioL1 + pareteL1) / 2;
+var stanzeL1 = padiglioni.map((p) => {
+  const a = p.indice * Math.PI / 8;
+  const s = Math.sin(a), c = Math.cos(a);
+  return { ...p, a, s, c, x: -s * centroL1, z: -c * centroL1 };
+});
+function salaIn(x, z, r2 = 0) {
+  for (const p of stanzeL1) {
+    const d = -p.s * x - p.c * z;
+    if (d < 10.37 || d > pareteL1 - r2) continue;
+    const u = Math.abs(p.c * x - p.s * z);
+    if (u < 1.65 - r2 || d > corridoioL1 + r2 && u < fiancoL1 - r2) return p;
+  }
+}
+var isoleL1 = stanzeL1.flatMap(
+  (p) => p.tavoli.map((n, i) => {
+    const k = i === 0 ? -1 : 1;
+    const centro3 = k * 3.262;
+    return {
+      x: p.x + p.c * centro3,
+      z: p.z - p.s * centro3,
+      yaw: p.a - k * Math.PI / 2,
+      n,
+      ala: p,
+      indice: i
+    };
+  })
+);
+
+// src/features/plaza/gallerie.ts
+var ala = {
+  sports: { indice: 4, nome: salaSport, tinta: "#66ecff" },
+  virtual: { indice: 2, nome: "Virtual Arena", tinta: "#74ffd0" },
+  tables: { indice: 0, nome: "Blackjack Hall", tinta: "#ffcb81" },
+  roulette: { indice: 14, nome: "Roulette Hall", tinta: "#ff86a7" },
+  slots: { indice: 12, nome: "Slot Gallery", tinta: "#ce94ff" }
+};
+var gallerie = Object.keys(ala);
+var soglia = 1.65;
+var ingresso2 = 14.92;
+var fondo = ingresso2 + 8.22;
+var fianco = 5.84;
+var centro2 = (ingresso2 + fondo) / 2;
+var assi = gallerie.map((id2) => {
+  const a = ala[id2].indice * Math.PI / 8;
+  return { id: id2, s: Math.sin(a), c: Math.cos(a) };
+});
+function galleriaIn(x, z, r2 = 0) {
+  for (const { id: id2, s, c } of assi) {
+    const avanti = -s * x - c * z;
+    if (avanti < 10.37 || avanti > fondo - r2) continue;
+    const lato2 = Math.abs(c * x - s * z);
+    if (lato2 < soglia - r2 || avanti > ingresso2 + r2 && lato2 < fianco - r2) return id2;
+  }
+}
+function dentroGalleria(x, z, r2 = 0) {
+  return galleriaIn(x, z, r2) !== void 0;
+}
+function pianoGalleria(id2, p) {
+  return Math.abs(p.y) < 0.03 && (id2 === "future" && dentroGalleria(p.x, p.z) || id2 === "club" && !!salaIn(p.x, p.z));
+}
+
+// src/features/players/gesti.ts
+var durate = {
+  hello: 2.86,
+  clap: 3.33,
+  laugh: 3.4,
+  wonder: 2.78,
+  like: 2.4,
+  palm: 2.93,
+  win: 3.26,
+  bow: 2.62,
+  tease: 2.72,
+  dance: 3.84,
+  sad: 3.6,
+  gg: 2.81,
+  pump: 2.79,
+  observe: 4.65,
+  pause: 4.56,
+  upset: 2.95,
+  cross: 4.7,
+  point: 2.8,
+  shake: 2.75,
+  five: 2.18
+};
+var attesaGesto = 4e3;
+function limiteGesti() {
+  let id2 = "", fine = 0, prossimo2 = -Infinity, eta = 0;
+  return function filtra(p, ora) {
+    const nome = p.emote;
+    if (!nome || !Object.hasOwn(durate, nome)) {
+      p.emote = "";
+      p.age = p.weight = 0;
+      id2 = "";
+      return;
+    }
+    const durata4 = durate[nome];
+    if (ora >= prossimo2 && (id2 !== nome || p.age + 0.05 < eta || ora >= fine)) {
+      id2 = nome;
+      eta = 0;
+      fine = ora + durata4 * 1e3 + 120;
+      prossimo2 = ora + attesaGesto;
+    }
+    if (id2 !== nome || ora > fine || p.age + 0.05 < eta || p.age > durata4 + 0.15) {
+      p.emote = "";
+      p.age = p.weight = 0;
+    } else eta = p.age;
+  };
+}
+
+// src/features/plaza/posizione.ts
+var azioni = /* @__PURE__ */ new Set(["", ...Object.keys(durate)]);
+var limiti2 = {
+  x: [-limiteL1, limiteL1],
+  y: [-0.1, 17.94],
+  z: [-limiteL1, 16.9],
+  yaw: [-3.142, 3.142],
+  phase: [0, 1],
+  walk: [0, 1],
+  run: [0, 1],
+  dx: [-1, 1],
+  dz: [-1, 1],
+  lean: [-3, 3],
+  turn: [-10, 10],
+  seat: [0, 1],
+  relax: [0, 1],
+  surface: [0.18, 1],
+  wave: [0, 1],
+  age: [0, 7],
+  weight: [0, 1]
+};
+function posizione(value) {
+  if (!value || typeof value !== "object") return;
+  const obj = value;
+  const wing = obj.wing === void 0 ? "plaza" : obj.wing;
+  if (!areaPubblica(wing) || obj.busy || typeof obj.pilot !== "string" || !/^[a-z0-9-]{1,48}$/.test(obj.pilot) || typeof obj.emote !== "string" || !azioni.has(obj.emote))
+    return;
+  const out = { pilot: obj.pilot, emote: obj.emote, available: false, wing };
+  for (const key of Object.keys(limiti2)) {
+    const v = obj[key], [min, max] = limiti2[key];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) return;
+    out[key] = Math.round(v * 1e3) / 1e3;
+  }
+  const atrio = wing === "plaza";
+  if (!atrio && out.y > 4.47) return;
+  if (Math.hypot(out.x, out.z) > 11.8 && !pianoGalleria(wing, out) && (Math.abs(out.z) > 16.9 || Math.abs(out.x) > 1.324 || (atrio ? -out.z : out.z) <= 11 || Math.abs(out.y - (atrio ? Math.round(out.y / 4.45) * 4.45 : 0)) >= 0.03))
+    return;
+  return out;
+}
+function quiete(a, b2) {
+  return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
+}
+
 // servizi/plaza/campioni.ts
 function flusso() {
   let ultimo = -Infinity, origine = 0, spesa = 0, marca = -Infinity;
@@ -2775,9 +2946,6 @@ function flusso() {
     marca = t;
     return t;
   };
-}
-function quiete(a, b2) {
-  return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
 }
 
 // src/features/vault/tavolo.ts
@@ -4006,54 +4174,6 @@ function assistenza(io, db, chiave, s = archivioSupporto(db)) {
   };
 }
 
-// src/features/players/gesti.ts
-var durate = {
-  hello: 2.86,
-  clap: 3.33,
-  laugh: 3.4,
-  wonder: 2.78,
-  like: 2.4,
-  palm: 2.93,
-  win: 3.26,
-  bow: 2.62,
-  tease: 2.72,
-  dance: 3.84,
-  sad: 3.6,
-  gg: 2.81,
-  pump: 2.79,
-  observe: 4.65,
-  pause: 4.56,
-  upset: 2.95,
-  cross: 4.7,
-  point: 2.8,
-  shake: 2.75,
-  five: 2.18
-};
-var attesaGesto = 4e3;
-function limiteGesti() {
-  let id2 = "", fine = 0, prossimo2 = -Infinity, eta = 0;
-  return function filtra(p, ora) {
-    const nome = p.emote;
-    if (!nome || !Object.hasOwn(durate, nome)) {
-      p.emote = "";
-      p.age = p.weight = 0;
-      id2 = "";
-      return;
-    }
-    const durata4 = durate[nome];
-    if (ora >= prossimo2 && (id2 !== nome || p.age + 0.05 < eta || ora >= fine)) {
-      id2 = nome;
-      eta = 0;
-      fine = ora + durata4 * 1e3 + 120;
-      prossimo2 = ora + attesaGesto;
-    }
-    if (id2 !== nome || ora > fine || p.age + 0.05 < eta || p.age > durata4 + 0.15) {
-      p.emote = "";
-      p.age = p.weight = 0;
-    } else eta = p.age;
-  };
-}
-
 // servizi/plaza/arcade.ts
 import { randomInt as randomInt3, randomUUID as randomUUID3 } from "node:crypto";
 
@@ -4609,126 +4729,6 @@ function salaGiochi(io, db, chiave, tempo = Date.now, abilitato) {
     for (const [k, v] of richieste) if (ora - v[v.length - 1] > 15e3) richieste.delete(k);
   }, 3e4);
   return () => clearInterval(manutenzione);
-}
-
-// src/features/plaza/padiglioni.ts
-var padiglioni = [
-  { id: "cash", nome: "Texas Hold’em", indice: 3, tinta: 13209087, tavoli: [1, 5], segno: "♠" },
-  { id: "omaha", nome: "Omaha", indice: 1, tinta: 6485489, tavoli: [3, 7], segno: "♦" },
-  { id: "twister", nome: "Twister", indice: 15, tinta: 16745106, tavoli: [8, 9], segno: "♥" },
-  {
-    id: "tournament",
-    nome: "Tournaments",
-    indice: 13,
-    tinta: 16764025,
-    tavoli: [2, 6],
-    segno: "♣"
-  }
-];
-var limiteL1 = 29;
-var corridoioL1 = 16.48;
-var pareteL1 = 27.24;
-var fiancoL1 = 6.546;
-var centroL1 = (corridoioL1 + pareteL1) / 2;
-var stanzeL1 = padiglioni.map((p) => {
-  const a = p.indice * Math.PI / 8;
-  const s = Math.sin(a), c = Math.cos(a);
-  return { ...p, a, s, c, x: -s * centroL1, z: -c * centroL1 };
-});
-function salaIn(x, z, r2 = 0) {
-  for (const p of stanzeL1) {
-    const d = -p.s * x - p.c * z;
-    if (d < 10.37 || d > pareteL1 - r2) continue;
-    const u = Math.abs(p.c * x - p.s * z);
-    if (u < 1.65 - r2 || d > corridoioL1 + r2 && u < fiancoL1 - r2) return p;
-  }
-}
-var isoleL1 = stanzeL1.flatMap(
-  (p) => p.tavoli.map((n, i) => {
-    const k = i === 0 ? -1 : 1;
-    const centro3 = k * 3.262;
-    return {
-      x: p.x + p.c * centro3,
-      z: p.z - p.s * centro3,
-      yaw: p.a - k * Math.PI / 2,
-      n,
-      ala: p,
-      indice: i
-    };
-  })
-);
-
-// src/features/plaza/gallerie.ts
-var ala = {
-  sports: { indice: 4, nome: salaSport, tinta: "#66ecff" },
-  virtual: { indice: 2, nome: "Virtual Arena", tinta: "#74ffd0" },
-  tables: { indice: 0, nome: "Blackjack Hall", tinta: "#ffcb81" },
-  roulette: { indice: 14, nome: "Roulette Hall", tinta: "#ff86a7" },
-  slots: { indice: 12, nome: "Slot Gallery", tinta: "#ce94ff" }
-};
-var gallerie = Object.keys(ala);
-var soglia = 1.65;
-var ingresso2 = 14.92;
-var fondo = ingresso2 + 8.22;
-var fianco = 5.84;
-var centro2 = (ingresso2 + fondo) / 2;
-var assi = gallerie.map((id2) => {
-  const a = ala[id2].indice * Math.PI / 8;
-  return { id: id2, s: Math.sin(a), c: Math.cos(a) };
-});
-function galleriaIn(x, z, r2 = 0) {
-  for (const { id: id2, s, c } of assi) {
-    const avanti = -s * x - c * z;
-    if (avanti < 10.37 || avanti > fondo - r2) continue;
-    const lato2 = Math.abs(c * x - s * z);
-    if (lato2 < soglia - r2 || avanti > ingresso2 + r2 && lato2 < fianco - r2) return id2;
-  }
-}
-function dentroGalleria(x, z, r2 = 0) {
-  return galleriaIn(x, z, r2) !== void 0;
-}
-function pianoGalleria(id2, p) {
-  return Math.abs(p.y) < 0.03 && (id2 === "future" && dentroGalleria(p.x, p.z) || id2 === "club" && !!salaIn(p.x, p.z));
-}
-
-// src/features/plaza/posizione.ts
-var azioni = /* @__PURE__ */ new Set(["", ...Object.keys(durate)]);
-var limiti2 = {
-  x: [-limiteL1, limiteL1],
-  y: [-0.1, 17.94],
-  z: [-limiteL1, 16.9],
-  yaw: [-3.142, 3.142],
-  phase: [0, 1],
-  walk: [0, 1],
-  run: [0, 1],
-  dx: [-1, 1],
-  dz: [-1, 1],
-  lean: [-3, 3],
-  turn: [-10, 10],
-  seat: [0, 1],
-  relax: [0, 1],
-  surface: [0.18, 1],
-  wave: [0, 1],
-  age: [0, 7],
-  weight: [0, 1]
-};
-function posizione(value) {
-  if (!value || typeof value !== "object") return;
-  const obj = value;
-  const wing = obj.wing === void 0 ? "plaza" : obj.wing;
-  if (!areaPubblica(wing) || obj.busy || typeof obj.pilot !== "string" || !/^[a-z0-9-]{1,48}$/.test(obj.pilot) || typeof obj.emote !== "string" || !azioni.has(obj.emote))
-    return;
-  const out = { pilot: obj.pilot, emote: obj.emote, available: false, wing };
-  for (const key of Object.keys(limiti2)) {
-    const v = obj[key], [min, max] = limiti2[key];
-    if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) return;
-    out[key] = Math.round(v * 1e3) / 1e3;
-  }
-  const atrio = wing === "plaza";
-  if (!atrio && out.y > 4.47) return;
-  if (Math.hypot(out.x, out.z) > 11.8 && !pianoGalleria(wing, out) && (Math.abs(out.z) > 16.9 || Math.abs(out.x) > 1.324 || (atrio ? -out.z : out.z) <= 11 || Math.abs(out.y - (atrio ? Math.round(out.y / 4.45) * 4.45 : 0)) >= 0.03))
-    return;
-  return out;
 }
 
 // src/features/residence/protocollo.ts
