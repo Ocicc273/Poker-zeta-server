@@ -60,7 +60,10 @@ for (const variante of ['omaha', 'holdem'] as const)
       const posti = vista().posti;
       assert.equal(posti.length, bot + 1);
       assert.deepEqual([...sala.promemoria(id).keys()], [host.id]);
-      assert(posti.every((p) => p.stack === 3550));
+      assert.equal(posti[0]?.stack,3550);
+      assert(posti.slice(1).every(p=>p.bot && p.stack>=privata.minimo && p.stack<=privata.massimo));
+      if(privata.minimo!==privata.massimo) assert(new Set(posti.map(p=>p.stack)).size>1);
+      const gettoniIniziali=posti.reduce((somma,p)=>somma+p.stack,0);
       const b = posti[1]!;
       assert(b.bot && b.connesso && b.pronto && !b.riserva);
       assert.throws(() => sala.vista(b.id));
@@ -106,7 +109,7 @@ for (const variante of ['omaha', 'holdem'] as const)
       assert(vista().mano!.isHandComplete);
       assert.equal(
         vista().posti.reduce((sum, p) => sum + p.stack, 0),
-        3550 * (bot + 1),
+        gettoniIniziali,
       );
       t += 7000;
       await sala.aggiorna();
@@ -147,4 +150,85 @@ test('Bot · partite parallele, l’host passa soltanto a una persona e chiude c
   assert(!sala.ha(bot));
   assert.equal(sala.vista(c.id)!.id, altro);
   await sala.ferma();
+});
+
+test('Invitati · posto della CPU riservato, annullato e ripreso su disco fino al cambio mano', async () => {
+  let t = 1000;
+  const dir = await mkdtemp(join(tmpdir(), 'lz-subentro-'));
+  const ora = () => t;
+  const apri = () => new Lounge({ automatici: true, ora, archivio: allenamento(join(dir, 'tavoli.sqlite'), ora) });
+  let sala = apri();
+  try {
+    await sala.avvia();
+    const [host, nuovo, altro, estraneo] = [giocatore(),giocatore(),giocatore(),giocatore()] as const;
+    const agisci = (io:typeof host, q:object)=>sala.invia(io,{richiesta:richiesta(),...q} as Richiesta);
+    for(const io of [host,nuovo,altro,estraneo]) sala.presenza(io.id,true);
+    const id=await agisci(host,{tipo:'crea',importo:3550,regole:{...privata,bot:5,soloInvitati:true}});
+    const vista = () => sala.vista(host.id)!;
+    const codice=vista().codice!;
+    const accedi={tipo:'siedi',id,codice,importo:4150};
+    assert.equal(vista().presenti,6);
+    await assert.rejects(agisci(estraneo,accedi),/invito/i);
+    await agisci(host,{tipo:'autorizza',id,per:altro.id});
+    await agisci(altro,{...accedi,importo:3200});
+    assert.equal(vista().posti.filter(p=>p.bot).length,4);
+    assert.equal(sala.vista(altro.id)?.subentro,undefined);
+    for (const io of [host,altro]) await agisci(io,{tipo:'pronto',id});
+    await agisci(host,{tipo:'inizia',id});
+    const mano = vista().mano!;
+    const prenota=async()=>{
+      await agisci(host,{tipo:'autorizza',id,per:nuovo.id});
+      const q = {...accedi,richiesta:richiesta()};
+      const primo=agisci(nuovo,q);
+      await assert.rejects(agisci(nuovo,q),/già in corso/);
+      assert.equal(await primo,id);
+      assert.equal(await agisci(nuovo,q),id);
+      const s=sala.vista(nuovo.id)!;
+      assert.equal(s.subentro?.stack,4150);
+      assert.equal(s.mano?.players.some(p=>p.playerId===nuovo.id),false);
+      assert(s.mano?.players.every(p=>p.holeCards === null));
+      assert(vista().posti.find(p=>p.posto===s.subentro!.posto)?.bot);
+      assert.equal(vista().presenti,6);
+      assert.equal(vista().cpuDisponibili,3);
+      assert.equal(vista().mano?.handId,mano.handId);
+      assert.equal(vista().subentro,undefined);
+      assert.deepEqual(vista().mano?.players,mano.players);
+      await assert.rejects(agisci(nuovo,{tipo:'crea',regole:privata,importo:4150}),/chiudi/i);
+    };
+    await prenota();
+    await agisci(nuovo,{tipo:'esci',id});
+    assert(!sala.ha(nuovo.id));
+    assert.equal(vista().cpuDisponibili,4);
+    await prenota();
+    await agisci(nuovo,{tipo:'pronto',id});
+    const attesa=sala.vista(nuovo.id)!.subentro!;
+    assert(attesa.pronto);
+    await sala.ferma();
+    t+=500;
+    sala=apri();
+    await sala.avvia();
+    for(const io of [host,nuovo,altro]) sala.presenza(io.id,true);
+    assert.deepEqual(sala.vista(nuovo.id)?.subentro,attesa);
+    for(let i=0;i<80 && !vista().mano!.isHandComplete;i++) {
+      t+=vista().mano!.turnMillisLeft!+1;
+      await sala.aggiorna();
+    }
+    assert(vista().mano!.isHandComplete);
+    const arriva=sala.vista(nuovo.id)!;
+    assert.equal(arriva.subentro,undefined);
+    const posto=arriva.posti.find(p=>p.id===nuovo.id)!;
+    assert.equal(posto.stack,4150);
+    assert.equal(posto.posto,attesa.posto);
+    assert.equal(posto.bot,undefined);
+    assert.equal(arriva.mano?.players.find(p=>p.playerId===nuovo.id)?.holeCardCount,0);
+    t+=7000;
+    await sala.aggiorna();
+    const dopo=sala.vista(nuovo.id)!.mano!;
+    assert.notEqual(dopo.handId,mano.handId);
+    assert.equal(dopo.players.find(p=>p.playerId===nuovo.id)?.holeCards?.length,2);
+    assert(dopo.players.filter(p=>p.playerId!==nuovo.id).every(p=>p.holeCards===null));
+  } finally {
+    await sala.ferma();
+    await rm(dir,{recursive:true,force:true});
+  }
 });

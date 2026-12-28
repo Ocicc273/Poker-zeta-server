@@ -8,6 +8,14 @@ export const riservato = (id: string | null | undefined) =>
   typeof id === 'string' && id.startsWith('lz-bot:');
 const identifica = (s: Stato, posto: number) => `lz-bot:${s.id}:${posto}`;
 
+// Una prenotazione non occupa il posto fisico finché la CPU ha carte
+// o fiches in gioco. Nessuna prenotazione nei tavoli a saldo o nei tornei.
+export const inSala = (s: Stato) => s.coda?.length ? [...s.posti, ...s.coda] : s.posti;
+export const sostituibili = (s: Stato) =>
+  s.regole.bot && s.regole.valuta === 'fiches' && s.regole.modo === 'ring' && s.regole.privata
+    ? s.posti.filter(p => p.bot && !s.coda?.some(c => c.posto === p.posto))
+    : [];
+
 export function aggiungiBot(s: Stato, importo: number, movimenti: Movimento[]) {
   for (const b of BOTS.slice(0, s.regole.bot ?? 0)) {
     const id = identifica(s, b.seat);

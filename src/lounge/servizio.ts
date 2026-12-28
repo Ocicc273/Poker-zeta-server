@@ -1,5 +1,5 @@
 import { BOT_THINK_MS } from '../game/bot-config.js';
-import { riservato } from './avversari.js';
+import { riservato, inSala } from './avversari.js';
 import { soglie } from '../journey/tappe.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
@@ -129,8 +129,8 @@ export class Lounge {
         this.gruppi(s.regole.numero).length < this.contemporanee,
         'Prima di ridurre il limite, chiudere le altre partite in corso.',
       );
-      verifica(s.posti.length && s.posti.every((p) => !this.ha(p.id)));
-      for (const p of s.posti) presente(s, p.id, false, ora);
+      verifica(s.posti.length && inSala(s).every((p) => !this.ha(p.id)));
+      for (const p of inSala(s)) presente(s, p.id, false, ora);
       // Ripresa con la stessa mano, bottone, carte e stack. Concedi tempo
       // per rientrare, senza consumare la riserva durante il riavvio.
       if (s.scadenza !== null)
@@ -152,10 +152,10 @@ export class Lounge {
     return this.banchi.get(id);
   }
   private mio(io: string) {
-    return [...this.banchi.values()].find((s) => s.posti.some((p) => p.id === io));
+    return [...this.banchi.values()].find((s) => inSala(s).some((p) => p.id === io));
   }
   ha(io: string) {
-    return !!this.mio(io) || [...this.sospese.values()].some((q) => q.stato.posti.some((p) => p.id === io));
+    return !!this.mio(io) || [...this.sospese.values()].some((q) => inSala(q.stato).some((p) => p.id === io));
   }
   private gruppi(n: Postazione) {
     return [...this.banchi.values()].filter((s) => s.regole.numero === n);
@@ -170,7 +170,7 @@ export class Lounge {
     if (!s) return elenco;
     const { stato, presenti } = sintesi(s, this.ora());
     const { numero, nome, arena, privata, modo, variante, posti } = s.regole;
-    for (const p of s.posti) {
+    for (const p of inSala(s)) {
       if (p.bot) continue;
       elenco.set(p.id, {
         numero,
@@ -209,7 +209,7 @@ export class Lounge {
       tavoli: (this.archivio.monete ? numeri.slice(0,4) : numeri).map((numero) => {
         const gruppi = this.gruppi(numero);
         if (!gruppi.length) return { numero };
-        const proprio = gruppi.find((s) => s.posti.some((p) => p.id === io));
+        const proprio = gruppi.find((s) => inSala(s).some((p) => p.id === io));
         const pubbliche = gruppi.filter((s) => !s.regole.privata && s !== proprio);
         const nuova = gruppi.length < this.contemporanee;
         const ora = this.ora();
@@ -250,7 +250,7 @@ export class Lounge {
     );
     const s = [...this.banchi.values()].find(
       (s) =>
-        s.codice === q.codice || (s.id === q.id && (!s.regole.privata || s.posti.some((p) => p.id === io))),
+        s.codice === q.codice || (s.id === q.id && (!s.regole.privata || inSala(s).some((p) => p.id === io))),
     );
     const tempo = this.ora();
     verifica(s && autorizzato(s, io, tempo), 'Tavolo non disponibile.');
@@ -324,7 +324,7 @@ export class Lounge {
     }
     this.sospese.delete(n);
     const s = v.stato;
-    for (const p of s.posti) presente(s, p.id, this.connessioni.has(p.id), this.ora());
+    for (const p of inSala(s)) presente(s, p.id, this.connessioni.has(p.id), this.ora());
     if (s.posti.length) this.banchi.set(s.id, s);
     else this.banchi.delete(s.id);
     this.ricevute.set(v.operazione, { impronta: v.impronta, autore: v.autore, id: s.id });

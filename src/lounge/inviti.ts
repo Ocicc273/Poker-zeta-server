@@ -1,4 +1,5 @@
 import { verifica, campi, durataInvito } from './regole.js';
+import { inSala, sostituibili } from './avversari.js';
 import type { Richiesta } from './protocol.js';
 import type { Stato } from './partita.js';
 
@@ -19,17 +20,17 @@ export function verificaInviti(s: Stato) {
         Number.isSafeInteger(i.scade) &&
         i.scade > 0 &&
         !dati.has(i.per) &&
-        !s.posti.some((p) => p.id === i.per),
+        !inSala(s).some((p) => p.id === i.per),
     );
     dati.add(i.per);
   }
 }
 
 export function autorizzato(s: Stato, io: string, ora: number) {
-  if (!s.regole.soloInvitati || s.posti.some((p) => p.id === io)) return true;
+  if (!s.regole.soloInvitati || inSala(s).some((p) => p.id === io)) return true;
   return (
     !!s.inviti?.some((i) => i.per === io && i.scade > ora) &&
-    s.posti.some((p) => p.id === s.host && !p.uscita)
+    inSala(s).some((p) => p.id === s.host && !p.uscita)
   );
 }
 
@@ -38,10 +39,10 @@ export function pulisciInviti(s: Stato, ora: number) {
   if (
     s.vincitore ||
     (s.regole.modo !== 'ring' && s.inizio !== null) ||
-    !s.posti.some((p) => p.id === s.host && !p.uscita)
+    !inSala(s).some((p) => p.id === s.host && !p.uscita)
   )
     delete s.inviti;
-  else s.inviti = s.inviti.filter((i) => i.scade > ora && !s.posti.some((p) => p.id === i.per));
+  else s.inviti = s.inviti.filter((i) => i.scade > ora && !inSala(s).some((p) => p.id === i.per));
 }
 
 export function gestisciInvito(
@@ -63,11 +64,11 @@ export function gestisciInvito(
   }
   campi(q, 'tipo richiesta id per');
   verifica(
-    utente(q.per) && utente(q.richiesta) && !s.posti.some((p) => p.id === q.per),
+    utente(q.per) && utente(q.richiesta) && !inSala(s).some((p) => p.id === q.per),
     'Destinatario non valido.',
   );
   verifica(
-    !s.vincitore && s.posti.length < s.regole.posti && (s.regole.modo === 'ring' || s.inizio === null),
+    !s.vincitore && (s.posti.length < s.regole.posti || sostituibili(s).length > 0) && (s.regole.modo === 'ring' || s.inizio === null),
     'Tavolo chiuso o completo.',
   );
   verifica(!s.eliminati.includes(q.per), 'Rientro non previsto.');

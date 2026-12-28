@@ -1,4 +1,4 @@
-import { aggiungiBot, decidi, riservato, verificaBot } from './avversari.js';
+import { inSala, sostituibili, aggiungiBot, decidi, riservato, verificaBot } from './avversari.js';
 import { BOT_THINK_MS } from '../game/bot-config.js';
 import { autorizzato, gestisciInvito, pulisciInviti, verificaInviti, type Invito } from './inviti.js';
 import { randomUUID, randomInt } from 'node:crypto';
@@ -39,6 +39,7 @@ export type Stato = {
   host: string;
   regole: Regole;
   posti: Posto[];
+  coda?: Posto[];
   eliminati: string[];
   inviti?: Invito[];
   inizio: number | null;
@@ -117,6 +118,7 @@ export function sintesi(s: Stato, ora: number): Sintesi {
           ? 'attesa'
           : 'preparazione',
     presenti: s.posti.length,
+    ...(s.regole.bot && { cpuDisponibili: sostituibili(s).length }),
     pronti: pronti(s).length,
     sb,
     bb,
@@ -128,7 +130,8 @@ export function sintesi(s: Stato, ora: number): Sintesi {
 }
 export function quadro(s: Stato, io: string, ora: number): Quadro {
   verifica(!riservato(io));
-  const spettatore = !s.posti.some((p) => p.id === io);
+  const attesa = s.coda?.find(p => p.id === io);
+  const spettatore = !attesa && !s.posti.some((p) => p.id === io);
   verifica(!spettatore || !s.regole.privata, 'Tavolo riservato.');
   const h = s.mano && loadHand(s.mano);
   const completo = h ? isHandComplete(h) : false;
@@ -178,6 +181,7 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
   return {
     ...sintesi(s, ora),
     spettatore,
+    ...(attesa && { subentro: { posto: attesa.posto, stack: attesa.stack, pronto: attesa.pronto } }),
     ...(spettatore ? {} : { io, revisione: s.revisione }),
     ...(!spettatore && (!s.regole.soloInvitati || io === s.host) ? { codice: s.codice } : {}),
     ...(!spettatore && s.regole.soloInvitati && io === s.host
@@ -196,11 +200,19 @@ export function quadro(s: Stato, io: string, ora: number): Quadro {
   };
 }
 export function totale(s: Stato) {
-  return s.posti.reduce((n, p) => n + p.stack, 0);
+  return inSala(s).reduce((n, p) => n + p.stack, 0);
 }
 export function controlla(s: Stato, prima: number, movimenti: Movimento[]) {
   verificaInviti(s);
   verificaBot(s);
+  if (s.coda) {
+    const {privata, modo, valuta, bot, minimo, massimo} = s.regole;
+    verifica(privata && modo === 'ring' && valuta === 'fiches' && bot && inGioco(s));
+    verifica(new Set(inSala(s).map(p=>p.id)).size === inSala(s).length);
+    verifica(new Set(s.coda.map(p=>p.posto)).size === s.coda.length);
+    for(const c of s.coda) verifica(!c.uscita && !c.bot && !riservato(c.id) &&
+      intero(c.stack,minimo,massimo) && s.posti.some(p=>p.posto===c.posto && p.bot));
+  }
   const seduti = new Set(s.posti.map((p) => p.id));
   verifica(
     seduti.size === s.posti.length &&
@@ -285,6 +297,24 @@ function gioca(s: Stato, io: Posto, tipo: ActionType, ora: number, importo?: num
   registrazione(s, next, ora);
 }
 function libera(s: Stato, movimenti: Movimento[], ora: number) {
+  // La CPU termina la propria mano. Solo dopo l'assegnazione dei piatti
+  // ritiriamo il suo stack, senza mai trasferirlo alla persona che entra.
+  if (s.coda) {
+    for (const nuovo of [...s.coda]) {
+      if (nuovo.uscita || (nuovo.assente !== null && ora - nuovo.assente >= durataPosto)) {
+        movimenti.push({id:nuovo.id, delta:nuovo.stack, motivo:'uscita'});
+      } else {
+        if (inGioco(s)) continue;
+        const i=s.posti.findIndex(p=>p.posto===nuovo.posto && p.bot);
+        const cpu=s.posti[i];
+        verifica(cpu?.bot);
+        movimenti.push({id:cpu.id,delta:cpu.stack,motivo:'uscita'});
+        s.posti[i]=nuovo;
+      }
+      s.coda.splice(s.coda.indexOf(nuovo),1);
+    }
+    if (!s.coda.length) delete s.coda;
+  }
   if (inGioco(s)) return;
   for (const p of s.posti) {
     if (
@@ -313,7 +343,7 @@ function libera(s: Stato, movimenti: Movimento[], ora: number) {
   if (s.posti.length === 0) s.prossimo = null;
 }
 export function presente(s: Stato, id: string, connesso: boolean, ora: number) {
-  const p = s.posti.find((p) => p.id === id);
+  const p = inSala(s).find((p) => p.id === id);
   if (!p || p.bot) return;
   if (connesso) p.assente = null;
   else {
@@ -332,6 +362,7 @@ export function presente(s: Stato, id: string, connesso: boolean, ora: number) {
 }
 export function scaduto(s: Stato, ora: number) {
   if (s.inviti?.some((i) => i.scade <= ora)) return true;
+  if (s.coda?.some(c=>c.assente !== null && ora - c.assente >= durataPosto)) return true;
   if ((s.scadenza !== null && ora >= s.scadenza) || (s.prossimo !== null && ora >= s.prossimo)) return true;
   return (
     !inGioco(s) &&
@@ -368,7 +399,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
     }
   } else if (io) {
     verifica(!riservato(io.id));
-    const p = s.posti.find((p) => p.id === io.id);
+    const p = inSala(s).find((p) => p.id === io.id);
     if (q.tipo === 'crea' || q.tipo === 'siedi') {
       if (q.tipo === 'crea') campi(q, 'tipo richiesta regole importo');
       else campi(q, 'tipo richiesta id codice importo');
@@ -377,16 +408,19 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
         'Codice non valido.',
       );
       verifica(
-        !p && s.posti.length < r.posti && !s.vincitore && (r.modo === 'ring' || s.inizio === null),
+        !p && (s.posti.length < r.posti || sostituibili(s).length > 0) && !s.vincitore && (r.modo === 'ring' || s.inizio === null),
         'Tavolo chiuso o completo.',
       );
       verifica(q.tipo === 'crea' || autorizzato(s, io.id, ora), 'Invito personale assente o scaduto.');
       verifica(!s.eliminati.includes(io.id), 'Questo tavolo non consente il riacquisto.');
       verifica(intero(q.importo, r.minimo, r.massimo), 'Scegli un ingresso consentito.');
-      const posto = Array.from({ length: r.posti }, (_, i) => i).find(
+      const libero = Array.from({ length: r.posti }, (_, i) => i).find(
         (i) => !s.posti.some((x) => x.posto === i),
-      )!;
-      s.posti.push({
+      );
+      const posto = libero ?? sostituibili(s).at(-1)?.posto;
+      verifica(posto !== undefined);
+      const destinazione = libero === undefined ? (s.coda ??= []) : s.posti;
+      destinazione.push({
         id: io.id,
         nome: io.nome,
         ...(io.tenuta && { tenuta: io.tenuta }),
@@ -401,6 +435,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
       if (q.tipo === 'crea' && r.bot) aggiungiBot(s, q.importo, movimenti);
     } else {
       verifica(p && (!p.uscita || q.tipo === 'azione' || q.tipo === 'tempo'), 'Non hai un posto attivo.');
+      if (s.coda?.includes(p)) verifica(q.tipo === 'esci' || q.tipo === 'pronto', 'Attendi la prossima mano.');
       switch (q.tipo) {
         case 'autorizza':
         case 'revoca':

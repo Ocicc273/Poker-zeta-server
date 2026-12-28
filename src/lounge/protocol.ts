@@ -63,6 +63,7 @@ export type Catalogo = {
   torneo: { stack: number; bui: readonly number[]; secondi: number; cambio: number };
 };
 export type Sintesi = {
+  cpuDisponibili?: number;
   id: string;
   regole: Regole;
   stato: 'preparazione' | 'attesa' | 'partita' | 'fine';
@@ -111,6 +112,7 @@ export type Riscontro = {
   aggiornato: boolean;
 };
 export type Quadro = Sintesi & {
+  subentro?: { posto: number; stack: number; pronto: boolean };
   revisione?: number;
   codice?: string;
   inviti?: { per: string; riferimento: string }[];
