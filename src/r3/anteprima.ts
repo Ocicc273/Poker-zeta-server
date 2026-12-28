@@ -2,8 +2,9 @@
 // Nessuna configurazione di produzione, nessun accesso alle fonti sportive reali.
 import {createServer} from "node:http";
 import {createReadStream, statSync, existsSync, readFileSync, realpathSync, mkdirSync, lstatSync} from "node:fs";
+import {impronta,proveDisponibili} from "./versione.js";
 import {join,extname,resolve,sep} from "node:path";
-import {pathToFileURL} from "node:url";
+import {pathToFileURL,fileURLToPath} from "node:url";
 import {salaOspiti,origineVisita} from "../ospiti-prova.js";
 const origine=process.env.PZ_R3_ORIGINE??"";
 const cloud=/^https:\/\/[0-9a-f]{32}--3000--preview\.chatgpt\.site$/.test(origine);
@@ -18,6 +19,7 @@ const db=join(dati,"prove.sqlite");
 if(existsSync(db)&&lstatSync(db).isSymbolicLink())throw Error("Volume non valido");
 const web=(await import(pathToFileURL(join(build,"server/index.mjs")).href)).default;
 const radice=realpathSync(join(build,"public"));
+const versione=impronta(radice,fileURLToPath(new URL("../../staging/plaza-7.mjs",import.meta.url)));
 const visita=salaOspiti({origine,file:db,tavoli:join(dati,"partite.sqlite")});
 await visita.avvia();
 const tipi:Record<string,string>={js:"text/javascript",mjs:"text/javascript",css:"text/css",html:"text/html",json:"application/json",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",png:"image/png",svg:"image/svg+xml",ico:"image/x-icon",glb:"model/gltf-binary",mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",webm:"video/webm",mp4:"video/mp4",ktx2:"image/ktx2",wasm:"application/wasm",avif:"image/avif",txt:"text/plain",bin:"application/octet-stream",pzm:"application/octet-stream",pzg:"application/octet-stream",pzr:"application/octet-stream",pzs:"application/octet-stream",m4a:"audio/mp4"};
@@ -36,7 +38,7 @@ const server=createServer(async(req,res)=>{
     if(chemin==="/"){res.writeHead(302,{Location:"/ospite"});return res.end()}
     if(chemin==="/readyz"){
       res.setHeader("Content-Type","application/json");
-      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R3",revisione:"PZ6 R3",isolata:true,presenza:visita.presenzaPronta()}));
+      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R3",revisione:versione.server??versione.codice,build:versione,prove:proveDisponibili(process.env.PZ_R3_PROVE),isolata:true,presenza:visita.presenzaPronta()}));
     }
     if(/^\/ospite\/?$/.test(chemin)){
       const rendered=await web.fetch(new Request(origine+"/ospite"),{},{waitUntil(){}});
@@ -57,7 +59,8 @@ const server=createServer(async(req,res)=>{
       if(prova)res.setHeader("Content-Security-Policy","default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'");
       else if(chemin!=="/pz6/mondo.html")return stop(404);
       // Stessa politica a percorsi chiusi del documento World. Cambia solo l'origine della build.
-      return res.end(readFileSync(file,"utf8").replaceAll(origineVisita,origine));
+      const html=readFileSync(file,"utf8").replaceAll(origineVisita,origine);
+      return res.end(prova?html:html.replace('<html ', '<html data-pz-impronta="'+versione.manifesto+'" '));
     }
     if(["webp","glb","png","jpg","woff2","ktx2","mp3"].includes(ext))res.setHeader("Cache-Control","private, max-age=900");
     const {size}=statSync(file);
