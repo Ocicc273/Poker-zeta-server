@@ -6032,7 +6032,14 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     if (conflitto) vista.dorso.conflitto = true;
     return vista;
   }
-  return { opera, attesta, dorso: (u) => dorsi(u, null).dorso, modello };
+  function salotto(u, dato) {
+    if (typeof dato !== "string" || !articoli.includes(dato)) throw Error();
+    const id2 = dato;
+    const s = shop.esegui(u, null);
+    if (s.errore) throw Error();
+    return { id: id2, saldo: s.saldo, prezzo: s.prezzi[id2], abilitato: Object.hasOwn(s.posti, id2) };
+  }
+  return { opera, attesta, salotto, dorso: (u) => dorsi(u, null).dorso, modello };
 }
 
 // servizi/plaza/giochi-visita.ts

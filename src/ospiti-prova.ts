@@ -196,6 +196,7 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
           res.writeHead(200,{"Content-Type":"video/mp4","Content-Length":buf.length,"X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"});
           res.end(buf);return;
         }
+        case "/visita/salotto": return fine(200,scheda.salotto(v.id,dati));
         case "/visita/scheda": return fine(200,scheda.opera(v.id,!!v.permanente,dati));
         case "/visita/inviti": return fine(200,tavoli.invitiRicevuti(v.id));
         case "/visita/contatto": return fine(200,utenti.contatto(dati,t));
