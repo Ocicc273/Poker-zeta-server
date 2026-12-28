@@ -2,6 +2,7 @@
 // Nessuna configurazione di produzione, nessun accesso alle fonti sportive reali.
 import {createServer} from "node:http";
 import {createReadStream, statSync, existsSync, readFileSync, realpathSync, mkdirSync, lstatSync} from "node:fs";
+import {risorseR3} from "./risorse.js";
 import {impronta,proveDisponibili} from "./versione.js";
 import {join,extname,resolve,sep} from "node:path";
 import {pathToFileURL,fileURLToPath} from "node:url";
@@ -19,6 +20,7 @@ const db=join(dati,"prove.sqlite");
 if(existsSync(db)&&lstatSync(db).isSymbolicLink())throw Error("Volume non valido");
 const web=(await import(pathToFileURL(join(build,"server/index.mjs")).href)).default;
 const radice=realpathSync(join(build,"public"));
+const inviaRisorsa=risorseR3(radice);
 const versione=impronta(radice,fileURLToPath(new URL("../../staging/plaza-7.mjs",import.meta.url)));
 const visita=salaOspiti({origine,file:db,tavoli:join(dati,"partite.sqlite")});
 await visita.avvia();
@@ -64,6 +66,7 @@ const server=createServer(async(req,res)=>{
     }
     if(["webp","glb","png","jpg","woff2","ktx2","mp3"].includes(ext))res.setHeader("Cache-Control","private, max-age=900");
     const {size}=statSync(file);
+    if(!prova && await inviaRisorsa(req,res,chemin,file,size))return;
     const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range??"");
     const start=range?Number(range[1]):0,end=range?.[2]?Math.min(Number(range[2]),size-1):size-1;
     if(range){
