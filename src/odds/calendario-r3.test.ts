@@ -12,7 +12,7 @@ function ambiente(){
  const c={leggi:()=>Number(db.prepare("SELECT saldo FROM prova_credito").get()?.saldo),pausa:()=>0}
  const avvia=(prova=true)=>servizio(db,c,async()=>{},'','',()=>tempo,true,prova)
  let s=avvia()
- const invia=async(d:object={})=>s.consulta('test',{azione:'lista',pz:1,virtuali:false,...d}) as Promise<any>
+ const invia=async(d:object={})=>s.consulta('test',{azione:'lista',pz:1,virtuali:false,sala:'virtuali' in d && d.virtuali?'virtual':'sport',...d}) as Promise<any>
  return {invia,db,leggi:c.leggi,ora:(t:number)=>{tempo=t},riapri:()=>{s=avvia()},avvia}
 }
 const partita=(e:any)=>{
@@ -61,6 +61,7 @@ test('Nessuna scorciatoia tra fonti, nessun addebito su quota mutata o confine d
  const {invia,leggi,db,ora,avvia}=ambiente()
  const soloCache=avvia(false)
  assert.equal((await soloCache.consulta('test',{pz:1}) as any).eventi.length,0)
+ await assert.rejects(invia({sala:"virtual"}),/Sala incompatibile/)
  const evento=(await invia()).eventi.find((e:any)=>e.versione)
  const primo=partita(evento)
  const secondo=partita((await invia({virtuali:true})).eventi.find((e:any)=>e.versione))

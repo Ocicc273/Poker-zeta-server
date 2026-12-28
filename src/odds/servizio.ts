@@ -166,6 +166,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  }
  async function consulta(u:string,d:any){
   const t=tempo(),azione=d?.azione
+  if(calendario && d?.sala !== (d?.virtuali===true?'virtual':'sport'))throw Error('Sala incompatibile.')
   const vp=d?.virtuali===true?virtuali(t):undefined
   const chi=hash([vp?'vp1':'bozza',u]),stato=k.get('stato'),arch=k.get('archivio')
   const base={motore:VERSIONE,ora:t,account:chi,saldo:cassa.leggi(u),pausa:cassa.pausa(u),amministratore:!!admin&&u===admin,

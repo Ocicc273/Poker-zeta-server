@@ -20,7 +20,7 @@ const web=(await import(pathToFileURL(join(build,"server/index.mjs")).href)).def
 const radice=realpathSync(join(build,"public"));
 const visita=salaOspiti({origine,file:db,tavoli:join(dati,"partite.sqlite")});
 await visita.avvia();
-const tipi:Record<string,string>={js:"text/javascript",mjs:"text/javascript",css:"text/css",html:"text/html",json:"application/json",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",png:"image/png",svg:"image/svg+xml",ico:"image/x-icon",glb:"model/gltf-binary",mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",webm:"video/webm",mp4:"video/mp4",ktx2:"image/ktx2",wasm:"application/wasm",avif:"image/avif",txt:"text/plain",bin:"application/octet-stream",m4a:"audio/mp4"};
+const tipi:Record<string,string>={js:"text/javascript",mjs:"text/javascript",css:"text/css",html:"text/html",json:"application/json",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",png:"image/png",svg:"image/svg+xml",ico:"image/x-icon",glb:"model/gltf-binary",mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",webm:"video/webm",mp4:"video/mp4",ktx2:"image/ktx2",wasm:"application/wasm",avif:"image/avif",txt:"text/plain",bin:"application/octet-stream",pzm:"application/octet-stream",pzg:"application/octet-stream",pzr:"application/octet-stream",pzs:"application/octet-stream",m4a:"audio/mp4"};
 const server=createServer(async(req,res)=>{
   res.setHeader("X-Robots-Tag","noindex, nofollow, noarchive");
   res.setHeader("Referrer-Policy","no-referrer");
@@ -36,7 +36,7 @@ const server=createServer(async(req,res)=>{
     if(chemin==="/"){res.writeHead(302,{Location:"/ospite"});return res.end()}
     if(chemin==="/readyz"){
       res.setHeader("Content-Type","application/json");
-      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,revisione:"PZ6 R3",isolata:true}));
+      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R3",revisione:"PZ6 R3",isolata:true}));
     }
     if(/^\/ospite\/?$/.test(chemin)){
       const rendered=await web.fetch(new Request(origine+"/ospite"),{},{waitUntil(){}});
