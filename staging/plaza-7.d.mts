@@ -7,3 +7,5 @@ export function collaudo(origini: string[], volume?: {file:string;chiave:string;
   tenuta(id: string, token: string): Promise<{ modello: string; dorso: string | null } | undefined>;
   pronto(): boolean;
 };
+
+export function laterali(a:number,b:number,c:number,pp:number,tre:number): {pari:number;trio:number;pp:number;tre:number};

@@ -4,8 +4,8 @@ import {DatabaseSync} from 'node:sqlite'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {collaudo} from '../../staging/plaza-7.mjs'
-import {laterali,eclipse,innesta} from './estensioni.js'
+import {collaudo,laterali} from '../../staging/plaza-7.mjs'
+import {eclipse,innesta} from './estensioni.js'
 
 assert.equal(laterali(0,0,0,2,2).trio,202)
 assert.equal(laterali(0,0,0,2,2).pari,52)
@@ -30,26 +30,20 @@ let stop:(()=>void)|undefined
 try{
  const gioco=m.chiudi.individuale!
  const db=new DatabaseSync(volume.file)
- let n=0
- const carte=[6,6,6,12,0,2,4,7]
- stop=innesta(gioco,db,()=>carte[n++]??3)
+ stop=innesta(gioco,db)
  const prova=(u:string,tipo:string,d={})=>gioco.richiesta(u,{tipo,...d})
  const u=randomUUID(),saldo=prova(u,'leggi').stato.punti
- const p={posta:100,chiave:randomUUID(),versione:0,pp:2,tre:2}
+ const p={posta:100,chiave:randomUUID(),versione:0,pp:37,tre:25}
  const a=prova(u,'laterali',p)
  assert(a.ok)
- assert.equal(a.stato.punti,saldo-104+52+202)
+ const h=a.stato.turni[0]
+ const conto=laterali(h.tue[0],h.tue[1],h.banco[0],37,25)
+ assert.equal(a.stato.punti,saldo-162+conto.pari+conto.trio)
  assert.equal(prova(u,'laterali',p).stato.punti,a.stato.punti)
  assert(!prova(u,'laterali',{...p,pp:4}).ok)
- assert(prova(u,'dividi',{versione:a.stato.versione,chiave:randomUUID()}).ok)
- const z=randomUUID()
- const naturale=prova(z,'laterali',{...p,chiave:randomUUID()})
- assert(naturale.ok&&naturale.stato.bancoFinoA)
- assert.equal(naturale.stato.turni[0].premio,0)
- // K, A e 3 sono tutti picche. La sola laterale colore paga 2 × 6 subito.
- assert.equal(naturale.stato.turni[0].lati.trio,12)
- assert.equal(naturale.stato.punti,saldo-104+12)
- assert.equal(naturale.stato.turni[0].esito,'in corso')
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM l2_ricevute WHERE utente=? AND addebito=162').get(u)?.n,1)
+ // Le distribuzioni controllate (naturale, split, colori) restano nel test
+ // del motore sorgente. Questo test entra dal pacchetto reale di staging.
  const q=randomUUID(),x={posta:1000,chiave:randomUUID(),versione:0}
  const v=prova(q,'eclisse',x)
  assert(v.ok)
