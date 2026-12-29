@@ -770,6 +770,11 @@ var XP_TABLE = [
   // 16  → esce da Taranto, si aggancia alla formula
 ];
 var XP_K = 90;
+function xpForLevel(level) {
+  if (level <= 1) return 0;
+  if (level <= XP_TABLE.length) return XP_TABLE[level - 1];
+  return XP_K * level * (level - 1);
+}
 function levelFromXp(xp) {
   if (xp < XP_TABLE[1]) return 1;
   for (let l = XP_TABLE.length; l >= 2; l--) {
@@ -779,6 +784,14 @@ function levelFromXp(xp) {
     }
   }
   return Math.floor((1 + Math.sqrt(1 + 4 * xp / XP_K)) / 2);
+}
+function levelProgress(xp) {
+  const level = levelFromXp(xp);
+  const floor = xpForLevel(level);
+  const ceil = xpForLevel(level + 1);
+  const current = xp - floor;
+  const needed = ceil - floor;
+  return { level, current, needed, ratio: needed > 0 ? current / needed : 0 };
 }
 var XP_AWARDS = {
   handPlayed: 25,
@@ -791,12 +804,6 @@ var XP_AWARDS = {
   missionClaimed: 150,
   cityCompleted: 500
 };
-function stopForLevel(level) {
-  return JOURNEY_STOPS.find((s) => level >= s.levelStart && level <= s.levelEnd) ?? JOURNEY_STOPS[JOURNEY_STOPS.length - 1];
-}
-function nextStop(level) {
-  return JOURNEY_STOPS.find((s) => s.levelStart > level) ?? null;
-}
 
 // src/features/players/collection.ts
 function reward(city) {
@@ -1419,7 +1426,7 @@ var visitaArcade = (pagina2) => {
 };
 
 // src/features/plaza/pass.server.ts
-function firmatario(segreto, ambito, valido2) {
+function firmatario(segreto, ambito, valido3) {
   if (!segreto || segreto.length < 32) throw Error("Firma Plaza assente");
   const utf8 = new TextEncoder();
   const key = crypto.subtle.importKey(
@@ -1461,7 +1468,7 @@ function firmatario(segreto, ambito, valido2) {
     ))
       throw Error();
     const t = JSON.parse(payload);
-    if (!valido2(t) || !(t.scade > Date.now()) || !t.uso || !t.id) throw Error();
+    if (!valido3(t) || !(t.scade > Date.now()) || !t.uso || !t.id) throw Error();
     return t;
   }
   return { alias, emetti, leggi };
@@ -2019,9 +2026,9 @@ var blocchi = {
 };
 function sospendi(e, ora) {
   if (e.stato !== "aperto") return e;
-  const valido2 = (t) => e.inizio > ora && t <= ora && ora - t < 12e4;
-  const prezzi = e.prezzi?.filter((p) => valido2(p.aggiornato));
-  const quote = valido2(e.aggiornato) ? e.quote : void 0;
+  const valido3 = (t) => e.inizio > ora && t <= ora && ora - t < 12e4;
+  const prezzi = e.prezzi?.filter((p) => valido3(p.aggiornato));
+  const quote = valido3(e.aggiornato) ? e.quote : void 0;
   return {
     ...e,
     prezzi,
@@ -5484,8 +5491,8 @@ function archivioPlaza(indirizzo, chiave, ripresa = false) {
   const nodo = memoria ? void 0 : esclusiva(file);
   let corrente;
   try {
-    const posizione2 = memoria ? void 0 : privato(file, !ripresa);
-    const nuovo = !posizione2 || posizione2.size === 0;
+    const posizione3 = memoria ? void 0 : privato(file, !ripresa);
+    const nuovo = !posizione3 || posizione3.size === 0;
     const db = corrente = new DatabaseSync(file);
     db.exec(
       "PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA busy_timeout=350"
@@ -5524,7 +5531,7 @@ function archivioPlaza(indirizzo, chiave, ripresa = false) {
       disponibile() {
         if (!attivo) return false;
         try {
-          if (posizione2 && (!stessoFile(file, posizione2) || !nodo?.presente())) return false;
+          if (posizione3 && (!stessoFile(file, posizione3) || !nodo?.presente())) return false;
           return !!prova.get();
         } catch {
           return false;
@@ -6270,6 +6277,277 @@ import { randomInt as randomInt4 } from "node:crypto";
 // src/features/collaudo/scheda.ts
 var settori2 = [250, 500, 100, 750, 300, 1e3, 150, 400];
 
+// src/features/collaudo/camminoR9.ts
+var M = 250;
+var XP_AWARDS2 = {
+  handPlayed: XP_AWARDS.handPlayed,
+  breve: Math.round(0.1 * M),
+  settimana: Math.round(0.2 * M),
+  introduzione: Math.round(0.06 * M),
+  pratica: Math.round(0.08 * M),
+  scoperta: Math.round(0.14 * M),
+  cityCompleted: Math.round(0.1 * M)
+};
+var prologo = (id2) => id2 === "lounge-bar" || id2 === "arena-z";
+var CITTÀ = JOURNEY_STOPS.filter((t) => !t.offMap && !prologo(t.id) && t.id !== "pz-arena");
+var finale = JOURNEY_STOPS.find((t) => t.id === "pz-arena");
+var tappe = [...CITTÀ, ...finale ? [finale] : []].map((t, i, v) => ({
+  ...t,
+  levelStart: Math.max(1, 5 * i),
+  levelEnd: i === v.length - 1 ? 9999 : (i + 1) * 5 - 1
+}));
+var JOURNEY_STOPS2 = [
+  ...JOURNEY_STOPS.filter((t) => prologo(t.id)).map((t) => ({ ...t, levelStart: 1, levelEnd: 0 })),
+  ...tappe
+];
+var MAX = Math.max(9999, 5 * (tappe.length - 1));
+var valido2 = (n) => Number.isInteger(n) && n >= 1 && n <= MAX;
+function posizione2(livello, n = tappe.length) {
+  if (!Number.isSafeInteger(n) || n <= 0 || !valido2(livello)) return null;
+  const indice = Math.min(n - 1, Math.floor(livello / 5));
+  return { indice, prossimo: indice + 1 < n ? 5 * (indice + 1) : null };
+}
+function stopForLevel(livello) {
+  const pos = posizione2(livello);
+  if (!pos) throw new RangeError("Nessuna tappa per il livello");
+  return tappe[pos.indice];
+}
+function nextStop(livello) {
+  const richiesta2 = posizione2(livello)?.prossimo;
+  return richiesta2 ? stopForLevel(richiesta2) : null;
+}
+var prime = [30, 50, 65, 75];
+var costi = [0];
+for (let l = 1; l < 60; l++)
+  costi.push(costi[l - 1] + (prime[l - 1] ?? Math.min(114, 70 + 4 * (Math.floor(l / 5) - 1))));
+function xpForLevel2(l) {
+  if (!valido2(l) && l !== MAX + 1) throw new RangeError("Livello non valido");
+  return Math.round((costi[Math.min(l, 60) - 1] + Math.max(0, l - 60) * 114) * M / 100);
+}
+function levelFromXp2(xp) {
+  if (!Number.isSafeInteger(xp) || xp < 0) throw new RangeError("XP non validi");
+  let a = 1, b2 = MAX;
+  while (a < b2) {
+    const m = Math.ceil((a + b2) / 2);
+    if (xpForLevel2(m) > xp) b2 = m - 1;
+    else a = m;
+  }
+  return a;
+}
+function levelProgress2(xp) {
+  const level = levelFromXp2(xp);
+  const base = xpForLevel2(level);
+  const needed = xpForLevel2(level + 1) - base;
+  const current = Math.min(needed, xp - base);
+  return { level, current, needed, ratio: current / needed };
+}
+function raccordo(xp) {
+  const vecchio = levelProgress(xp), nuovo = levelProgress2(xp);
+  const l = Math.max(nuovo.level, Math.min(MAX, vecchio.level));
+  const misura = xpForLevel2(l + 1) - xpForLevel2(l);
+  const minimo = xpForLevel2(l) + Math.min(misura - 1, Math.round(vecchio.ratio * misura));
+  return { versione: 9, storico: xp, livello: vecchio.level, credito: Math.max(0, minimo - xp) };
+}
+function attraversate(prima, dopo) {
+  return tappe.filter((t) => t.id !== "pz-arena" && prima <= t.levelEnd && t.levelEnd < dopo);
+}
+
+// servizi/plaza/vedute-r9.ts
+var vedute = {
+  napoli: ["Golfo", "Balcone ovest"],
+  roma: ["Colosseo", "Guardia"],
+  montecarlo: ["Porto", "Salone"],
+  parigi: ["Tour Eiffel", "Mimo"],
+  barcellona: ["Sagrada Família", "El Drac"],
+  madrid: ["Gran Vía", "El Toro"],
+  lisbona: ["Rio Tejo", "O Gato da Sorte"],
+  londra: ["Westminster", "Guardia reale"],
+  dublino: ["Ha’penny Bridge", "Tesoro"],
+  amsterdam: ["Prinsengracht", "Bram"],
+  berlino: ["Ingresso", "Ampelmann"],
+  praga: ["Ponte Carlo", "Golem"],
+  vienna: ["Opera", "Musica"],
+  budapest: ["Vasca termale", "Terme"],
+  istanbul: ["Torre di Galata", "Belvedere"],
+  atene: ["Acropoli", "Atena"],
+  "il-cairo": ["Giza", "Sfinge"],
+  dubai: ["Piscina a sfioro", "Padiglione"],
+  "las-vegas": ["Strip", "Belvedere"],
+  bangkok: ["Mercato", "Elefante"],
+  singapore: ["Marina Bay", "Merlion"],
+  tokyo: ["Quartiere", "Maneki-neko"],
+  mumbai: ["Gateway of India", "Chai"],
+  "hong-kong": ["Victoria Harbour", "Humble Pie"],
+  macao: ["Ruínas de São Paulo", "Galo da sorte"],
+  shanghai: ["Pudong · Lujiazui", "Panda"],
+  seoul: ["Namsan", "Tigre di Jongno"],
+  sydney: ["Farm Cove", "Chips"],
+  melbourne: ["Di notte in Flinders Lane", "The bird folds never"],
+  "gold-coast": ["Main Beach · alba sul Pacifico", "She'll be right, mate"],
+  santiago: ["Cordillera de los Andes", "Cóndor"],
+  "buenos-aires": ["Caminito", "Pasaje del tango"],
+  rio: ["Baía de Guanabara", "Samba"],
+  "citta-messico": ["Patio de las flores", "La Catrina"],
+  miami: ["Ocean Drive", "Flamingo always cashes out"],
+  "new-york": ["Empire State", "Subway pigeon"],
+  "los-angeles": ["Hollywood", "Director"]
+};
+
+// servizi/plaza/officina-r9.ts
+var esercizi = [
+  [
+    "ordine",
+    "Il turno dopo il flop",
+    "Tre giocatori ancora in gioco. Chi parla per primo al flop? ",
+    ["Il bottone", "Il primo attivo dopo il bottone", "Il primo dopo il grande buio"],
+    1,
+    "Dopo il flop si parte dal primo giocatore ancora nella mano alla sinistra del bottone."
+  ],
+  [
+    "flop",
+    "Tre carte scoperte",
+    "È appena sceso il flop. Quante carte comuni mancano per completare il tavolo?",
+    ["Due", "Tre", "Una"],
+    0,
+    "Restano il turn e il river, una carta per ciascuna strada."
+  ],
+  [
+    "check",
+    "Parola senza spesa",
+    "Sei di turno. Nessuno ha puntato su questa strada. Come puoi lasciare la parola senza lasciare la mano?",
+    ["Fold", "Call", "Check"],
+    2,
+    "Il check lascia la parola senza aggiungere fiches."
+  ],
+  [
+    "gerarchia",
+    "Punti a confronto",
+    "Quale delle tre combinazioni prevale al confronto finale?",
+    ["Tris", "Colore", "Scala"],
+    1,
+    "Il colore batte la scala e la scala batte il tris."
+  ],
+  [
+    "omaha",
+    "Due più tre",
+    "In Omaha hai quattro carte tue e cinque comuni. Quante delle tue devi usare?",
+    ["Due esatte", "Da zero a due", "Tre esatte"],
+    0,
+    "Contano due carte personali e tre comuni, sempre."
+  ],
+  [
+    "pareggio",
+    "Si divide?",
+    "Sul tavolo A♠ K♠ Q♠ J♠ 10♠. In Hold’em siete in due, con assi contro re. Chi vince?",
+    ["Gli assi", "I re", "Entrambi"],
+    2,
+    "Entrambi giocano la scala reale già sul tavolo."
+  ],
+  [
+    "quinta",
+    "Cinque su sette",
+    "Tavolo K♦ K♠ 4♣ 4♥ 2♠. In mano A♣ 8♥ in Hold’em. Quale carta completa la tua doppia coppia?",
+    ["8♥", "A♣", "2♠"],
+    1,
+    "Fra le carte rimaste l’asso è il kicker più alto."
+  ],
+  [
+    "scala",
+    "L’asso basso",
+    "Quale serie di valori forma una scala valida?",
+    ["A 2 3 4 5", "Q K A 2 3", "K A 2 3 4"],
+    0,
+    "L’asso può essere basso o alto, mai in mezzo."
+  ],
+  [
+    "colore",
+    "Un colore nascosto",
+    "Tavolo 2♥ 5♥ 8♣ J♥ Q♠. Con quali carte hai già un colore in Hold’em?",
+    ["A♥ K♦", "A♣ A♠", "10♥ 3♥"],
+    2,
+    "Tre cuori comuni e due in mano formano il colore."
+  ],
+  [
+    "full",
+    "Il full più forte",
+    "Quale full vince?",
+    ["7 7 7 A A", "8 8 8 2 2", "7 7 7 K K"],
+    1,
+    "Prima si confronta il valore del tris, poi quello della coppia."
+  ],
+  [
+    "out",
+    "Progetto a cuori",
+    "Conosci cinque carte, quattro di cuori. Quanti cuori restano tra le carte ignote?",
+    ["Nove", "Otto", "Tredici"],
+    0,
+    "In un mazzo di 52 carte ci sono 13 cuori. Ne rimangono 9."
+  ],
+  [
+    "bui",
+    "Testa a testa",
+    "In un testa a testa standard chi mette il piccolo buio?",
+    ["Chi ha più fiches", "Chi ha vinto prima", "Il bottone"],
+    2,
+    "In due il bottone mette il piccolo buio e parla per primo preflop."
+  ],
+  [
+    "kicker",
+    "Stesso tris",
+    "Sul tavolo Q♣ Q♦ Q♠ 9♥ 2♥. In Hold’em chi prevale?",
+    ["A♦ 8♣", "A♣ J♣", "K♣ J♦"],
+    1,
+    "Il tris è comune. L’asso e il fante sono i migliori due kicker."
+  ],
+  [
+    "posizione",
+    "Giro del bottone",
+    "Al tavolo siete sempre negli stessi posti, tutti attivi. Dove va il bottone nella mano successiva?",
+    ["Al vicino in senso orario", "Al vincitore", "Al vicino in senso antiorario"],
+    0,
+    "Il bottone avanza di un posto in senso orario."
+  ],
+  [
+    "doppia",
+    "Due coppie a confronto",
+    "Quale mano prevale tra queste doppie coppie?",
+    ["K K Q Q A", "A A 3 3 K", "A A 4 4 2"],
+    2,
+    "Conta la coppia più alta, poi la seconda e soltanto dopo il kicker."
+  ],
+  [
+    "board",
+    "Un solo picche",
+    "In Omaha il tavolo mostra cinque picche e tu ne hai una sola. Puoi avere colore?",
+    ["Sì, usi solo il tavolo", "No, ne servono due in mano", "Sì, quattro comuni e una tua"],
+    1,
+    "In Omaha usi esattamente due carte tue, quindi qui manca un picche."
+  ]
+];
+var idPratica = (k) => "r9/pratica/" + k;
+function verificaRisposta(id2, indice) {
+  const prova = esercizi.find(([k]) => idPratica(k) === id2);
+  if (!prova || !Number.isInteger(indice) || indice < 0 || indice >= prova[3].length)
+    throw Error("Esercizio non valido");
+  return prova[4] === indice;
+}
+function laboratorio(fatti) {
+  return esercizi.map(([k, nome, testo, opzioni2, , spiegazione], i) => {
+    const id2 = idPratica(k), fatto = fatti.has(id2);
+    return {
+      id: id2,
+      nome,
+      azione: "pratica",
+      scadenza: i < 3 ? "inizio" : "pratica",
+      totale: 1,
+      fatto: +fatto,
+      riscosso: false,
+      xp: i < 3 ? XP_AWARDS2.introduzione : XP_AWARDS2.pratica,
+      prova: { testo, opzioni: opzioni2, spiegazione: fatto ? spiegazione : void 0 }
+    };
+  });
+}
+
 // servizi/plaza/scheda-r3.ts
 var roma = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" });
 function calendario(ora) {
@@ -6277,9 +6555,8 @@ function calendario(ora) {
   const giorno3 = Date.parse(oggi + "T00:00:00Z") / 864e5;
   return { oggi, giorno: giorno3, settimana: Math.floor((giorno3 + 3) / 7) };
 }
-var tappe = new Set(JOURNEY_STOPS.map((t) => t.id));
+var tappe2 = new Set(JOURNEY_STOPS2.map((t) => t.id));
 var piani2 = /* @__PURE__ */ new Set(["plaza", "suite", "club", "future", "fashion", "prestige"]);
-var premi = XP_AWARDS.missionClaimed;
 var catalogo2 = [
   ["mano", "Concludi una mano nella tappa corrente", "journey", 1],
   ["arena", "Visita due arene diverse", "journey", 2],
@@ -6330,12 +6607,43 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     CREATE TABLE IF NOT EXISTS r3_xp(utente TEXT NOT NULL,chiave TEXT NOT NULL,istante INTEGER NOT NULL,
       punti INTEGER NOT NULL CHECK(punti>0),arena TEXT,PRIMARY KEY(utente,chiave)) STRICT;
     CREATE TABLE IF NOT EXISTS r3_pilota(utente TEXT PRIMARY KEY,modello TEXT NOT NULL) STRICT;
+    CREATE TABLE IF NOT EXISTS r9_raccordo(
+      utente TEXT PRIMARY KEY, versione INTEGER NOT NULL, storico INTEGER NOT NULL,
+      livello INTEGER NOT NULL, credito INTEGER NOT NULL CHECK(credito>=0)) STRICT;
+    CREATE TABLE IF NOT EXISTS r9_prove(
+      utente TEXT NOT NULL, prova TEXT NOT NULL, istante INTEGER NOT NULL,
+      PRIMARY KEY(utente,prova)) STRICT;
     CREATE INDEX IF NOT EXISTS r3_settimana ON r3_tracce(utente,settimana,tipo);
   `);
   const somma = db.prepare("SELECT coalesce(sum(punti),0) as totale FROM r3_xp WHERE utente=?");
-  const leggiXP = (u) => Number(somma.get(u).totale);
+  const credito = db.prepare("SELECT credito FROM r9_raccordo WHERE utente=?");
+  const migra = db.prepare("INSERT OR IGNORE INTO r9_raccordo VALUES(?,?,?,?,?)");
+  const pratiche = db.prepare("SELECT prova FROM r9_prove WHERE utente=?");
+  const completa = db.prepare("INSERT OR IGNORE INTO r9_prove VALUES(?,?,?)");
+  const premi = db.prepare("SELECT chiave FROM r3_xp WHERE utente=? AND chiave GLOB 'r9/*'");
+  const timbri = db.prepare("SELECT DISTINCT luogo FROM r3_tracce WHERE utente=? AND tipo='luogo'");
+  function datiXP(u) {
+    const storico = Number(somma.get(u).totale);
+    let r2 = credito.get(u);
+    if (!r2) {
+      const inizio = raccordo(storico);
+      migra.run(u, inizio.versione, storico, inizio.livello, inizio.credito);
+      r2 = credito.get(u);
+    }
+    const delta2 = Number(r2.credito);
+    return { storico, credito: delta2, xp: storico + delta2 };
+  }
+  const leggiXP = (u) => datiXP(u).xp;
   const compiuto = db.prepare("SELECT 1 FROM r3_xp WHERE utente=? AND chiave=?");
   const accredita = db.prepare("INSERT OR IGNORE INTO r3_xp VALUES(?,?,?,?,?)");
+  function assegna(u, id2, t, valore, arena) {
+    const base = leggiXP(u);
+    if (!accredita.run(u, id2, t, valore, arena).changes) return false;
+    const passate = attraversate(levelFromXp2(base), levelFromXp2(base + valore));
+    for (const tappa of passate)
+      accredita.run(u, "r9/fine/" + tappa.id, t, XP_AWARDS2.cityCompleted, null);
+    return true;
+  }
   const accaduto = db.prepare("INSERT OR IGNORE INTO r3_tracce VALUES(?,?,?,?,?)");
   const giro = db.prepare(
     "SELECT giorno,indice,importo,istante FROM r3_giri WHERE utente=? AND giorno=?"
@@ -6355,7 +6663,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     const eventi = [0, 1].map(
       (w) => new Map(visti.all(u, c.oggi, w, c.settimana).map((r2) => [r2.tipo, Number(r2.n)]))
     );
-    return rotazione(t).map(({ voce, settimana, alternativa: alt }) => {
+    const cicliche = rotazione(t).map(({ voce, settimana, alternativa: alt }) => {
       const [k, nome, azione2, totale2] = voce;
       const stato = eventi[+settimana];
       const id2 = (settimana ? "s" + c.settimana : c.oggi) + "/" + k;
@@ -6365,7 +6673,9 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
         const gia = new Set(luoghi.all(u, k, c.oggi, +settimana, c.settimana).map((r2) => r2.luogo));
         if (k === "piano") invito = gia.has("plaza") ? "club" : "plaza";
         else {
-          const meta = JOURNEY_STOPS.find((s) => !gia.has(s.id));
+          const meta = [stopForLevel(levelFromXp2(leggiXP(u))), ...JOURNEY_STOPS2].find(
+            (s) => !gia.has(s.id)
+          );
           if (meta) invito = "esplora/" + meta.id;
         }
       }
@@ -6375,17 +6685,48 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
         azione: invito,
         totale: totale2,
         fatto,
-        xp: settimana ? premi * 2 : premi,
+        xp: settimana ? XP_AWARDS2.settimana : XP_AWARDS2.breve,
         scadenza: settimana ? "settimana" : "oggi",
         riscosso: !!compiuto.get(u, id2),
         alternativa: alt
       };
     });
+    const fatte = new Set(pratiche.all(u).map((v) => String(v.prova)));
+    const riscosse = new Set(premi.all(u).map((v) => String(v.chiave)));
+    const punti = new Set(timbri.all(u).map((v) => String(v.luogo)));
+    const livello = levelFromXp2(leggiXP(u));
+    const vedute2 = CITTÀ.flatMap(({ id: id2, name }) => {
+      const tappa = JOURNEY_STOPS2.find((t2) => t2.id === id2);
+      if (tappa.levelStart > livello) return [];
+      const centro3 = punti.has(id2 + ":piazza"), lato2 = punti.has(id2 + ":angolo");
+      const [titolo2, secondo2] = vedute[id2] ?? [
+        "il panorama principale",
+        "un punto a scelta"
+      ];
+      const a = id2 === "taranto" ? "la prua" : "«" + titolo2 + "»";
+      const b2 = id2 === "taranto" ? "uno dei divani laterali" : "«" + secondo2 + "» o un altro punto di Luoghi";
+      return [
+        {
+          id: "r9/visita/" + id2,
+          nome: name + " · Due vedute",
+          azione: "journey/" + id2,
+          scadenza: "città",
+          fatto: Number(centro3) + Number(lato2),
+          totale: 2,
+          indicazioni: centro3 && lato2 ? "Entrambi i punti raggiunti." : "Raggiungi " + [...!centro3 ? [a] : [], ...!lato2 ? [b2] : []].join(" e ") + ".",
+          riscosso: false,
+          xp: XP_AWARDS2.scoperta
+        }
+      ];
+    });
+    const extra = [...vedute2.reverse(), ...laboratorio(fatte)];
+    for (const m of extra) m.riscosso = riscosse.has(m.id);
+    return [...cicliche, ...extra];
   }
   function attesta(u, tipo, luogo = "", t = ora()) {
     if (!tipi.has(tipo)) throw Error("Attività assente");
     const c = calendario(t);
-    if (tipo === "piano" && !piani2.has(luogo) || ["arena", "mano"].includes(tipo) && !tappe.has(luogo))
+    if (tipo === "piano" && !piani2.has(luogo) || ["arena", "mano"].includes(tipo) && !tappe2.has(luogo))
       throw Error("Luogo assente");
     if (tipo === "piano" && luogo === "suite") luogo = "plaza";
     accaduto.run(u, c.oggi, c.settimana, tipo, tipo === "piano" || tipo === "arena" ? luogo : "");
@@ -6395,7 +6736,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     return typeof m === "string" && isModel(m) && !isSpecial(m) ? m : "ocicc";
   }
   function scheda(u, permanente, t) {
-    const { oggi } = calendario(t), xp = leggiXP(u), livello = levelFromXp(xp);
+    const { oggi } = calendario(t), punti = datiXP(u), xp = punti.xp, livello = levelFromXp2(xp);
     const scaffale = shop.esegui(u, null);
     return {
       id: u,
@@ -6404,7 +6745,8 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
       giorno: oggi,
       saldo: scaffale.saldo,
       modello: modello(u),
-      xp,
+      ...punti,
+      traguardi: attraversate(1, livello).map((q) => q.id),
       ora: t,
       tappa: stopForLevel(livello).id,
       prossima: nextStop(livello)?.id,
@@ -6421,14 +6763,14 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     };
   }
   function accreditaMano(u, arena, chiave, t) {
-    if (!tappe.has(arena)) throw Error("Tappa non valida");
-    const tappa = stopForLevel(levelFromXp(leggiXP(u))).id;
-    if (accredita.run(u, chiave, t, XP_AWARDS.handPlayed, arena).changes && arena === tappa)
+    if (!tappe2.has(arena)) throw Error("Tappa non valida");
+    const tappa = stopForLevel(levelFromXp2(leggiXP(u))).id;
+    if (assegna(u, chiave, t, XP_AWARDS2.handPlayed, arena) && arena === tappa)
       attesta(u, "mano", arena, t);
   }
   function condivisa(u, area, sala2, mano) {
     const luogo = area === "nexus" ? "lounge-bar" : area === "zeta" ? "arena-z" : area;
-    if (!sala2 || !mano || !tappe.has(luogo)) return;
+    if (!sala2 || !mano || !tappe2.has(luogo)) return;
     cassa.transazione(() => accreditaMano(u, luogo, "lounge/" + sala2 + "/" + mano, ora()));
   }
   function opera(u, permanente, cmd) {
@@ -6464,17 +6806,31 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
             if (!conflitto) attesta(u, "dorso", "", t);
             break;
           }
+          case "risposta": {
+            if (cmd.giorno !== oggi) throw Error("Esercizio scaduto");
+            if (verificaRisposta(cmd.id, cmd.indice)) completa.run(u, cmd.id, t);
+            break;
+          }
           case "riscuoti": {
             const m = missioni(u, t).find((v) => v.id === cmd.id);
             if (cmd.giorno !== oggi || !m || m.fatto !== m.totale) throw Error();
-            accredita.run(u, m.id, t, m.xp, null);
+            assegna(u, m.id, t, m.xp, null);
             break;
           }
           case "evento": {
             if (cmd.giorno !== oggi || dalServer.has(cmd.evento) || typeof (cmd.luogo ?? "") !== "string")
               throw Error();
+            if (cmd.evento === "luogo") {
+              const c = calendario(t);
+              if (!CITTÀ.some((t2) => t2.id === cmd.luogo) || !(cmd.ref === "piazza" || cmd.ref === "angolo"))
+                throw Error("Punto sconosciuto");
+              const luogo = cmd.luogo + ":" + cmd.ref;
+              if (JOURNEY_STOPS2.find((q) => q.id === cmd.luogo).levelStart <= levelFromXp2(leggiXP(u)))
+                accaduto.run(u, c.oggi, c.settimana, "luogo", luogo);
+              break;
+            }
             if (cmd.evento === "mano") {
-              if (!cmd.luogo || !tappe.has(cmd.luogo) || !cmd.ref || !/^[a-zA-Z0-9:-]{6,80}$/.test(cmd.ref))
+              if (!cmd.luogo || !tappe2.has(cmd.luogo) || !cmd.ref || !/^[a-zA-Z0-9:-]{6,80}$/.test(cmd.ref))
                 throw Error();
               accreditaMano(u, cmd.luogo, "mano/" + cmd.ref, t);
               break;
