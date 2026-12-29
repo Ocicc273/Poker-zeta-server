@@ -40,7 +40,7 @@ const server=createServer(async(req,res)=>{
     if(chemin==="/"){res.writeHead(302,{Location:"/ospite"});return res.end()}
     if(chemin==="/readyz"){
       res.setHeader("Content-Type","application/json");
-      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R5",revisione:versione.server??versione.codice,build:versione,prove:proveDisponibili(process.env.PZ_R3_PROVE),isolata:true,presenza:visita.presenzaPronta()}));
+      return res.end(JSON.stringify({pronto:true,valuta:"fiches",servizio:"plaza-lounge-7",ospiti:true,fontiEsterne:false,versione:"PZ6 R6",revisione:versione.server??versione.codice,build:versione,prove:proveDisponibili(process.env.PZ_R3_PROVE),isolata:true,presenza:visita.presenzaPronta()}));
     }
     if(/^\/ospite\/?$/.test(chemin)){
       const rendered=await web.fetch(new Request(origine+"/ospite"),{},{waitUntil(){}});
@@ -53,7 +53,7 @@ const server=createServer(async(req,res)=>{
     if(chemin.includes("\\")||chemin.includes("\0")||chemin.includes("/.")||!Object.hasOwn(tipi,ext))return stop(404);
     const medioteca=process.env.PZ_R3_PROVE;
     // Unico allegato PDF del dossier in sola lettura.
-    const dossier=chemin==="/prove/personaggi-r5.pdf";
+    const dossier=chemin==="/prove/fondali-r6.pdf";
     if(ext==="pdf"&&(!dossier||!medioteca))return stop(404);
     const prova=medioteca&&chemin.startsWith("/prove/")&&/^\/prove\/[a-z0-9_-]+\.(?:mp4|webm|jpg|webp|html|png|pdf)$/.test(chemin);
     const dir=prova?realpathSync(medioteca!):radice;
@@ -92,7 +92,7 @@ server.on("upgrade",(req,socket,head)=>{
  if(!req.url?.startsWith("/visita/socket.io/")){socket.destroy();return}
  visita.canale.emit("upgrade",req,socket,head);
 });
-server.listen(cloud?3000:4973,cloud?"0.0.0.0":"127.0.0.1",()=>console.info("PZ6 R5 · sala privata pronta"));
+server.listen(cloud?3000:4973,cloud?"0.0.0.0":"127.0.0.1",()=>console.info("PZ6 R6 · sala privata pronta"));
 let chiuso=false;
 async function arresta(){
  if(chiuso)return;
