@@ -27,7 +27,7 @@ export function impronta(radice: string, servizio: string) {
       righe.length !== 1 ||
       righe[0] !== somma(join(world, nome)) + "  " + nome
     )
-      throw Error("R4 · Il modulo " + nome + " non corrisponde al manifesto.");
+      throw Error("R5 · Il modulo " + nome + " non corrisponde al manifesto.");
   }
   const cartella = join(radice, "assets");
   const nomi = readdirSync(cartella)
@@ -41,7 +41,7 @@ export function impronta(radice: string, servizio: string) {
     !nomi.some((n) => n.startsWith("HomeR3-")) ||
     !nomi.some((n) => n.startsWith("VisitaOspite-"))
   )
-    throw Error("R4 · Client di collaudo non trovato.");
+    throw Error("R5 · Client di collaudo non trovato.");
   const manifesto = somma(lista);
   const nucleo = createHash("sha256")
     .update(nomi.map((n) => somma(join(cartella, n))).join("\n"))
