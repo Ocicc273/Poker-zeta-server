@@ -14,7 +14,10 @@ const nomi=[
  ['Violet 09','Ion 17','Nova 27','Solar 05']]
 const ritmo=[1.49,1.21]
 const calcio=prezza({casa:ritmo[0],ospite:ritmo[1],campione:0,affidabilita:0,primaFrazione:null,dati:[]}).filter(q=>/^(F:|P:|G:|R:|[UMO]:T:)/.test(q.id))
-export type EventoPZ=Evento & {tipo:number;corridori?:string[];ordine?:number[];reti?:number[]}
+// La sequenza per il renderer esiste soltanto a mercato chiuso.
+// Non anticipa la classifica o il regolamento delle ricevute.
+export type Diretta={fine:number;ordine?:number[];reti?:number[]}
+export type EventoPZ=Evento & {tipo:number;diretta?:Diretta;corridori?:string[];ordine?:number[];reti?:number[]}
 export function lavagna(e:EventoPZ):Riga[]{
  if(!e.tipo)return calcio
  return e.corridori!.flatMap((nome,i)=>[1,2].map(n=>({nome:nome+(n===1?' · 1°':' · top 2'),gruppo:'Esito',id:'Corsa:'+n+':'+i,quota:4000/n,probabilita:n/4,rimborso:0})))
@@ -44,7 +47,6 @@ export function garaPZ(id:string,t:number,seed:string):EventoPZ|undefined{
  if(t<inizio)return e
  let i=0
  const rand=()=>createHmac('sha256',seed).update(id+'/'+i++).digest().readUInt32LE()/4294967296
- e.verificato=inizio
  if(tipo){
   const v=e.ordine=[0,1,2,3]
   for(let j=3;j>0;j--){const k=Math.floor(rand()*(j+1));[v[j],v[k]]=[v[k],v[j]]}
@@ -54,6 +56,14 @@ export function garaPZ(id:string,t:number,seed:string):EventoPZ|undefined{
   e.gol={id,casa,ospite,inizio,a:reti(ritmo[0]),b:reti(ritmo[1])}
   e.reti=Array.from({length:e.gol.a+e.gol.b},(_,j)=>({s:j<e.gol!.a?0:1,t:rand()})).sort((a,b)=>a.t-b.t).map(r=>r.s)
  }
+ // Il clock è comune alle sale. Non si prolunga entrando tardi o
+ // riavviando il server. Le durate sono quelle del World (replayPz).
+ const fine=inizio+(tipo===1?45600:tipo===2?39600:4350*Math.max(6,e.reti?.length??0))
+ if(t<fine){
+   const {gol,live,ordine,reti,...inCorso}=e
+   return {...inCorso,stato:"In corso",diretta:{fine,ordine,reti}}
+ }
+ e.verificato=fine
  return e
 }
 export function palinsesto(t:number,seed:string){
@@ -74,5 +84,6 @@ export function palinsesto(t:number,seed:string){
    }
    return {nome,squadre:squadre.sort((a,b)=>b.punti-a.punti)}
  })
- return {classifica,eventi:eventi.filter(e=>e.inizio>t-4*periodo)}
+ const scadenza=eventi.reduce((t,e)=>Math.min(t,e.diretta?.fine??Infinity),Infinity)
+ return {classifica,scadenza,eventi:eventi.filter(e=>e.inizio>t-4*periodo)}
 }

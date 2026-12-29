@@ -39,7 +39,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  if(!k.get('vp1-seme'))k.put('vp1-seme',seed)
  let turno=-1,cal:ReturnType<typeof palinsesto>|undefined
  function virtuali(t:number){
-  if(!cal||Math.floor(t/60000)!==turno){cal=palinsesto(t,seed);turno=Math.floor(t/60000)}
+  if(!cal||t>=cal.scadenza||Math.floor(t/60000)!==turno){cal=palinsesto(t,seed);turno=Math.floor(t/60000)}
   return cal
  }
  // Filtra prima della paginazione, incluse le ricevute precedenti alla R3.
