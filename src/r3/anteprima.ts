@@ -24,7 +24,7 @@ const inviaRisorsa=risorseR3(radice);
 const versione=impronta(radice,fileURLToPath(new URL("../../staging/plaza-7.mjs",import.meta.url)));
 const visita=salaOspiti({origine,file:db,tavoli:join(dati,"partite.sqlite")});
 await visita.avvia();
-const tipi:Record<string,string>={js:"text/javascript",mjs:"text/javascript",css:"text/css",html:"text/html",json:"application/json",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",png:"image/png",svg:"image/svg+xml",ico:"image/x-icon",glb:"model/gltf-binary",mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",webm:"video/webm",mp4:"video/mp4",ktx2:"image/ktx2",wasm:"application/wasm",avif:"image/avif",txt:"text/plain",bin:"application/octet-stream",pzm:"application/octet-stream",pzg:"application/octet-stream",pzr:"application/octet-stream",pzs:"application/octet-stream",m4a:"audio/mp4"};
+const tipi:Record<string,string>={pdf:"application/pdf",js:"text/javascript",mjs:"text/javascript",css:"text/css",html:"text/html",json:"application/json",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf",jpg:"image/jpeg",jpeg:"image/jpeg",webp:"image/webp",png:"image/png",svg:"image/svg+xml",ico:"image/x-icon",glb:"model/gltf-binary",mp3:"audio/mpeg",wav:"audio/wav",ogg:"audio/ogg",webm:"video/webm",mp4:"video/mp4",ktx2:"image/ktx2",wasm:"application/wasm",avif:"image/avif",txt:"text/plain",bin:"application/octet-stream",pzm:"application/octet-stream",pzg:"application/octet-stream",pzr:"application/octet-stream",pzs:"application/octet-stream",m4a:"audio/mp4"};
 const server=createServer(async(req,res)=>{
   res.setHeader("X-Robots-Tag","noindex, nofollow, noarchive");
   res.setHeader("Referrer-Policy","no-referrer");
@@ -52,7 +52,10 @@ const server=createServer(async(req,res)=>{
     const ext=extname(chemin).slice(1).toLowerCase();
     if(chemin.includes("\\")||chemin.includes("\0")||chemin.includes("/.")||!Object.hasOwn(tipi,ext))return stop(404);
     const medioteca=process.env.PZ_R3_PROVE;
-    const prova=medioteca&&chemin.startsWith("/prove/")&&/^\/prove\/[a-z0-9_-]+\.(?:mp4|webm|jpg|webp|html|png)$/.test(chemin);
+    // Unico allegato PDF del dossier in sola lettura.
+    const dossier=chemin==="/prove/personaggi-r5.pdf";
+    if(ext==="pdf"&&(!dossier||!medioteca))return stop(404);
+    const prova=medioteca&&chemin.startsWith("/prove/")&&/^\/prove\/[a-z0-9_-]+\.(?:mp4|webm|jpg|webp|html|png|pdf)$/.test(chemin);
     const dir=prova?realpathSync(medioteca!):radice;
     const file=join(dir,prova?chemin.slice(7):chemin);
     if(!existsSync(file)||!realpathSync(file).startsWith(dir+sep)||!statSync(file).isFile())return stop(404);
