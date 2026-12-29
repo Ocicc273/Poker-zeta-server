@@ -4282,6 +4282,8 @@ var Pista = class {
     this.corsa = corsa;
     this.fase = fase;
   }
+  corsa;
+  fase;
   distanza = 0;
   traffico = [];
   prossima = 0;
