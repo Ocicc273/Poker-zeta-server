@@ -37,7 +37,7 @@ var JOURNEY_STOPS = [
   },
   {
     id: "arena-z",
-    name: "Zeta Arena",
+    name: "Arena Zeta",
     country: "PZ World",
     levelStart: 6,
     levelEnd: 10,
@@ -4289,8 +4289,6 @@ var Pista = class {
     this.corsa = corsa;
     this.fase = fase;
   }
-  corsa;
-  fase;
   distanza = 0;
   traffico = [];
   prossima = 0;
@@ -6288,24 +6286,16 @@ var XP_AWARDS2 = {
   scoperta: Math.round(0.14 * M),
   cityCompleted: Math.round(0.1 * M)
 };
-var prologo = (id2) => id2 === "lounge-bar" || id2 === "arena-z";
-var CITTÀ = JOURNEY_STOPS.filter((t) => !t.offMap && !prologo(t.id) && t.id !== "pz-arena");
-var finale = JOURNEY_STOPS.find((t) => t.id === "pz-arena");
-var tappe = [...CITTÀ, ...finale ? [finale] : []].map((t, i, v) => ({
-  ...t,
-  levelStart: Math.max(1, 5 * i),
-  levelEnd: i === v.length - 1 ? 9999 : (i + 1) * 5 - 1
-}));
-var JOURNEY_STOPS2 = [
-  ...JOURNEY_STOPS.filter((t) => prologo(t.id)).map((t) => ({ ...t, levelStart: 1, levelEnd: 0 })),
-  ...tappe
-];
-var MAX = Math.max(9999, 5 * (tappe.length - 1));
+var JOURNEY_STOPS2 = JOURNEY_STOPS;
+var tappe = JOURNEY_STOPS2;
+var CITTÀ = tappe.filter((t) => !t.offMap);
+var MAX = tappe[tappe.length - 1].levelEnd;
 var valido2 = (n) => Number.isInteger(n) && n >= 1 && n <= MAX;
 function posizione2(livello, n = tappe.length) {
-  if (!Number.isSafeInteger(n) || n <= 0 || !valido2(livello)) return null;
-  const indice = Math.min(n - 1, Math.floor(livello / 5));
-  return { indice, prossimo: indice + 1 < n ? 5 * (indice + 1) : null };
+  if (!Number.isSafeInteger(n) || n <= 0 || n > tappe.length || !valido2(livello)) return null;
+  const indice = tappe.findIndex((t) => t.levelStart <= livello && livello <= t.levelEnd);
+  if (indice < 0 || indice >= n) return null;
+  return { indice, prossimo: indice + 1 < n ? tappe[indice + 1].levelStart : null };
 }
 function stopForLevel(livello) {
   const pos = posizione2(livello);
@@ -6346,10 +6336,10 @@ function raccordo(xp) {
   const l = Math.max(nuovo.level, Math.min(MAX, vecchio.level));
   const misura = xpForLevel2(l + 1) - xpForLevel2(l);
   const minimo = xpForLevel2(l) + Math.min(misura - 1, Math.round(vecchio.ratio * misura));
-  return { versione: 9, storico: xp, livello: vecchio.level, credito: Math.max(0, minimo - xp) };
+  return { versione: 11, storico: xp, livello: vecchio.level, credito: Math.max(0, minimo - xp) };
 }
 function attraversate(prima, dopo) {
-  return tappe.filter((t) => t.id !== "pz-arena" && prima <= t.levelEnd && t.levelEnd < dopo);
+  return tappe.filter((t) => t.levelEnd < MAX && prima <= t.levelEnd && t.levelEnd < dopo);
 }
 
 // servizi/plaza/vedute-r9.ts
@@ -6392,6 +6382,23 @@ var vedute = {
   "new-york": ["Empire State", "Subway pigeon"],
   "los-angeles": ["Hollywood", "Director"]
 };
+
+// servizi/plaza/raccordo-r11.ts
+function raccordoTappe(xp, cartolina) {
+  const livello = levelFromXp2(xp);
+  if (livello === 1 && !cartolina) return { origine: null, incremento: 0 };
+  const indice = Math.min(CITTÀ.length, Math.floor(livello / 5));
+  const meta = CITTÀ[indice] ?? JOURNEY_STOPS2[JOURNEY_STOPS2.length - 1];
+  const base = xpForLevel2(Math.max(1, indice * 5));
+  const nuovaBase = xpForLevel2(meta.levelStart);
+  let richiesti = nuovaBase + (xp - base);
+  if (meta.levelEnd < MAX) {
+    const prima = xpForLevel2((indice + 1) * 5) - base;
+    const dopo = xpForLevel2(meta.levelEnd + 1) - nuovaBase;
+    richiesti = nuovaBase + Math.min(dopo - 1, Math.ceil((xp - base) * dopo / prima));
+  }
+  return { origine: meta.id, incremento: Math.max(0, richiesti - xp) };
+}
 
 // servizi/plaza/officina-r9.ts
 var esercizi = [
@@ -6610,13 +6617,21 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     CREATE TABLE IF NOT EXISTS r9_raccordo(
       utente TEXT PRIMARY KEY, versione INTEGER NOT NULL, storico INTEGER NOT NULL,
       livello INTEGER NOT NULL, credito INTEGER NOT NULL CHECK(credito>=0)) STRICT;
+    CREATE TABLE IF NOT EXISTS r11_percorso(
+      utente TEXT PRIMARY KEY, partenza INTEGER NOT NULL, origine TEXT,
+      incremento INTEGER NOT NULL CHECK(incremento>=0)) STRICT;
     CREATE TABLE IF NOT EXISTS r9_prove(
       utente TEXT NOT NULL, prova TEXT NOT NULL, istante INTEGER NOT NULL,
       PRIMARY KEY(utente,prova)) STRICT;
     CREATE INDEX IF NOT EXISTS r3_settimana ON r3_tracce(utente,settimana,tipo);
   `);
   const somma = db.prepare("SELECT coalesce(sum(punti),0) as totale FROM r3_xp WHERE utente=?");
-  const credito = db.prepare("SELECT credito FROM r9_raccordo WHERE utente=?");
+  const credito = db.prepare(`
+    SELECT r.credito,r.versione,p.incremento FROM r9_raccordo r
+    LEFT JOIN r11_percorso p USING(utente) WHERE r.utente=?
+  `);
+  const accordo = db.prepare("INSERT OR IGNORE INTO r11_percorso VALUES(?,?,?,?)");
+  const inCorso = db.prepare("SELECT 1 FROM r3_tracce WHERE utente=? AND tipo='luogo' LIMIT 1");
   const migra = db.prepare("INSERT OR IGNORE INTO r9_raccordo VALUES(?,?,?,?,?)");
   const pratiche = db.prepare("SELECT prova FROM r9_prove WHERE utente=?");
   const completa = db.prepare("INSERT OR IGNORE INTO r9_prove VALUES(?,?,?)");
@@ -6630,7 +6645,13 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
       migra.run(u, inizio.versione, storico, inizio.livello, inizio.credito);
       r2 = credito.get(u);
     }
-    const delta2 = Number(r2.credito);
+    if (r2.versione === 9 && r2.incremento === null) {
+      const partenza = storico + Number(r2.credito);
+      const correzione = raccordoTappe(partenza, !!inCorso.get(u));
+      accordo.run(u, partenza, correzione.origine, correzione.incremento);
+      r2 = credito.get(u);
+    }
+    const delta2 = Number(r2.credito) + Number(r2.incremento ?? 0);
     return { storico, credito: delta2, xp: storico + delta2 };
   }
   const leggiXP = (u) => datiXP(u).xp;
@@ -6640,8 +6661,9 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     const base = leggiXP(u);
     if (!accredita.run(u, id2, t, valore, arena).changes) return false;
     const passate = attraversate(levelFromXp2(base), levelFromXp2(base + valore));
-    for (const tappa of passate)
-      accredita.run(u, "r9/fine/" + tappa.id, t, XP_AWARDS2.cityCompleted, null);
+    for (const tappa of passate) {
+      if (!tappa.offMap) accredita.run(u, "r9/fine/" + tappa.id, t, XP_AWARDS2.cityCompleted, null);
+    }
     return true;
   }
   const accaduto = db.prepare("INSERT OR IGNORE INTO r3_tracce VALUES(?,?,?,?,?)");
