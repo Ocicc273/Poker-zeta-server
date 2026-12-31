@@ -38,3 +38,7 @@ Ramo `claude/awesome-gauss-5cc2ha` di Poker-Zeta, da `5d76da40`. Riguarda `nodo.
 - Partita completa dal telefono e fra due account reali.
 - Archivio Render di prova in scadenza il 25 gennaio 2027 (vedi `docs/PROVA_7.md`).
 - Seconda priorità (revisione generale) non iniziata. Backup XP non uniti.
+
+## R12.1 · Riavvio della sala di prova
+
+Il 31 dicembre, al risveglio dopo la pausa del piano gratuito, la sala si fermava in ciclo con `Rilettura archivio fallita`. `postgres7.ts` confrontava la copia salvata con i file correnti: una scrittura dei tavoli ripresi durante l'attesa della rete bastava a far fallire l'avvio. Il confronto usa ora i byte inviati. Una copia realmente diversa blocca ancora l'avvio. Entrambi i casi sono in `src/tests/avvio-archivio7.test.ts`.
