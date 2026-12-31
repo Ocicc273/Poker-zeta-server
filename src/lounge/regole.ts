@@ -38,7 +38,7 @@ export const arene = [
 export const numeri: readonly Postazione[] = [1, 2, 3, 4, 5, 6, 7];
 // Una sala per tappa, variante e bui. Stesse regole per chiunque arrivi:
 // il client sceglie soltanto tappa, variante, livello e quante fiches portare.
-export const salaViaggio = Object.freeze({ holdem: 5, omaha: 7, posti: 6, automatici: 4, massimo: 24 });
+export const salaViaggio = Object.freeze({ nome: 'Tavolo della tappa', holdem: 5, omaha: 7, posti: 6, automatici: 4, massimo: 24 });
 export const durataInvito = 120_000;
 // Un ambiente per banco fisico, fuori dalle destinazioni e dalle soglie XP.
 export const banchi = Object.freeze({
@@ -132,6 +132,8 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
     const l = stakeLevelByNumber(x.livello);
     verifica(
       l &&
+        // Sala pubblica: il titolo non è un testo libero di chi arriva per primo.
+        x.nome === salaViaggio.nome &&
         x.modo === 'ring' &&
         x.valuta === 'fiches' &&
         !x.privata &&

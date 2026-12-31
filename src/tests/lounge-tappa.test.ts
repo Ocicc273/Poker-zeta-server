@@ -16,7 +16,7 @@ const { soloInvitati: _i, ...comuni } = base;
 const tappa = (patch: Partial<Regole> = {}): Regole => ({
   ...comuni,
   numero: 5,
-  nome: 'Tappa di prova',
+  nome: 'Tavolo della tappa',
   privata: false,
   viaggio: true,
   bot: 4,
@@ -90,7 +90,7 @@ test('Tappa · regole fisse del server, tutte le tappe ammesse, nessun saldo', (
   assert(ok(tappa({ variante: 'omaha', numero: 7 })));
   assert.throws(() => regole(tappa(), true, false, true));
   for (const patch of [
-    { arena: 'inventata' }, { arena: 'constructor' }, { privata: true }, { posti: 8 }, { bot: 5 }, { bot: 1 },
+    { nome: 'Nome libero' }, { arena: 'inventata' }, { arena: 'constructor' }, { privata: true }, { posti: 8 }, { bot: 5 }, { bot: 1 },
     { numero: 1 }, { variante: 'omaha' }, { minimo: 3000 }, { massimo: 9000 }, { rientro: false },
     { modo: 'sng' }, { valuta: 'z_coins' }, { secondi: 10 }, { ante: 10 },
   ])
