@@ -129,7 +129,17 @@ export function buildPots(contributions: readonly Contribution[]): Pot[] {
     // Un pot senza aventi diritto non può esistere in una mano
     // valida: significherebbe che tutti i contributori hanno
     // foldato, e allora la mano sarebbe già finita.
-    if (potAmount > 0 && eligible.length > 0) {
+    const ultimo = pots[pots.length - 1];
+    if (
+      potAmount > 0 &&
+      ultimo &&
+      contributors.length > 1 &&
+      eligible.length === ultimo.eligiblePlayers.length
+    ) {
+      // Le fiches di chi ha passato non aprono un piatto a parte. Se chi
+      // può vincere è lo stesso, il piatto è uno e anche la fiche dispari.
+      ultimo.amount += potAmount;
+    } else if (potAmount > 0 && eligible.length > 0) {
       pots.push({
         ...(contributors.length === 1 ? { uncalled: true as const } : {}),
         amount: potAmount,

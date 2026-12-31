@@ -15,6 +15,7 @@ import './bot.test.js';
 import './table-config.test.js';
 import './twister.test.js';
 import './pot.test.js';
+import './motore-regole.test.js';
 import './showdown.test.js';
 import './showdown-result.test.js';
 import './showdown-socket.test.js';

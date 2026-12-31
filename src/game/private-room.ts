@@ -1,3 +1,4 @@
+import { runOutForcedAllIn } from '../engine/hand-state.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Stanza privata fra amici
@@ -433,7 +434,10 @@ export class PrivateRoom {
       return;
     }
 
-    this.broadcast();
+    const avvio = runOutForcedAllIn(this.state);
+    if (avvio === this.state) this.broadcast();
+    // I bui possono esaurire l'ultimo stack in gioco: nessuna azione da attendere.
+    else this.registra(avvio);
   }
 
   /* ── Azioni ────────────────────────────────────────────── */
@@ -485,6 +489,10 @@ export class PrivateRoom {
       this.folded.add(playerId);
     }
 
+    this.registra(next);
+  }
+
+  private registra(next: HandState): void {
     // Il rake si trattiene PRIMA che gli stack finiscano nei posti.
     if (isHandComplete(next)) {
       next = this.trattieniRake(next);

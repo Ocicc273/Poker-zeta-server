@@ -1,3 +1,4 @@
+import { runOutForcedAllIn } from '../engine/hand-state.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Stanza di gioco autoritativa
@@ -356,7 +357,8 @@ export class Room {
       return;
     }
 
-    this.broadcast();
+    // I bui possono esaurire l'ultimo stack in gioco: nessuna azione da attendere.
+    this.registra(runOutForcedAllIn(this.state));
     this.scheduleBotTurn();
   }
 
@@ -413,6 +415,10 @@ export class Room {
       this.folded.add(playerId);
     }
 
+    this.registra(next);
+  }
+
+  private registra(next: HandState): void {
     // Il rake si trattiene PRIMA che gli stack finiscano in
     // this.stacks: quello che il giocatore porta alla mano
     // successiva, e poi nel wallet, è già netto.

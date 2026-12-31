@@ -385,7 +385,7 @@ export class TwisterRoom {
       this.registra(runOutForcedAllIn(this.state));
       return;
     }
-    this.broadcast();
+    this.registra(runOutForcedAllIn(this.state));
     this.scheduleBotTurn();
   }
 
@@ -449,7 +449,8 @@ export class TwisterRoom {
 
       // Chi è appena finito a zero esce, e l'ordine di uscita è la
       // classifica letta al rovescio.
-      for (const p of next.players) {
+      // Due uscite nella stessa mano: resta davanti chi l'aveva iniziata con più fiches.
+      for (const p of [...next.players].sort((a, b) => a.committedTotal - b.committedTotal)) {
         if ((this.chips.get(p.playerId) ?? 0) <= 0 && !this.eliminati.includes(p.playerId)) {
           this.eliminati.push(p.playerId);
           this.annuncia(`${this.names.get(p.playerId) ?? p.playerId} è fuori`);
