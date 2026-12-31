@@ -55,7 +55,7 @@ const server=createServer(async(req,res)=>{
     // Unico allegato PDF del dossier in sola lettura.
     const dossier=chemin==="/prove/fondali-r6.pdf";
     if(ext==="pdf"&&(!dossier||!medioteca))return stop(404);
-    const prova=medioteca&&chemin.startsWith("/prove/")&&/^\/prove\/[a-z0-9_-]+\.(?:mp4|webm|jpg|webp|html|png|pdf)$/.test(chemin);
+    const prova=medioteca&&chemin.startsWith("/prove/")&&/^\/prove\/[a-z0-9_-]+\.(?:mp4|webm|jpg|webp|html|png|pdf|mp3)$/.test(chemin);
     const dir=prova?realpathSync(medioteca!):radice;
     const file=join(dir,prova?chemin.slice(7):chemin);
     if(!existsSync(file)||!realpathSync(file).startsWith(dir+sep)||!statSync(file).isFile())return stop(404);

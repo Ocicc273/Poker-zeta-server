@@ -24,7 +24,7 @@ export function risorseR3(radice: string) {
     // identità la stessa impronta debole rappresenta il modulo originale.
     const c = /^([a-f0-9]{64})  ((?:scenes\/|plans\/)?[\w-]+\.(?:js|css|json))$/.exec(riga);
     if (c) moduli.set("/pz6/" + c[2], '"' + c[1] + '"');
-    const m = /^([a-f0-9]{64})  (.+\.(?:bin|pzs|pzm|pzg|pzr))$/.exec(riga);
+    const m = /^([a-f0-9]{64})  (.+\.(?:bin|pzs|pzm|pzg|pzr)|models\/arenas\/journey\/[\w-]+\/soundscape\.mp3)$/.exec(riga);
     if (m) etichette.set("/pz6/" + m[2], '"' + m[1] + '"');
   }
   // mappa chiusa dai realpath dei file di codice, non dalle query del client
@@ -48,7 +48,18 @@ export function risorseR3(radice: string) {
     file: string, dimensione: number) => {
     // Solo GET/HEAD statiche, già verificate dal server. Per Range conservare
     // il percorso originario in byte della rappresentazione di identità.
-    if (req.headers.range) return false;
+    if (req.headers.range) {
+      // Il lettore HTML può riaprire da un byte intermedio. Anche lì deve
+      // rivalidare la traccia con il manifesto della build effettivamente aperta.
+      const audio = percorso.endsWith("/soundscape.mp3") ? etichette.get(percorso) : null;
+      if (audio) {
+        res.setHeader("ETag", audio);
+        res.setHeader("Cache-Control", "private, no-cache");
+        if (req.headers["if-range"] && req.headers["if-range"] !== audio)
+          delete req.headers.range;
+      }
+      return false;
+    }
     const modulo = (/^\/pz6\/(?:scenes|plans)\//.test(percorso) ||
       /[?&]v=pz6-r11(?:-[\w-]+)?(?:&|$)/.test(req.url ?? "")) ? moduli.get(percorso) : undefined;
     if (modulo) res.setHeader("Vary", "Accept-Encoding");

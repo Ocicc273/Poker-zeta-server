@@ -18,7 +18,7 @@ test("R3 · Brotli solo sul codice statico richiesto, sempre separato dai dati d
   try {
     mkdirSync(join(r,"pz6"));
     writeFileSync(file,contenuto);
-    writeFileSync(join(r,"pz6/SHA256SUMS.txt"),codice+"  corpo.bin\n"+codice+"  main.js\n");
+    writeFileSync(join(r,"pz6/SHA256SUMS.txt"),codice+"  corpo.bin\n"+codice+"  main.js\n"+codice+"  models/arenas/journey/macao/soundscape.mp3\n");
     const invia = risorseR3(r);
     async function esegui(url:string, headers:Record<string,string>, metodo="GET") {
       const req = new IncomingMessage(new Socket());
@@ -49,6 +49,18 @@ test("R3 · Brotli solo sul codice statico richiesto, sempre separato dai dati d
     assert.ok(!(await esegui("/visita/ospite.json",accetto)).inviato);
     const header = (x:string)=>({"if-none-match":x});
     assert.ok(!(await esegui("/pz6/main.js",header("*"))).inviato);
+    const piazza = "/pz6/models/arenas/journey/macao/soundscape.mp3";
+    const registrazione = await esegui(piazza, accetto);
+    const impronta = '"'+codice+'"';
+    assert.equal(registrazione.res.getHeader("ETag"),impronta);
+    assert.equal(registrazione.res.getHeader("Cache-Control"),"private, no-cache");
+    assert.equal((await esegui(piazza,header(impronta))).res.statusCode,304);
+    const vecchio = {range:"bytes=150-","if-range":'"r10"'};
+    assert.equal((await esegui(piazza,vecchio)).res.getHeader("ETag"),impronta);
+    assert.equal(vecchio.range,undefined);
+    const valido = {range:"bytes=150-","if-range":impronta};
+    assert.equal((await esegui(piazza,valido)).res.getHeader("Cache-Control"),"private, no-cache");
+    assert.equal(valido.range,"bytes=150-");
     const r11 = "/pz6/main.js?v=pz6-r11";
     const prima = await esegui(r11, accetto);
     const tag = 'W/"'+codice+'"';
