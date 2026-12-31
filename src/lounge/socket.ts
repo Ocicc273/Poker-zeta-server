@@ -121,7 +121,7 @@ export class CanaleLounge {
     let b = quadri.get(chiave);
     if (!b) {
       const elenco = this.sala.elenco(utente);
-      b = { elenco, firma: JSON.stringify(elenco.tavoli) };
+      b = { elenco, firma: JSON.stringify([elenco.tavoli, elenco.viaggio]) };
       quadri.set(chiave, b);
     }
     return b;
@@ -132,10 +132,14 @@ export class CanaleLounge {
       u.elenco = firma;
       u.socket.emit(comandi.elenco, elenco);
     }
-    const mio = elenco.tavoli.find((t) => t.mio)?.sala;
+    const sede = this.sala.partita(u.io.id);
+    const mio = elenco.tavoli.find((t) => t.mio)?.sala ?? elenco.viaggio?.find((s) => s.id === sede);
     if (
       mio ||
-      !elenco.tavoli.some((t) => t.sala?.id === u.osserva || t.altre?.some((a) => a.id === u.osserva))
+      !(
+        elenco.viaggio?.some((s) => s.id === u.osserva) ||
+        elenco.tavoli.some((t) => t.sala?.id === u.osserva || t.altre?.some((a) => a.id === u.osserva))
+      )
     )
       u.osserva = undefined;
     if (mio || u.osserva) u.proposta = undefined;
@@ -209,7 +213,7 @@ export class CanaleLounge {
         verifica(!attivo());
         this.passanti.add(socket);
         const b = this.sala.elenco('');
-        this.pubblicata = JSON.stringify(b.tavoli);
+        this.pubblicata = JSON.stringify([b.tavoli, b.viaggio]);
         socket.emit(comandi.elenco, b);
       },
       true,

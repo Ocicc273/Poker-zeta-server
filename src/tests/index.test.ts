@@ -35,6 +35,7 @@ import './lounge-dati.test.js';
 import './gesti.test.js';
 import './lounge-ripresa.test.js';
 import './lounge-parallele.test.js';
+import './lounge-tappa.test.js';
 import './lounge-inviti.test.js';
 import './lounge-circuito.test.js';
 import './server-rientro.test.js';

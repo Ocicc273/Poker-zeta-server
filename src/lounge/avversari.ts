@@ -1,7 +1,7 @@
 import { currentPotTotal, decideBotAction, getAvailableActions, type HandState } from '../engine/index.js';
 import { BOTS } from '../game/bot-config.js';
 import type { Movimento, Stato } from './partita.js';
-import { verifica } from './regole.js';
+import { salaViaggio, verifica } from './regole.js';
 
 // Identità temporanee per singola partita. Mai account, inviti, token o fondi.
 export const riservato = (id: string | null | undefined) =>
@@ -12,12 +12,17 @@ const identifica = (s: Stato, posto: number) => `lz-bot:${s.id}:${posto}`;
 // o fiches in gioco. Nessuna prenotazione nei tavoli a saldo o nei tornei.
 export const inSala = (s: Stato) => s.coda?.length ? [...s.posti, ...s.coda] : s.posti;
 export const sostituibili = (s: Stato) =>
-  s.regole.bot && s.regole.valuta === 'fiches' && s.regole.modo === 'ring' && s.regole.privata
+  s.regole.bot && s.regole.valuta === 'fiches' && s.regole.modo === 'ring' && (s.regole.privata || s.regole.viaggio)
     ? s.posti.filter(p => p.bot && !s.coda?.some(c => c.posto === p.posto))
     : [];
 
 export function aggiungiBot(s: Stato, importo: number, movimenti: Movimento[]) {
+  const viaggio = s.regole.viaggio;
   for (const b of BOTS.slice(0, s.regole.bot ?? 0)) {
+    // In viaggio si completa la sala tra due mani, lasciando sempre
+    // una sedia libera a chi arriva. Mai due occupanti nello stesso posto.
+    if (viaggio && (s.posti.length > salaViaggio.automatici || s.posti.some(p => p.posto === b.seat)))
+      continue;
     const id = identifica(s, b.seat);
     const {minimo,massimo}=s.regole;
     const stack=s.regole.modo==="ring"&&massimo>minimo
@@ -42,7 +47,7 @@ export function verificaBot(s: Stato) {
   verifica(!riservato(s.host));
   if (n)
     verifica(
-      s.regole.valuta === 'fiches' && s.regole.modo === 'ring' && s.regole.privata && s.regole.numero === 4,
+      s.regole.valuta === 'fiches' && s.regole.modo === 'ring' && (s.regole.viaggio || (s.regole.privata && s.regole.numero === 4)),
     );
   for (const p of s.posti) {
     if (p.bot === undefined) verifica(!riservato(p.id));

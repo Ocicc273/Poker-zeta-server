@@ -60,6 +60,8 @@ export function nuovoCodice() {
 }
 export const durataPosto = 120_000;
 const pausa = 6000;
+// Il tempo per vedere la sala prima della prima mano di una tappa.
+const accoglienza = 3500;
 export function tavolo(
   io: Persona,
   r: Regole,
@@ -118,6 +120,7 @@ export function sintesi(s: Stato, ora: number): Sintesi {
           ? 'attesa'
           : 'preparazione',
     presenti: s.posti.length,
+    ...(s.regole.bot && { persone: inSala(s).filter((p) => !p.bot).length }),
     ...(s.regole.bot && { cpuDisponibili: sostituibili(s).length }),
     pronti: pronti(s).length,
     sb,
@@ -206,8 +209,8 @@ export function controlla(s: Stato, prima: number, movimenti: Movimento[]) {
   verificaInviti(s);
   verificaBot(s);
   if (s.coda) {
-    const {privata, modo, valuta, bot, minimo, massimo} = s.regole;
-    verifica(privata && modo === 'ring' && valuta === 'fiches' && bot && inGioco(s));
+    const {privata, viaggio, modo, valuta, bot, minimo, massimo} = s.regole;
+    verifica((privata || viaggio) && modo === 'ring' && valuta === 'fiches' && bot && inGioco(s));
     verifica(new Set(inSala(s).map(p=>p.id)).size === inSala(s).length);
     verifica(new Set(s.coda.map(p=>p.posto)).size === s.coda.length);
     for(const c of s.coda) verifica(!c.uscita && !c.bot && !riservato(c.id) &&
@@ -338,6 +341,7 @@ function libera(s: Stato, movimenti: Movimento[], ora: number) {
     const persone = s.posti.filter((p) => !p.bot);
     s.host = (persone.find((p) => p.assente === null) ?? persone[0]!).id;
   }
+  if (s.regole.viaggio && s.inizio === null && sufficienti(s) && !s.prossimo) s.prossimo = ora + accoglienza;
   if (s.regole.modo === 'ring' && s.inizio !== null && sufficienti(s) && !s.prossimo)
     s.prossimo = ora + attesa(s);
   if (s.posti.length === 0) s.prossimo = null;
@@ -348,7 +352,7 @@ export function presente(s: Stato, id: string, connesso: boolean, ora: number) {
   if (connesso) p.assente = null;
   else {
     p.assente ??= ora;
-    if (s.inizio === null) p.pronto = false;
+    if (s.inizio === null && !s.regole.viaggio) p.pronto = false;
   }
   if (
     connesso &&
@@ -395,6 +399,10 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
         s.posti.splice(s.posti.indexOf(p), 1);
         movimenti.push({ id: p.id, delta: 0, motivo: 'uscita' });
       }
+      // Solo nelle tappe, le sedie rimaste vuote tornano all'IA con uno
+      // stack di prova proprio e registrato. Le persone hanno la precedenza.
+      if (r.viaggio && s.posti.some((p) => !p.bot && !p.uscita && p.assente === null))
+        aggiungiBot(s, r.minimo, movimenti);
       if (sufficienti(s)) distribuisci(s, ora);
     }
   } else if (io) {
@@ -426,7 +434,8 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
         ...(io.tenuta && { tenuta: io.tenuta }),
         posto,
         stack: q.importo,
-        pronto: false,
+        // Confermare il buy-in di una tappa equivale a sedersi pronti.
+        pronto: !!r.viaggio,
         assente: null,
         uscita: false,
         riserva: r.banca,
@@ -471,7 +480,7 @@ export function transizione(s: Stato, io: Persona | null, q: Richiesta | null, o
             'Rientro non disponibile.',
           );
           p.stack = q.importo;
-          p.pronto = false;
+          p.pronto = !!r.viaggio;
           movimenti.push({ id: p.id, delta: -q.importo, motivo: 'rientro' });
           break;
         case 'tempo':

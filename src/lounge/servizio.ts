@@ -1,11 +1,11 @@
 import { BOT_THINK_MS } from '../game/bot-config.js';
-import { riservato, inSala } from './avversari.js';
+import { riservato, inSala, sostituibili } from './avversari.js';
 import { soglie } from '../journey/tappe.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
 import { autorizzato } from './inviti.js';
 import { SeatGate } from '../game/seat-gate.js';
-import { banchi, catalogo, numeri, regole, verifica, Avviso, campi } from './regole.js';
+import { banchi, catalogo, numeri, regole, salaViaggio, verifica, Avviso, campi } from './regole.js';
 import {
   type Movimento,
   type Persona,
@@ -20,7 +20,7 @@ import {
   controlla,
   totale,
 } from './partita.js';
-import type { Board, MioPosto, Postazione, Richiesta, Sonda, Riscontro } from './protocol.js';
+import type { Board, MioPosto, Postazione, Regole, Richiesta, Sonda, Riscontro } from './protocol.js';
 
 /** La persistenza non si affida a importi o identità provenienti dal browser. */
 export type Scrittura = {
@@ -128,7 +128,7 @@ export class Lounge {
           ![...this.banchi.values()].some((t) => t.codice === s.codice),
       );
       verifica(
-        this.gruppi(s.regole.numero).length < this.contemporanee,
+        this.libero(s.regole),
         'Prima di ridurre il limite, chiudere le altre partite in corso.',
       );
       verifica(s.posti.length && inSala(s).every((p) => !this.ha(p.id)));
@@ -161,6 +161,25 @@ export class Lounge {
   }
   private gruppi(n: Postazione) {
     return [...this.banchi.values()].filter((s) => s.regole.numero === n);
+  }
+  /** Le tappe hanno una capienza propria e non consumano i posti della Lounge. */
+  private libero(r: Regole) {
+    return (
+      this.gruppi(r.numero).filter((s) => !!s.regole.viaggio === !!r.viaggio).length <
+      (r.viaggio ? salaViaggio.massimo : this.contemporanee)
+    );
+  }
+  /** La sala già aperta per la stessa tappa, variante e bui, se ha ancora una sedia. */
+  private tappaAperta(r: Regole) {
+    return this.gruppi(r.numero)
+      .filter(
+        (s) =>
+          s.regole.viaggio &&
+          s.regole.arena === r.arena &&
+          s.regole.livello === r.livello &&
+          (s.posti.length < s.regole.posti || sostituibili(s).length > 0),
+      )
+      .sort((a, b) => sintesi(b, 0).persone! - sintesi(a, 0).persone!)[0];
   }
   partita(io: string) {
     return this.mio(io)?.id ?? '';
@@ -209,7 +228,7 @@ export class Lounge {
           : {}),
       },
       tavoli: (this.archivio.monete ? numeri.slice(0,4) : numeri).map((numero) => {
-        const gruppi = this.gruppi(numero);
+        const gruppi = this.gruppi(numero).filter((s) => !s.regole.viaggio);
         if (!gruppi.length) return { numero };
         const proprio = gruppi.find((s) => inSala(s).some((p) => p.id === io));
         const pubbliche = gruppi.filter((s) => !s.regole.privata && s !== proprio);
@@ -228,6 +247,13 @@ export class Lounge {
           ...(altre.length ? { altre } : {}),
         };
       }),
+      ...(this.archivio.monete
+        ? {}
+        : {
+            viaggio: [...this.banchi.values()]
+              .filter((s) => s.regole.viaggio)
+              .map((s) => sintesi(s, this.ora())),
+          }),
     };
   }
   // Solo per una connessione che ha già verificato il codice e il permesso.
@@ -387,12 +413,19 @@ export class Lounge {
         if (registrata) return registrata;
         verifica(this.pronta() && attivo() && !this.sospese.has(numero), 'Riconnessione al tavolo in corso.');
         if (ingresso) verifica(!this.ha(io.id), 'Chiudi il tavolo attuale prima di entrare.');
-        const base = nuovo ? undefined : this.perId(q.id);
+        // Due arrivi contemporanei nella stessa tappa trovano la stessa sala.
+        // La coda del numero rende unica la scelta fra sedersi e aprire.
+        const aperta = q.tipo === 'crea' && q.regole.viaggio ? this.tappaAperta(q.regole) : undefined;
+        const base = aperta ?? (q.tipo === 'crea' ? undefined : this.perId(q.id));
+        const comando: Richiesta =
+          aperta && q.tipo === 'crea'
+            ? { tipo: 'siedi', richiesta: q.richiesta, id: aperta.id, importo: q.importo }
+            : q;
         verifica(
-          nuovo ? this.gruppi(numero).length < this.contemporanee : base?.regole.numero === numero,
+          q.tipo === 'crea' && !aperta ? this.libero(q.regole) : base?.regole.numero === numero,
           'Disponibilità cambiata. Controlla la sala.',
         );
-        const s = nuovo
+        const s = q.tipo === 'crea' && !aperta
           ? tavolo(
               io,
               q.regole,
@@ -402,7 +435,7 @@ export class Lounge {
               this.opzioni.automatici,
             )
           : structuredClone(base!);
-        const movimenti = transizione(s, io, q, this.ora());
+        const movimenti = transizione(s, io, comando, this.ora());
         s.revisione++;
         return this.salva({ stato: s, autore: io.id, impronta, movimenti, operazione: q.richiesta });
       });

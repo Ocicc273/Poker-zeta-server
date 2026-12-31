@@ -29,6 +29,9 @@ export type Regole = {
   privata: boolean;
   soloInvitati?: true;
   bot?: number;
+  // Sala pubblica di una tappa Journey. I posti liberi possono ospitare
+  // avversari automatici, dichiarati nei dettagli del tavolo.
+  viaggio?: true;
   posti: number;
   variante: 'holdem' | 'omaha';
   modo: Modalita;
@@ -68,6 +71,8 @@ export type Sintesi = {
   regole: Regole;
   stato: 'preparazione' | 'attesa' | 'partita' | 'fine';
   presenti: number;
+  // Composizione dichiarata. L'IA non entra mai nel conteggio delle persone.
+  persone?: number;
   sb: number;
   bb: number;
   livello: number;
@@ -103,7 +108,8 @@ export type MioPosto = Pick<Regole, 'numero' | 'nome' | 'arena' | 'privata' | 'm
     collegato: boolean;
     inUscita: boolean;
   };
-export type Board = { tavoli: Banco[]; catalogo: Catalogo };
+// Le sale delle tappe restano distinte dalle postazioni di Lounge e Amici.
+export type Board = { tavoli: Banco[]; catalogo: Catalogo; viaggio?: Sintesi[] };
 // Il riscontro non accetta un'identità o l'ID del tavolo. La ricevuta può
 // confermare soltanto un comando dell'utente già autenticato sul canale.
 export type Sonda = { revisione: number | null; operazione?: string };

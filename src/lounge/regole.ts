@@ -36,6 +36,9 @@ export const arene = [
   'tokyo',
 ] as const;
 export const numeri: readonly Postazione[] = [1, 2, 3, 4, 5, 6, 7];
+// Una sala per tappa, variante e bui. Stesse regole per chiunque arrivi:
+// il client sceglie soltanto tappa, variante, livello e quante fiches portare.
+export const salaViaggio = Object.freeze({ holdem: 5, omaha: 7, posti: 6, automatici: 4, massimo: 24 });
 export const durataInvito = 120_000;
 // Un ambiente per banco fisico, fuori dalle destinazioni e dalle soglie XP.
 export const banchi = Object.freeze({
@@ -83,9 +86,10 @@ export function campi(x: unknown, nomi: string) {
 export function regole(x: Regole, monete: boolean, livelli = false, automatici = false): Regole {
   campi(
     x,
-    'numero nome privata soloInvitati posti variante modo valuta livello minimo massimo ante secondi banca rientro arena bot',
+    'numero nome privata soloInvitati posti variante modo valuta livello minimo massimo ante secondi banca rientro arena bot viaggio',
   );
   const c = catalogo(monete, livelli, automatici);
+  verifica(x.viaggio === undefined || (x.viaggio === true && !monete && Object.hasOwn(soglie, x.arena)));
   verifica(
     x.soloInvitati === undefined ||
       (x.soloInvitati === true && x.privata === true && x.valuta === 'fiches' && !!c.secondiInvito),
@@ -101,7 +105,7 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
   verifica(
     numeri.includes(x.numero) && (!monete || x.numero<=4) &&
       intero(x.posti, 2, MAX_SEATS_PRIVATE) &&
-      (c.arene.includes(x.arena) || (!!c.banchi && x.arena === c.banchi[x.numero])),
+      (x.viaggio || c.arene.includes(x.arena) || (!!c.banchi && x.arena === c.banchi[x.numero])),
   );
   verifica([x.privata, x.rientro, x.banca].every((v) => typeof v === 'boolean'));
   verifica(['holdem', 'omaha'].includes(x.variante) && ['ring', 'sng', 'torneo'].includes(x.modo));
@@ -118,13 +122,30 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
   if (x.bot !== undefined)
     verifica(
       !!c.massimoBot &&
-        x.numero === 4 &&
-        x.privata &&
+        (x.viaggio ? x.bot === salaViaggio.automatici : x.numero === 4 && x.privata) &&
         x.valuta === 'fiches' &&
         x.modo === 'ring' &&
         intero(x.bot, 1, Math.min(x.posti - 1, c.massimoBot)),
       'I bot sono disponibili solo nei Ring Game privati di allenamento.',
     );
+  if (x.viaggio) {
+    const l = stakeLevelByNumber(x.livello);
+    verifica(
+      l &&
+        x.modo === 'ring' &&
+        x.valuta === 'fiches' &&
+        !x.privata &&
+        x.posti === salaViaggio.posti &&
+        x.numero === salaViaggio[x.variante] &&
+        x.minimo === l.minBuyIn &&
+        x.massimo === l.maxBuyIn &&
+        x.ante === 0 &&
+        x.secondi === 20 &&
+        x.banca &&
+        x.rientro,
+      'Le sale Journey usano regole uguali per tutti.',
+    );
+  }
   if (x.modo === 'ring') {
     const scala = stakeLevelByNumber(x.livello);
     verifica(
