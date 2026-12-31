@@ -70,12 +70,14 @@ var nomiModelli = {
   bouncer: "Krauss",
   butler: "Beaumont",
   centurion: "Cassio",
-  "pink-panther": "Hoopz",
   zico: "Ziko",
   slayz: "Slayz",
   goblin: "Vex",
   purple: "Zun Zun"
 };
+function modelloRitirato(id2) {
+  return typeof id2 === "string" && id2.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id2.trim());
+}
 
 // src/lib/journey.ts
 var JOURNEY_STOPS = [
@@ -902,7 +904,6 @@ var nomi = {
   zayra: "Zayra",
   "don-kong": "Don Kong",
   "black-jackal": "Black Jackal",
-  "pink-panther": nomiModelli["pink-panther"],
   tricky: "Tricky",
   "jack-frost": "Jack Frost",
   "tutank-z": "Tutank Z",
@@ -1001,6 +1002,10 @@ function inventarioAlLivello(level, grants = {}, acquired = []) {
 function inventory(xp, grants, purchased = []) {
   if (!Number.isSafeInteger(xp) || xp < 0) throw new RangeError("XP non validi");
   return inventarioAlLivello(levelFromXp(xp), grants, purchased);
+}
+function equipped(value, owned) {
+  const id2 = modelloRitirato(value) ? "giarack" : idPersonaggio(value);
+  return isModel(id2) && owned.includes(id2) ? id2 : null;
 }
 
 // src/features/residence/listino.ts
@@ -2510,8 +2515,7 @@ function guardaroba(db) {
   return (alias, disponibili, richiesta2) => {
     const attuale = leggi.get(alias);
     const versione2 = Number(attuale?.versione ?? 0);
-    const codice2 = idPersonaggio(attuale?.modello);
-    const modello = isModel(codice2) && disponibili.includes(codice2) ? codice2 : null;
+    const modello = equipped(attuale?.modello, disponibili);
     if (richiesta2 === null) return { versione: versione2, modello };
     if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
     const r2 = richiesta2;
@@ -6872,7 +6876,9 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
   }
   const pilota = db.prepare("SELECT modello FROM r3_pilota WHERE utente=?");
   function modello(u) {
-    const m = idPersonaggio(pilota.get(u)?.modello);
+    const scelta = pilota.get(u)?.modello;
+    if (modelloRitirato(scelta)) return modelliIniziali[0];
+    const m = idPersonaggio(scelta);
     if (isModel(m) && !isSpecial(m)) return m;
     return credito.get(u)?.versione === 9 ? "ocicc" : modelliIniziali[0];
   }
