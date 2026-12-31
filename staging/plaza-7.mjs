@@ -1,3 +1,67 @@
+// src/features/players/unlock-path.ts
+var destinations = {
+  "ocicc": "taranto",
+  "goblin": "lounge-bar",
+  "butler": "montecarlo",
+  "centurion": "roma",
+  "mime": "parigi",
+  "bouncer": "berlino",
+  "giarack-street": "taranto",
+  "shyvana": "arena-z",
+  "krypt": "berlino",
+  "el-muerto-pz": "citta-messico",
+  "big-bear": "amsterdam",
+  "zen": "tokyo",
+  "crokz": "sydney",
+  "golem": "praga",
+  "zico": "rio",
+  "mokko": "seoul",
+  "zayra": "santiago",
+  "don-kong": "new-york",
+  "black-jackal": "singapore",
+  "tricky": "dubai",
+  "jack-frost": "londra",
+  "tutank-z": "il-cairo",
+  "nyxie": "melbourne",
+  "olivia": "barcellona",
+  "jawz": "gold-coast",
+  "bunny-vice": "miami",
+  "rott-khan": "istanbul",
+  "amorix": "atene",
+  "olympia": "atene",
+  "emeralda": "dublino",
+  "lucky-jack": "dublino",
+  "aurex": "il-cairo",
+  "royz": "pz-arena",
+  "maestro": "vienna",
+  "skully": "macao",
+  "froggz": "bangkok",
+  "neuro": "tokyo",
+  "cypher": "hong-kong",
+  "krazy": "las-vegas",
+  "toxik": "shanghai",
+  "capitan-z": "lisbona",
+  "vyxen": "madrid",
+  "don-banana": "buenos-aires",
+  "bluffo": "budapest",
+  "maritza": "citta-messico",
+  "zahir": "mumbai",
+  "boomz": "los-angeles",
+  "queenz": "pz-arena"
+};
+var starters = ["giarack", "zena"];
+var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
+var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
+var artOnly = {
+  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
+  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
+  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
+  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
+  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
+  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
+  "don-klauz": { name: "Klauz", artwork: null }
+};
+
 // src/features/players/nomi.ts
 var nomiModelli = {
   phantom: "Hush",
@@ -70,7 +134,7 @@ var JOURNEY_STOPS = [
     ambience: ["mare"],
     tagline: "La città dei due mari",
     description: "Due mari, una Raffo e le cozze. Le mani unte lontano dalle carte, grazie.",
-    reward: { zCoins: 3e4, character: "boss" }
+    reward: { zCoins: 3e4 }
   },
   // Napoli e Taranto sono a sei punti percentuali: il nome di Napoli
   // finiva sotto il cartello di Taranto, e si perdevano le ultime
@@ -730,7 +794,7 @@ var JOURNEY_STOPS = [
     offMap: true,
     image: "/img/citta/arena-championship.webp",
     icon: "/img/icone/pz-arena.svg",
-    tableScene: null,
+    tableScene: "/img/citta/arena-championship.webp",
     tagline: "Il traguardo",
     description: "Sei arrivato al gran finale. Sistema le fiche: la foto ricordo non prevede il filtro campione."
   }
@@ -747,7 +811,7 @@ var XP_TABLE = [
   1400,
   // 5
   2e3,
-  // 6   → esce da Arena Z
+  // 6   → esce da Nexus Arena
   2800,
   // 7
   3800,
@@ -757,7 +821,7 @@ var XP_TABLE = [
   6400,
   // 10
   8e3,
-  // 11  → esce dal Lounge Bar
+  // 11  → esce da Arena Zeta
   1e4,
   // 12
   12400,
@@ -809,82 +873,134 @@ var XP_AWARDS = {
 function reward(city) {
   const stop = JOURNEY_STOPS.find((s) => s.id === city);
   if (!stop) throw Error("Destinazione Journey sconosciuta");
-  return { city, name: stop.name, end: stop.levelEnd };
+  const ingresso3 = stop.id === "pz-arena";
+  const end = ingresso3 ? stop.levelStart - 1 : stop.levelEnd;
+  return { city, name: stop.name, end, ingresso: ingresso3, livello: end + 1 };
 }
-var roster = {
-  ocicc: { name: "O Cicc", stop: null },
-  goblin: { name: nomiModelli.goblin, stop: null },
-  purple: { name: nomiModelli.purple, stop: null },
-  phantom: { name: nomiModelli.phantom, stop: null },
-  butler: { name: nomiModelli.butler, stop: reward("montecarlo") },
-  centurion: { name: nomiModelli.centurion, stop: reward("roma") },
-  mime: { name: "Midnight Mime", stop: reward("parigi") },
-  bouncer: { name: nomiModelli.bouncer, stop: reward("berlino") },
-  giarack: { name: "Giarack", stop: null },
-  "giarack-street": { name: "Giarack · Street", stop: null },
-  boss: { name: nomiModelli.boss, stop: null },
-  shyvana: { name: "Shyvana", stop: null },
-  zena: { name: "Zena", stop: null },
-  krypt: { name: "Krypt", stop: null },
-  "el-muerto-pz": { name: "El Muerto PZ", stop: reward("citta-messico") },
-  "big-bear": { name: "Big Bear", stop: reward("amsterdam") },
-  zen: { name: "Zen", stop: reward("tokyo") },
-  crokz: { name: "Crokz", stop: reward("praga") },
-  golem: { name: "The Golem", stop: reward("praga") },
-  zico: { name: nomiModelli.zico, stop: reward("rio") },
-  mokko: { name: "Mokko", stop: reward("seoul") },
-  zayra: { name: "Zayra", stop: reward("santiago") },
-  "don-kong": { name: "Don Kong", stop: reward("new-york") },
-  "black-jackal": { name: "Black Jackal", stop: reward("singapore") },
-  "pink-panther": { name: nomiModelli["pink-panther"], stop: reward("los-angeles") },
-  tricky: { name: "Tricky", stop: reward("dubai") },
-  "jack-frost": { name: "Jack Frost", stop: reward("londra") },
-  "tutank-z": { name: "Tutank Z", stop: reward("il-cairo") },
-  nyxie: { name: "Nyxie", stop: reward("melbourne") },
-  olivia: { name: "Olivia", stop: reward("barcellona") },
-  jawz: { name: "Jawz", stop: reward("gold-coast") },
-  "bunny-vice": { name: "Bunny Vice", stop: reward("miami") },
-  "rott-khan": { name: "Rott Khan", stop: reward("istanbul") },
-  amorix: { name: "Amorix", stop: reward("atene") },
-  olympia: { name: "Olympia", stop: reward("atene") },
-  emeralda: { name: "Emeralda", stop: reward("dublino") },
-  "lucky-jack": { name: "Lucky Jack", stop: reward("dublino") },
-  aurex: { name: "Aurex", stop: reward("il-cairo") },
-  royz: { name: "Royz", stop: reward("vienna") },
-  maestro: { name: "Amadeuz", stop: reward("vienna") },
-  grinz: { name: "Grinz", stop: null },
-  skully: { name: "Skully", stop: reward("napoli") },
-  froggz: { name: "Froggz", stop: reward("bangkok") },
-  neuro: { name: "Synapz", stop: reward("tokyo") },
-  cypher: { name: "Cypher", stop: reward("hong-kong") },
-  krazy: { name: "Krazy", stop: reward("las-vegas") },
-  toxik: { name: "Toxik", stop: reward("shanghai") },
-  slayz: { name: nomiModelli.slayz, stop: null },
-  "capitan-z": { name: "Capitan Z", stop: reward("lisbona") },
-  vyxen: { name: "Vyxen", stop: reward("madrid") },
-  "don-banana": { name: nomiModelli["don-banana"], stop: reward("buenos-aires") },
-  eclipse: { name: "Eclipse Zero", stop: null },
-  onyx: { name: "Onyx", stop: null }
+var nomi = {
+  ocicc: "O Cicc",
+  goblin: nomiModelli.goblin,
+  purple: nomiModelli.purple,
+  phantom: nomiModelli.phantom,
+  butler: nomiModelli.butler,
+  centurion: nomiModelli.centurion,
+  mime: "Midnight Mime",
+  bouncer: nomiModelli.bouncer,
+  giarack: "Giarack",
+  "giarack-street": "Giarack · Street",
+  boss: nomiModelli.boss,
+  shyvana: "Shyvana",
+  zena: "Zena",
+  krypt: "Krypt",
+  "el-muerto-pz": "El Muerto PZ",
+  "big-bear": "Big Bear",
+  zen: "Zen",
+  crokz: "Crowz",
+  golem: "The Golem",
+  zico: nomiModelli.zico,
+  mokko: "Mokko",
+  zayra: "Zayra",
+  "don-kong": "Don Kong",
+  "black-jackal": "Black Jackal",
+  "pink-panther": nomiModelli["pink-panther"],
+  tricky: "Tricky",
+  "jack-frost": "Jack Frost",
+  "tutank-z": "Tutank Z",
+  nyxie: "Nyxie",
+  olivia: "Olivia",
+  jawz: "Jawz",
+  "bunny-vice": "Bunny Vice",
+  "rott-khan": "Rott Khan",
+  amorix: "Amorix",
+  olympia: "Olympia",
+  emeralda: "Emeralda",
+  "lucky-jack": "Lucky Jack",
+  aurex: "Aurex",
+  royz: "Royz",
+  maestro: "Amadeuz",
+  grinz: "Grinz",
+  skully: "Skully",
+  froggz: "Froggz",
+  neuro: "Synapz",
+  cypher: "Cypher",
+  krazy: "Krazy",
+  toxik: "Toxik",
+  slayz: nomiModelli.slayz,
+  "capitan-z": "Capitan Z",
+  vyxen: "Vyxen",
+  "don-banana": nomiModelli["don-banana"],
+  eclipse: "Eclipse Zero",
+  onyx: "Onyx"
 };
-var models = Object.keys(roster);
-var isModel = (s) => typeof s === "string" && Object.hasOwn(roster, s);
-var grantKey = (id2) => "pz_journey_owned_" + id2;
+var modelliIniziali = starters;
+var models = Object.keys(nomi);
+var opere = Object.keys(artOnly);
+var isModel = (s) => typeof s === "string" && Object.hasOwn(nomi, s);
+var soloOpera = (s) => typeof s === "string" && Object.hasOwn(artOnly, s);
 var isSpecial = (id2) => id2 === "eclipse" || id2 === "onyx";
-var pending = /* @__PURE__ */ new Set(["grinz", "slayz"]);
-var isPreview = (id2) => pending.has(id2);
+var tappe = new Map(
+  Object.entries(destinations).map(([id2, city]) => [id2, reward(city)])
+);
+var personaggi = [...models, ...opere];
+var catalogo = Object.fromEntries(personaggi.map((id2) => [
+  id2,
+  { name: isModel(id2) ? nomi[id2] : artOnly[id2].name, stop: tappe.get(id2) ?? null }
+]));
+var roster = Object.fromEntries(models.map((id2) => [id2, catalogo[id2]]));
+var personaggiDi = (city) => personaggi.filter((id2) => catalogo[id2].stop?.city === city);
+var viaggio = JOURNEY_STOPS.flatMap((s) => personaggiDi(s.id));
+var vetrina = [...starters, ...viaggio, ...premium];
+var storici = new Map(Object.entries({
+  ...aliases,
+  sentinel: "ocicc",
+  vex: "goblin",
+  zunzun: "purple",
+  "zun-zun": "purple",
+  hush: "phantom",
+  ziko: "zico"
+}));
+function idPersonaggio(s) {
+  if (typeof s !== "string" || s.length > 64) return;
+  const k = s.trim().toLowerCase();
+  return isModel(k) || soloOpera(k) ? k : storici.get(k);
+}
+function acquistiCanonici(purchased) {
+  const ordini = /* @__PURE__ */ new Set();
+  for (const s of purchased) {
+    const id2 = idPersonaggio(s);
+    if (id2) ordini.add(id2);
+  }
+  return [...ordini];
+}
+function inventarioAlLivello(level, grants = {}, acquired = []) {
+  if (!Number.isSafeInteger(level) || level < 1) throw new RangeError("Livello non valido");
+  const purchased = acquistiCanonici(acquired);
+  const titoli2 = new Set(purchased);
+  const prefisso = "pz_journey_owned_";
+  for (const [flag, valore] of Object.entries(grants)) {
+    if (!flag.startsWith(prefisso) || valore !== true) continue;
+    const id2 = idPersonaggio(flag.slice(prefisso.length));
+    if (id2 && !isSpecial(id2)) titoli2.add(id2);
+  }
+  const guadagnati = [];
+  for (const id2 of viaggio) {
+    if (level < catalogo[id2].stop.livello || titoli2.has(id2)) continue;
+    guadagnati.push(id2);
+    titoli2.add(id2);
+  }
+  for (const id2 of starters) titoli2.add(id2);
+  return {
+    owned: models.filter((id2) => titoli2.has(id2)),
+    unlockedArt: opere.filter((id2) => titoli2.has(id2)),
+    purchased,
+    ereditati: Array.isArray(grants.pz_riporto_88b3990) ? acquistiCanonici(grants.pz_riporto_88b3990).filter((id2) => titoli2.has(id2)) : [],
+    earned: guadagnati.filter(isModel),
+    guadagnati
+  };
+}
 function inventory(xp, grants, purchased = []) {
-  const level = levelFromXp(xp);
-  const owned = models.filter((id2) => {
-    if (purchased.includes(id2)) return true;
-    if (isSpecial(id2)) return false;
-    if (isPreview(id2)) return grants[grantKey(id2)] === true;
-    const stop = roster[id2].stop;
-    return !stop || grants[grantKey(id2)] === true || level > stop.end;
-  });
-  const earned = owned.filter(
-    (id2) => roster[id2].stop && !purchased.includes(id2) && grants[grantKey(id2)] !== true
-  );
-  return { owned, earned };
+  if (!Number.isSafeInteger(xp) || xp < 0) throw new RangeError("XP non validi");
+  return inventarioAlLivello(levelFromXp(xp), grants, purchased);
 }
 
 // src/features/residence/listino.ts
@@ -1229,7 +1345,7 @@ var iniziali = {
   foliage: 0,
   ambience: 0
 };
-var catalogo = {
+var catalogo2 = {
   giada: {
     nome: "Giada",
     categoria: "Verde",
@@ -1271,7 +1387,7 @@ var catalogo = {
     prezzo: null
   }
 };
-var dotazione2 = Object.keys(catalogo);
+var dotazione2 = Object.keys(catalogo2);
 function originale() {
   return {
     finiture: { ...iniziali },
@@ -1293,7 +1409,7 @@ function materiali(d) {
   return { surface, plan, accent, lamps, foliage, ambience };
 }
 function inZona(p) {
-  const ing = catalogo[p.id];
+  const ing = catalogo2[p.id];
   if (!ing) return false;
   const m = ing.r + 0.08;
   return p.z <= salone.vetri - m && p.z >= (ing.zona === "vetri" ? 17.5 : 15.42) + m && p.x >= salone.sinistra + m && (p.x <= 19.91 - m || p.x >= 21.12 + m && p.x <= 24.28 - m && p.z >= 18 + m);
@@ -1305,13 +1421,13 @@ function convalida(d, posseduti = dotazione2) {
   if (!f || !Array.isArray(arredi) || arredi.length !== posseduti.length) return;
   const lista = [];
   for (const a of arredi) {
-    if (!a || !Object.hasOwn(catalogo, a.id) || !posseduti.includes(a.id)) return;
+    if (!a || !Object.hasOwn(catalogo2, a.id) || !posseduti.includes(a.id)) return;
     const { id: id2, x, z, giro, variante } = a;
     if (!Number.isInteger(x * 4) || !Number.isInteger(z * 4) || typeof x !== "number" || typeof z !== "number" || !Number.isInteger(giro) || giro < 0 || giro > 7 || !Number.isInteger(variante) || variante < 0 || variante > 2)
       return;
     const p = { id: id2, x, z, giro, variante };
     if (!inZona(p) || lista.some(
-      (m) => m.id === id2 || Math.hypot(x - m.x, z - m.z) < catalogo[id2].r + catalogo[m.id].r + 0.15
+      (m) => m.id === id2 || Math.hypot(x - m.x, z - m.z) < catalogo2[id2].r + catalogo2[m.id].r + 0.15
     ))
       return;
     lista.push(p);
@@ -1320,13 +1436,13 @@ function convalida(d, posseduti = dotazione2) {
   if (seduta) {
     const angolo = seduta.giro * Math.PI / 4;
     const x = seduta.x + Math.sin(angolo) * 1.13, z = seduta.z + Math.cos(angolo) * 1.13;
-    if (!interno(x, z, 0.49) || lista.some((a) => a !== seduta && Math.hypot(a.x - x, a.z - z) < catalogo[a.id].r + 0.48) || x > 24.4 && z < 18.9 || z < 15.2)
+    if (!interno(x, z, 0.49) || lista.some((a) => a !== seduta && Math.hypot(a.x - x, a.z - z) < catalogo2[a.id].r + 0.48) || x > 24.4 && z < 18.9 || z < 15.2)
       return;
   }
   return { arredi: lista, finiture: f };
 }
 function occupato(casa, x, z) {
-  return casa.arredi.some((m) => Math.hypot(m.x - x, m.z - z) < catalogo[m.id].r + 0.395);
+  return casa.arredi.some((m) => Math.hypot(m.x - x, m.z - z) < catalogo2[m.id].r + 0.395);
 }
 
 // src/features/plaza/piani.ts
@@ -2394,19 +2510,20 @@ function guardaroba(db) {
   return (alias, disponibili, richiesta2) => {
     const attuale = leggi.get(alias);
     const versione2 = Number(attuale?.versione ?? 0);
-    const codice2 = attuale?.modello;
+    const codice2 = idPersonaggio(attuale?.modello);
     const modello = isModel(codice2) && disponibili.includes(codice2) ? codice2 : null;
     if (richiesta2 === null) return { versione: versione2, modello };
     if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
     const r2 = richiesta2;
-    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || r2.modello !== null && (!isModel(r2.modello) || !disponibili.includes(r2.modello)))
+    const id2 = r2.modello === null ? null : idPersonaggio(r2.modello);
+    if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || id2 !== null && (!isModel(id2) || !disponibili.includes(id2)))
       throw Error();
-    if (r2.modello === modello && attuale) return { versione: versione2, modello };
+    if (id2 === modello && attuale) return { versione: versione2, modello };
     if (r2.versione !== versione2) return { versione: versione2, modello, conflitto: true };
-    const v = r2.modello ?? "";
+    const v = id2 ?? "";
     const esito = versione2 ? cambia.run(v, alias, versione2) : inserisci.run(alias, v);
     if (!esito.changes) throw Error();
-    return { versione: versione2 + 1, modello: r2.modello };
+    return { versione: versione2 + 1, modello: id2 };
   };
 }
 
@@ -2708,7 +2825,7 @@ function aCasa(casa, p, posti) {
         pouf = true;
         continue;
       }
-      if (Math.hypot(p.x - a.x, p.z - a.z) < catalogo[a.id].r + 0.185) return false;
+      if (Math.hypot(p.x - a.x, p.z - a.z) < catalogo2[a.id].r + 0.185) return false;
     }
   }
   return p.seat <= 0.76 || seduto || pouf;
@@ -5501,15 +5618,15 @@ function archivioPlaza(indirizzo, chiave, ripresa = false) {
     const id2 = db.prepare("PRAGMA application_id").get()?.application_id;
     const versione2 = db.prepare("PRAGMA user_version").get()?.user_version;
     const impronta = createHmac("sha256", chiave).update("pz7/volume/presenza/1").digest("hex");
-    const nomi = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r2) => String(r2.name));
+    const nomi2 = db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map((r2) => String(r2.name));
     if (id2 === formato && versione2 === 1) {
-      if (!nomi.includes("blocco") || !nomi.includes("segnalazione") || !nomi.includes("nodo_pz7"))
+      if (!nomi2.includes("blocco") || !nomi2.includes("segnalazione") || !nomi2.includes("nodo_pz7"))
         throw Error("Archivio del Plaza incompleto.");
       if (db.prepare("SELECT verifica FROM nodo_pz7 WHERE id=1").get()?.verifica !== impronta)
         throw Error("La configurazione del nodo non corrisponde al volume del Plaza.");
     } else {
-      const legacy = nomi.includes("blocco") && nomi.includes("segnalazione") && nomi.every((n) => noti.has(n));
-      if (id2 || versione2 || !nuovo && !legacy || nuovo && nomi.length)
+      const legacy = nomi2.includes("blocco") && nomi2.includes("segnalazione") && nomi2.every((n) => noti.has(n));
+      if (id2 || versione2 || !nuovo && !legacy || nuovo && nomi2.length)
         throw Error("Archivio incompatibile con il Plaza.");
       if (legacy) {
         db.prepare("SELECT io,altro,nome FROM blocco LIMIT 0").get();
@@ -6287,20 +6404,20 @@ var XP_AWARDS2 = {
   cityCompleted: Math.round(0.1 * M)
 };
 var JOURNEY_STOPS2 = JOURNEY_STOPS;
-var tappe = JOURNEY_STOPS2;
-var CITTÀ = tappe.filter((t) => !t.offMap);
-var MAX = tappe[tappe.length - 1].levelEnd;
+var tappe2 = JOURNEY_STOPS2;
+var CITTÀ = tappe2.filter((t) => !t.offMap);
+var MAX = tappe2[tappe2.length - 1].levelEnd;
 var valido2 = (n) => Number.isInteger(n) && n >= 1 && n <= MAX;
-function posizione2(livello, n = tappe.length) {
-  if (!Number.isSafeInteger(n) || n <= 0 || n > tappe.length || !valido2(livello)) return null;
-  const indice = tappe.findIndex((t) => t.levelStart <= livello && livello <= t.levelEnd);
+function posizione2(livello, n = tappe2.length) {
+  if (!Number.isSafeInteger(n) || n <= 0 || n > tappe2.length || !valido2(livello)) return null;
+  const indice = tappe2.findIndex((t) => t.levelStart <= livello && livello <= t.levelEnd);
   if (indice < 0 || indice >= n) return null;
-  return { indice, prossimo: indice + 1 < n ? tappe[indice + 1].levelStart : null };
+  return { indice, prossimo: indice + 1 < n ? tappe2[indice + 1].levelStart : null };
 }
 function stopForLevel(livello) {
   const pos = posizione2(livello);
   if (!pos) throw new RangeError("Nessuna tappa per il livello");
-  return tappe[pos.indice];
+  return tappe2[pos.indice];
 }
 function nextStop(livello) {
   const richiesta2 = posizione2(livello)?.prossimo;
@@ -6339,7 +6456,7 @@ function raccordo(xp) {
   return { versione: 11, storico: xp, livello: vecchio.level, credito: Math.max(0, minimo - xp) };
 }
 function attraversate(prima, dopo) {
-  return tappe.filter((t) => t.levelEnd < MAX && prima <= t.levelEnd && t.levelEnd < dopo);
+  return tappe2.filter((t) => t.levelEnd < MAX && prima <= t.levelEnd && t.levelEnd < dopo);
 }
 
 // servizi/plaza/vedute-r9.ts
@@ -6562,9 +6679,9 @@ function calendario(ora) {
   const giorno3 = Date.parse(oggi + "T00:00:00Z") / 864e5;
   return { oggi, giorno: giorno3, settimana: Math.floor((giorno3 + 3) / 7) };
 }
-var tappe2 = new Set(JOURNEY_STOPS2.map((t) => t.id));
+var tappe3 = new Set(JOURNEY_STOPS2.map((t) => t.id));
 var piani2 = /* @__PURE__ */ new Set(["plaza", "suite", "club", "future", "fashion", "prestige"]);
-var catalogo2 = [
+var catalogo3 = [
   ["mano", "Concludi una mano nella tappa corrente", "journey", 1],
   ["arena", "Visita due arene diverse", "journey", 2],
   ["piano", "Esplora due piani", "plaza", 2],
@@ -6582,7 +6699,7 @@ var catalogo2 = [
   ["campioni", "Rivedi una decisione della mano dei campioni", "campioni", 1]
 ];
 var dalServer = /* @__PURE__ */ new Set(["dorso", "amici"]);
-var tipi = new Set(catalogo2.map((c) => c[0]));
+var tipi = new Set(catalogo3.map((c) => c[0]));
 function rotazione(t) {
   const { giorno: giorno3, giorno: indice, settimana } = calendario(t);
   const dellaSettimana = 4 + settimana % 6;
@@ -6590,15 +6707,15 @@ function rotazione(t) {
   if (variabile === dellaSettimana) variabile = 4 + (indice + 1) % 6;
   const singole = [0, 2 + giorno3 % 2, variabile, 10 + indice % 4];
   const lunghe = [1, 14, dellaSettimana];
-  const attive = new Set([...singole, ...lunghe].map((n) => catalogo2[n][0]));
+  const attive = new Set([...singole, ...lunghe].map((n) => catalogo3[n][0]));
   const alternativa = (n) => {
-    const altra = catalogo2[n][4];
+    const altra = catalogo3[n][4];
     if (!altra) return;
     return [altra, "dorso", "foto", "piano", "replay"].find((k) => !attive.has(k));
   };
   return [singole, lunghe].flatMap(
     (ids, i) => ids.map((n) => ({
-      voce: catalogo2[n],
+      voce: catalogo3[n],
       settimana: i === 1,
       alternativa: alternativa(n)
     }))
@@ -6748,18 +6865,21 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
   function attesta(u, tipo, luogo = "", t = ora()) {
     if (!tipi.has(tipo)) throw Error("Attività assente");
     const c = calendario(t);
-    if (tipo === "piano" && !piani2.has(luogo) || ["arena", "mano"].includes(tipo) && !tappe2.has(luogo))
+    if (tipo === "piano" && !piani2.has(luogo) || ["arena", "mano"].includes(tipo) && !tappe3.has(luogo))
       throw Error("Luogo assente");
     if (tipo === "piano" && luogo === "suite") luogo = "plaza";
     accaduto.run(u, c.oggi, c.settimana, tipo, tipo === "piano" || tipo === "arena" ? luogo : "");
   }
+  const pilota = db.prepare("SELECT modello FROM r3_pilota WHERE utente=?");
   function modello(u) {
-    const m = db.prepare("SELECT modello FROM r3_pilota WHERE utente=?").get(u)?.modello;
-    return typeof m === "string" && isModel(m) && !isSpecial(m) ? m : "ocicc";
+    const m = idPersonaggio(pilota.get(u)?.modello);
+    if (isModel(m) && !isSpecial(m)) return m;
+    return credito.get(u)?.versione === 9 ? "ocicc" : modelliIniziali[0];
   }
   function scheda(u, permanente, t) {
     const { oggi } = calendario(t), punti = datiXP(u), xp = punti.xp, livello = levelFromXp2(xp);
     const scaffale = shop.esegui(u, null);
+    const { owned, unlockedArt } = inventarioAlLivello(livello);
     return {
       id: u,
       permanente,
@@ -6767,6 +6887,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
       giorno: oggi,
       saldo: scaffale.saldo,
       modello: modello(u),
+      collezione: { modelli: owned, opere: unlockedArt },
       ...punti,
       traguardi: attraversate(1, livello).map((q) => q.id),
       ora: t,
@@ -6785,14 +6906,14 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     };
   }
   function accreditaMano(u, arena, chiave, t) {
-    if (!tappe2.has(arena)) throw Error("Tappa non valida");
+    if (!tappe3.has(arena)) throw Error("Tappa non valida");
     const tappa = stopForLevel(levelFromXp2(leggiXP(u))).id;
     if (assegna(u, chiave, t, XP_AWARDS2.handPlayed, arena) && arena === tappa)
       attesta(u, "mano", arena, t);
   }
   function condivisa(u, area, sala2, mano) {
     const luogo = area === "nexus" ? "lounge-bar" : area === "zeta" ? "arena-z" : area;
-    if (!sala2 || !mano || !tappe2.has(luogo)) return;
+    if (!sala2 || !mano || !tappe3.has(luogo)) return;
     cassa.transazione(() => accreditaMano(u, luogo, "lounge/" + sala2 + "/" + mano, ora()));
   }
   function opera(u, permanente, cmd) {
@@ -6815,12 +6936,14 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
             cassa.movimento(u, "ruota/" + oggi, "ruota", 0, premio, "Zeta Wheel · " + oggi, t);
             break;
           }
-          case "modello":
-            if (!isModel(cmd.id) || isSpecial(cmd.id)) throw Error();
+          case "modello": {
+            const id2 = idPersonaggio(cmd.id);
+            if (!isModel(id2) || isSpecial(id2)) throw Error();
             db.prepare(
               "INSERT INTO r3_pilota VALUES(?,?) ON CONFLICT(utente) DO UPDATE SET modello=excluded.modello"
-            ).run(u, cmd.id);
+            ).run(u, id2);
             break;
+          }
           case "dorso": {
             if (!dorsoValido(cmd.dorso) || !posseduti.includes(cmd.dorso)) throw Error();
             const scelta = dorsi(u, { dorso: cmd.dorso, versione: cmd.versione });
@@ -6852,7 +6975,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
               break;
             }
             if (cmd.evento === "mano") {
-              if (!cmd.luogo || !tappe2.has(cmd.luogo) || !cmd.ref || !/^[a-zA-Z0-9:-]{6,80}$/.test(cmd.ref))
+              if (!cmd.luogo || !tappe3.has(cmd.luogo) || !cmd.ref || !/^[a-zA-Z0-9:-]{6,80}$/.test(cmd.ref))
                 throw Error();
               accreditaMano(u, cmd.luogo, "mano/" + cmd.ref, t);
               break;
@@ -7001,10 +7124,10 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
     arcade: true
   });
   async function personaggio(ctx) {
-    if (!volume || !chiudi2.vesti) return "ocicc";
+    if (!volume || !chiudi2.vesti) return modelliIniziali[0];
     const { owned } = await verificaProfilo(ctx);
     const alias = await firmaAlbum(chiave).alias("guardaroba/" + ctx.userId);
-    return chiudi2.vesti(alias, owned, null).modello ?? "ocicc";
+    return chiudi2.vesti(alias, owned, null).modello ?? modelliIniziali[0];
   }
   let pendenti = 0, avvio = 0, richieste = 0;
   const eventi = tabellone(simulazioni && !senzaFeed ? fonte2 : void 0);
@@ -7147,7 +7270,7 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
       } catch {
       }
     }
-    return { dorso, modello: "ocicc" };
+    return { dorso, modello: modelliIniziali[0] };
   }
   return { canale, permesso, chiudi: chiudi2, tenuta, dorsoPubblico, pronto: chiudi2.pronto };
 }
