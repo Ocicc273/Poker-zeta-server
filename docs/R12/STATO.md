@@ -1,6 +1,6 @@
 # Poker Zeta · R12.0 · Giocabilità dell'anteprima
 
-Base server `2042335b` (R11.11) più la nota di consegna `601c3b9`. Client analizzato in sola lettura al commit `5d76da40`. Main, Render, Supabase e Lovable non sono stati modificati.
+Base server `2042335b` (R11.11) più la nota di consegna `601c3b9`. Main, Render, Supabase e Lovable non sono stati modificati.
 
 ## Cause accertate
 
@@ -16,16 +16,16 @@ Base server `2042335b` (R11.11) più la nota di consegna `601c3b9`. Client anali
 - `/health` del Match Server riporta `versione`, il commit distribuito.
 - Test: `src/tests/origini.test.ts`.
 
-## Patch del client, da applicare
+## Client
 
-`docs/R12/client/anteprime-e-risveglio.patch` sul client `5d76da40`, con `git apply`. Riguarda `src/features/collaudo/nodo.ts` e `src/features/ingresso/posto.ts`. Provata isolando i due moduli, non ancora nella build completa.
+Ramo `claude/awesome-gauss-5cc2ha` di Poker-Zeta, da `5d76da40`. Riguarda `nodo.ts` e `posto.ts`. Build di produzione, TypeScript e 16 test superati. Non ancora provato dal telefono.
 
 ## Attivazione, con approvazione del proprietario
 
 1. Distribuire questo ramo sul solo servizio `pz7-sala-prova-709c`.
 2. Impostare lì `PZ_LOUNGE_ORIGINI` (una riga, senza spazi):
    `https://id-preview--709c1dbf-88ce-466e-95f0-4c6440165c95.lovable.app,https://id-preview-1--709c1dbf-88ce-466e-95f0-4c6440165c95.lovable.app,https://709c1dbf-88ce-466e-95f0-4c6440165c95.lovableproject.com`
-3. Applicare la patch al client. Il server va aggiornato per primo.
+3. Portare il ramo del client su Lovable. Il server va aggiornato per primo.
 
 ## Verifiche sui servizi reali, 31 dicembre 2026
 
