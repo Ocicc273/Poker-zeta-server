@@ -1,3 +1,4 @@
+import { stopSocialParticipation } from './journey/participation-runtime.js';
 import { authorizeClubMember } from './wallet/table-session.js';
 /**
  * Poker Zeta — Match Server
@@ -697,6 +698,7 @@ async function shutdown(signal: string): Promise<void> {
     console.error('Chiusura tavoli fallita durante lo spegnimento:', error);
   }
 
+  await stopSocialParticipation();
   io.close();
 
   httpServer.close(() => process.exit(0));

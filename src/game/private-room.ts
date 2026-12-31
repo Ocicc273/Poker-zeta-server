@@ -1,3 +1,5 @@
+import { socialParticipation } from '../journey/participation-runtime.js';
+import type { ParticipationObserver } from '../journey/participation-observer.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Stanza privata fra amici
@@ -137,7 +139,10 @@ export class PrivateRoom {
   private readonly dispatch?: (operation: () => void) => void;
   private readonly chipScale: number;
 
+  private readonly social?: ParticipationObserver;
+
   constructor(options: PrivateRoomOptions) {
+    this.social = options.clubBlinds ? undefined : socialParticipation('holdem');
     this.code = options.code;
     this.hostId = options.hostId;
     this.maxSeats = Math.min(
@@ -210,6 +215,7 @@ export class PrivateRoom {
   /** Segna il socket del giocatore come caduto senza liberare il posto. */
   disconnetti(playerId: PlayerId): void {
     if (!this.seduti.has(playerId)) return;
+    this.social?.leave(playerId, Date.now());
     this.connected.delete(playerId);
     this.revision += 1;
     this.broadcast();
@@ -239,6 +245,7 @@ export class PrivateRoom {
     }
 
     this.seduti.delete(playerId);
+    this.social?.leave(playerId, Date.now());
     this.connected.delete(playerId);
     this.revision += 1;
 
@@ -349,6 +356,7 @@ export class PrivateRoom {
   }
 
   close(): void {
+    this.social?.finish(Date.now());
     this.closed = true;
     this.clearTurnTimer();
     this.clearNextHandTimer();
@@ -422,6 +430,7 @@ export class PrivateRoom {
         partecipanti,
         this.dealerSeat,
       );
+      this.social?.start(this.state.handId, partecipanti.map(p => p.playerId), Date.now());
       this.log = [];
       this.logId = 0;
       this.folded = new Set();
@@ -457,13 +466,14 @@ export class PrivateRoom {
       return;
     }
 
-    this.applicaEDiffondi(playerId, type, amount);
+    this.applicaEDiffondi(playerId, type, amount, true);
   }
 
   private applicaEDiffondi(
     playerId: PlayerId,
     type: ActionTypeT,
     amount?: number,
+    manual = false,
   ): void {
     const current = this.state;
     if (!current) return;
@@ -478,6 +488,9 @@ export class PrivateRoom {
       this.broadcast();
       return;
     }
+
+    if (manual) this.social?.accepted(playerId, Date.now());
+    if (isHandComplete(next)) this.social?.finish(Date.now());
 
     this.appendLog(playerId, type, amount, current.street);
 
@@ -643,6 +656,7 @@ export class PrivateRoom {
           ? ActionType.Fold
           : available[0]!.type;
 
+      this.social?.timeout(atteso, (this.turnDeadline ?? Date.now()) - TURN_MS);
       this.clearTurnTimer();
       this.sendError(atteso, 'Tempo scaduto.');
       this.applicaEDiffondi(atteso, type);

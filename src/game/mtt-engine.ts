@@ -1,3 +1,6 @@
+import { ParticipationObserver, type ParticipationSnapshot } from '../journey/participation-observer.js';
+import type { ParticipationEvent } from '../journey/participation.js';
+import { socialEnabled } from '../journey/participation-runtime.js';
 import { Deck, CryptoRandomSource } from '../engine/cards.js';
 import { startHand, applyAction, isHandComplete, getAvailableActions, ActionType,
   type HandState, type RandomSource } from '../engine/index.js';
@@ -9,10 +12,12 @@ import type { MttCommand, MttConfig, MttSummary, MttView } from './mtt-protocol.
 export type SavedHand = Omit<HandState, 'deck'> & { deck: ReturnType<Deck['snapshot']> };
 export interface MttPlayer { id: string; name: string; stack: number; place: number | null; points: number; }
 export interface MttTable {
+  social?: ParticipationSnapshot;
   id: string; seats: string[]; dealer: number; hand: SavedHand | null;
   deadline: number | null; version: number; turnKey: string;
 }
 export interface MttSnapshot {
+  socialPending?: ParticipationEvent[];
   codec: 1; id: string; config: MttConfig; status: MttSummary['status'];
   players: MttPlayer[]; tables: MttTable[]; round: number;
   startedAt: number | null; nextRoundAt: number | null; savedAt: number;
@@ -48,6 +53,11 @@ export class MttEngine {
     this.state = structuredClone(snapshot);
     this.assertIntegrity();
   }
+  private observe(t: MttTable, change: (observer: ParticipationObserver) => void): void {
+    if (!t.social) return;
+    const observer = new ParticipationObserver('tournaments', event => (this.state.socialPending ??= []).push(event));
+    observer.restore(t.social); change(observer); t.social = observer.snapshot();
+  }
   private hand(t: MttTable): HandState | null { return t.hand ? loadHand(t.hand) : null; }
   private alive(): MttPlayer[] { return this.state.players.filter(p => p.place === null); }
   level(now: number): number {
@@ -76,13 +86,20 @@ export class MttEngine {
     if (s.status === 'running') {
       s.startedAt = s.startedAt! + gap;
       if (s.nextRoundAt !== null) s.nextRoundAt += gap;
-      for (const t of s.tables) if (t.deadline !== null) t.deadline += gap;
+      for (const t of s.tables) {
+        if (t.deadline !== null) t.deadline += gap;
+        // Nessun tempo del fermo viene conteggiato; eventi precedenti già nel checkpoint.
+        if (t.social && t.hand) {
+          const observer = new ParticipationObserver('tournaments', () => {});
+          observer.start(t.hand.handId, t.seats, now); t.social = observer.snapshot();
+        }
+      }
     }
     s.savedAt = now;
   }
   private updateHand(t: MttTable, hand: HandState, now: number): void {
     t.hand = saveHand(hand); t.version++;
-    if (isHandComplete(hand)) { t.deadline = null; t.turnKey = ''; }
+    if (isHandComplete(hand)) { this.observe(t, o => o.finish(now)); t.deadline = null; t.turnKey = ''; }
     else {
       const key = `${hand.handId}:${hand.street}:${hand.toActPlayerId}`;
       if (key !== t.turnKey) { t.turnKey = key; t.deadline = now + TURN_MS; }
@@ -93,7 +110,9 @@ export class MttEngine {
     if (this.state.status !== 'running' || !t || !t.hand || t.hand.handId !== a.handId ||
       t.version !== a.version || t.hand.toActPlayerId !== userId || !t.seats.includes(userId) ||
       t.deadline === null || now >= t.deadline || a.tournamentId !== this.state.id) throw new Error('Turno scaduto o tavolo cambiato. Attendi lo stato aggiornato.');
-    this.updateHand(t, applyAction(this.hand(t)!, { playerId: userId, type: a.type!, amount: a.amount }), now);
+    const next = applyAction(this.hand(t)!, { playerId: userId, type: a.type!, amount: a.amount });
+    this.observe(t, o => o.accepted(userId, now));
+    this.updateHand(t, next, now);
     this.finishRound(now);
   }
   tick(now: number, random?: RandomSource): boolean {
@@ -114,6 +133,7 @@ export class MttEngine {
     let changed = false;
     for (const t of s.tables) if (t.hand && t.deadline !== null && now >= t.deadline) {
       const h = this.hand(t)!;
+      this.observe(t, o => o.timeout(h.toActPlayerId!, t.deadline! - TURN_MS));
       this.updateHand(t, applyAction(h, { playerId: h.toActPlayerId!, type:
         getAvailableActions(h).some(a => a.type === ActionType.Check) ? ActionType.Check : ActionType.Fold }), now);
       changed = true;
@@ -127,6 +147,10 @@ export class MttEngine {
         const hand = runOutForcedAllIn(startHand(`${s.id}:${t.id}:${s.round}`, {
           maxSeats: 6, variant: 'holdem', structure: 'no-limit', blinds: { smallBlind: bb / 2, bigBlind: bb, ante: 0 },
         }, t.seats.map((id, seat) => ({ playerId: id, seat, stack: s.players.find(p => p.id === id)!.stack })), t.dealer, random));
+        if (socialEnabled()) {
+          const observer = new ParticipationObserver('tournaments', () => {});
+          observer.start(hand.handId, t.seats, now); t.social = observer.snapshot();
+        } else delete t.social;
         this.updateHand(t, hand, now);
       }
       this.finishRound(now); changed = true;

@@ -1,3 +1,5 @@
+import { socialParticipation } from '../journey/participation-runtime.js';
+import type { ParticipationObserver } from '../journey/participation-observer.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Tavolo Twister
@@ -187,7 +189,10 @@ export class TwisterRoom {
   private closed = false;
   private finita = false;
 
+  private readonly social?: ParticipationObserver;
+
   constructor(options: TwisterRoomOptions) {
+    this.social = socialParticipation('twister');
     this.roomId = options.roomId;
     this.multiplier = options.multiplier;
     this.buyIn = options.buyIn;
@@ -215,6 +220,7 @@ export class TwisterRoom {
   }
 
   close(): void {
+    this.social?.finish(Date.now());
     this.closed = true;
     this.clearBotTimer();
     this.clearTurnTimer();
@@ -301,6 +307,7 @@ export class TwisterRoom {
         partecipanti,
         this.dealerSeat,
       );
+      this.social?.start(this.state.handId, [this.humanId], Date.now());
       this.log = [];
       this.logId = 0;
       this.folded = new Set();
@@ -332,7 +339,7 @@ export class TwisterRoom {
       return;
     }
 
-    this.applica(this.humanId, type, amount);
+    this.applica(this.humanId, type, amount, true);
     this.scheduleBotTurn();
   }
 
@@ -340,6 +347,7 @@ export class TwisterRoom {
     playerId: PlayerId,
     type: ActionTypeT,
     amount?: number,
+    manual = false,
   ): void {
     const current = this.state;
     if (!current) return;
@@ -352,6 +360,9 @@ export class TwisterRoom {
       this.broadcast();
       return;
     }
+
+    if (manual) this.social?.accepted(playerId, Date.now());
+    if (isHandComplete(next)) this.social?.finish(Date.now());
 
     this.appendLog(playerId, type, amount, current.street);
     if (type === ActionType.Fold) this.folded.add(playerId);
@@ -502,6 +513,7 @@ export class TwisterRoom {
           ? ActionType.Fold
           : available[0]!.type;
 
+      this.social?.timeout(this.humanId, (this.turnDeadline ?? Date.now()) - TURN_MS);
       this.clearTurnTimer();
       this.sendError('Tempo scaduto.');
       this.applica(this.humanId, type);

@@ -1,3 +1,5 @@
+import { socialParticipation } from '../journey/participation-runtime.js';
+import type { ParticipationObserver } from '../journey/participation-observer.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Stanza di gioco autoritativa
@@ -176,7 +178,10 @@ export class Room {
    */
   private rakeCollected = 0;
 
+  private readonly social?: ParticipationObserver;
+
   constructor(options: RoomOptions) {
+    this.social = socialParticipation(options.variant ?? 'holdem');
     this.roomId = options.roomId;
     this.humanId = options.humanPlayerId;
     this.sendState = options.sendState;
@@ -208,6 +213,7 @@ export class Room {
 
   /** Chiude la stanza e annulla ogni conto alla rovescia. */
   close(): void {
+    this.social?.finish(Date.now());
     this.closed = true;
     this.clearBotTimer();
     this.clearTurnTimer();
@@ -382,6 +388,7 @@ export class Room {
 
     try {
       this.state = startHand(handId, this.config, participants, this.dealerSeat);
+      this.social?.start(this.state.handId, [this.humanId], Date.now());
       this.log = [];
       this.logId = 0;
       this.folded = new Set();
@@ -416,7 +423,7 @@ export class Room {
       return;
     }
 
-    this.applyAndBroadcast(this.humanId, type, amount);
+    this.applyAndBroadcast(this.humanId, type, amount, true);
     this.scheduleBotTurn();
   }
 
@@ -424,6 +431,7 @@ export class Room {
     playerId: PlayerId,
     type: ActionTypeT,
     amount?: number,
+    manual = false,
   ): void {
     const current = this.state;
     if (!current) return;
@@ -439,6 +447,9 @@ export class Room {
       this.broadcast();
       return;
     }
+
+    if (manual) this.social?.accepted(playerId, Date.now());
+    if (isHandComplete(next)) this.social?.finish(Date.now());
 
     this.appendLog(playerId, type, amount, current.street);
 
@@ -557,6 +568,7 @@ export class Room {
           ? ActionType.Fold
           : available[0]!.type;
 
+      this.social?.timeout(this.humanId, (this.turnDeadline ?? Date.now()) - TURN_MS);
       this.clearTurnTimer();
       this.sendError('Tempo scaduto.');
       this.applyAndBroadcast(this.humanId, type);

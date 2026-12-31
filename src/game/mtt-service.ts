@@ -1,3 +1,4 @@
+import { enqueueSocialEvent } from '../journey/participation-runtime.js';
 import { randomUUID } from 'node:crypto';
 import { MttEngine, newTournament, type MttSnapshot } from './mtt-engine.js';
 import type { MttCommand, MttState } from './mtt-protocol.js';
@@ -13,6 +14,7 @@ export class MttService {
   readonly owner = randomUUID();
   private entries = new Map<string, Entry>();
   private watches = new Map<string, Watch>();
+  private readonly socialDelivered = new Set<string>();
   private ready = false;
   private closed = false;
   private refreshAt = -Infinity;
@@ -61,6 +63,13 @@ export class MttService {
     try {
       e.record = await this.store<MttRecord>('commit', e.pending);
       e.pending = undefined; e.error = undefined;
+      const liveIds = new Set([...this.entries.values()].flatMap(entry => (entry.record.snapshot.socialPending ?? []).map(event => event.eventId)));
+      for (const id of this.socialDelivered) if (!liveIds.has(id)) this.socialDelivered.delete(id);
+      // Soltanto fatti contenuti nel checkpoint confermato; replay sicuro dopo ACK perso.
+      for (const event of e.record.snapshot.socialPending ?? []) {
+        try { if (enqueueSocialEvent(event)) this.socialDelivered.add(event.eventId); }
+        catch { console.error('Social Progress: outbox MTT non disponibile; eventi nel checkpoint'); }
+      }
     } catch (error) {
       // Rifiuto certo (conflitto/lease): niente retry infinito del vecchio comando.
       if ((error as { status?: number }).status === 409) e.pending = undefined;
@@ -70,6 +79,7 @@ export class MttService {
     }
   }
   private async persist(e: Entry, engine: MttEngine, requestId: string, command: unknown, actor?: string): Promise<void> {
+    if (engine.state.socialPending) engine.state.socialPending = engine.state.socialPending.filter(event => !this.socialDelivered.has(event.eventId));
     engine.state.savedAt = this.now(); engine.assertIntegrity();
     e.pending = { id: e.record.id, owner: this.owner, epoch: e.record.epoch,
       revision: e.record.revision, requestId, command, actor, snapshot: engine.state };

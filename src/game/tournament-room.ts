@@ -1,3 +1,4 @@
+import { socialParticipation } from '../journey/participation-runtime.js';
 import { showdownView } from './showdown-view.js';
 import { startHand, applyAction, getAvailableActions, isHandComplete, currentPotTotal,
   ActionType, PlayerStatus, type HandState, type TableConfig } from '../engine/index.js';
@@ -18,6 +19,7 @@ export class TournamentRoom {
   private handNumber = 0;
   private handStacks = new Map<string, number>();
   private turnKey = '';
+  private readonly social = socialParticipation('tournaments');
 
   constructor(readonly id: string, players: { id: string; name: string }[], readonly startedAt: number) {
     if (players.length < TOURNAMENT.minPlayers || players.length > TOURNAMENT.maxPlayers || new Set(players.map(p => p.id)).size !== players.length) {
@@ -36,24 +38,27 @@ export class TournamentRoom {
       this.handStacks = new Map(alive.map(p => [p.id, p.stack]));
       this.hand = runOutForcedAllIn(startHand(`${this.id}-${++this.handNumber}`, config,
         alive.map(p => ({ playerId: p.id, seat: p.seat, stack: p.stack })), this.dealer));
+      this.social?.start(this.hand.handId, alive.map(p => p.id), now);
       this.afterAction(now);
       return true;
     }
     if (this.hand && !isHandComplete(this.hand) && this.deadline !== null && now >= this.deadline) {
       const actions = getAvailableActions(this.hand);
+      this.social?.timeout(this.hand.toActPlayerId!, this.deadline - TOURNAMENT.turnMs);
       this.act(this.hand.toActPlayerId!, { id: this.id, handId: this.hand.handId, version: this.version,
-        type: actions.some(a => a.type === ActionType.Check) ? ActionType.Check : ActionType.Fold }, now);
+        type: actions.some(a => a.type === ActionType.Check) ? ActionType.Check : ActionType.Fold }, now, false);
       return true;
     }
     return false;
   }
 
-  act(playerId: string, action: TournamentAction, now: number): void {
+  act(playerId: string, action: TournamentAction, now: number, manual = true): void {
     if (!this.hand || this.winner || isHandComplete(this.hand) || action.id !== this.id ||
       action.handId !== this.hand.handId || action.version !== this.version || this.hand.toActPlayerId !== playerId) {
       throw new Error('Turno non più valido: attendi lo stato aggiornato.');
     }
     this.hand = applyAction(this.hand, { playerId, type: action.type, amount: action.amount });
+    if (manual) this.social?.accepted(playerId, now);
     this.afterAction(now);
   }
 
@@ -61,6 +66,7 @@ export class TournamentRoom {
     const hand = this.hand!;
     this.version++;
     if (isHandComplete(hand)) {
+      this.social?.finish(now);
       const before = this.players.filter(p => p.place === null).length;
       for (const p of hand.players) this.players.find(x => x.id === p.playerId)!.stack = p.stack;
       // Eliminazioni simultanee: stack a inizio mano, poi posto (regola pubblicata in lobby).
