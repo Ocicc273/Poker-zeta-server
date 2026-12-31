@@ -59,7 +59,7 @@ var artOnly = {
   boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
   queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
   warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
-  "don-klauz": { name: "Klauz", artwork: null }
+  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
 };
 
 // src/features/players/nomi.ts
