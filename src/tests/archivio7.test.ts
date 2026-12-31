@@ -35,7 +35,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     tester,
     vault: true,
   });
-  const a = b.apri(),
+  const a = b.apri(randomUUID(), 'Sara', '2026-03-20T00:00:00Z'),
     d = b.apri();
   const scope = (id: string) =>
     createHash('sha256')
@@ -140,6 +140,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     assert.equal((await abito(a, null)).provaModelli, undefined);
     await abito(a, { modello: 'bouncer', versione: 0 }, 403);
     await abito(a, { modello: 'onyx', versione: 0 }, 403);
+    await abito(d, { modello: 'ocicc', versione: 0 }, 403);
     assert.deepEqual(await abito(a, { modello: 'ocicc', versione: 0 }), {
       versione: 1,
       modello: 'ocicc',
@@ -282,7 +283,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         assert.equal(view.players.filter((p: any) => p.holeCards).length, 1);
         assert.deepEqual(view.players.map((p:any)=>p.tenuta),[
           {modello:'ocicc',dorso:'royal-gold'},
-          {modello:'ocicc',dorso:null},
+          {modello:'giarack',dorso:null},
           {modello:'bouncer',dorso:'championship'}
         ]);
       }

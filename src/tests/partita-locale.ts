@@ -35,7 +35,9 @@ export async function banco(
   const consultazioni: string[] = [];
   const identita = new Map<string, string>();
   const nomi = new Map<string, string | null>();
-  function apri(id: string = randomUUID(), nome: string | null = 'Sara') {
+  const aperture = new Map<string,string>();
+  function apri(id: string = randomUUID(), nome: string | null = 'Sara', creazione = '2027-01-02T00:00:00Z') {
+    aperture.set(id, creazione);
     nomi.set(id, nome);
     const token = randomUUID();
     identita.set(token, id);
@@ -61,6 +63,7 @@ export async function banco(
             email: 'sara@example.invalid',
             aud: 'authenticated',
             role: 'authenticated',
+            created_at: aperture.get(id),
             app_metadata: {},
             user_metadata: {},
           })

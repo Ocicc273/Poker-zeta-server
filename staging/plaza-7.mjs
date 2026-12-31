@@ -939,6 +939,7 @@ var opere = Object.keys(artOnly);
 var isModel = (s) => typeof s === "string" && Object.hasOwn(nomi, s);
 var soloOpera = (s) => typeof s === "string" && Object.hasOwn(artOnly, s);
 var isSpecial = (id2) => id2 === "eclipse" || id2 === "onyx";
+var grantKey = (id2) => "pz_journey_owned_" + id2;
 var tappe = new Map(
   Object.entries(destinations).map(([id2, city]) => [id2, reward(city)])
 );
@@ -1280,6 +1281,34 @@ function tabellone(fonte2) {
   };
 }
 
+// src/features/players/diritti-storici.ts
+var cambioCatalogo = "2026-12-31T19:49:00.000Z";
+var primaDelCambio = Date.parse(cambioCatalogo);
+var inclusi = [
+  "ocicc",
+  "goblin",
+  "purple",
+  "phantom",
+  "giarack-street",
+  "boss",
+  "shyvana",
+  "krypt"
+];
+function dirittiStorici({ created_at, app_metadata }) {
+  if (!(Date.parse(created_at) < primaDelCambio)) return app_metadata;
+  const diritti = { ...app_metadata };
+  const elenco = new Set(
+    Array.isArray(diritti.pz_riporto_88b3990) ? diritti.pz_riporto_88b3990 : []
+  );
+  for (const id2 of inclusi) {
+    const chiave = grantKey(id2);
+    if (!Object.hasOwn(diritti, chiave)) diritti[chiave] = true;
+    if (diritti[chiave] === true) elenco.add(id2);
+  }
+  diritti.pz_riporto_88b3990 = Array.from(elenco);
+  return diritti;
+}
+
 // src/features/plaza/identita.server.ts
 async function verificaProfilo(context) {
   const { supabase, userId } = context;
@@ -1297,7 +1326,7 @@ async function verificaProfilo(context) {
   if (!nome) throw Error("Completa il profilo");
   const inventario = context.tester ? [...models] : inventory(
     livello.data.zeta_prestige,
-    account.data.user.app_metadata,
+    dirittiStorici(account.data.user),
     modelli.data.map((m) => m.model_id)
   ).owned;
   const owned = context.tester ? inventario : inventario.filter((m) => !isSpecial(m));
