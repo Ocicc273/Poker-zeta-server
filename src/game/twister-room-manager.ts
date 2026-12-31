@@ -15,6 +15,7 @@
  */
 
 import type { Server } from 'socket.io';
+import { riferimento, riprendi } from './rientro.js';
 
 import {
   sanitizeTwisterBuyIn,
@@ -47,10 +48,13 @@ interface ActiveTwister {
   sessionId: string;
   playerId: PlayerId;
   socketId: string | null;
+  accessId?: string;
   /** Z-Coins prelevati dal bankroll: 2 × buy-in. */
   drawn: number;
   buyIn: number;
   settled: boolean;
+  liquidazione?: Promise<void>;
+  ricevuta?: { reason: string; daVerificare: boolean };
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -84,16 +88,19 @@ export async function joinTwister(
   playerId: PlayerId,
   playerName: string,
   requestedBuyIn: unknown,
+  accessId?: string,
 ): Promise<JoinTwisterResult> {
+  if (accessId !== undefined && !riferimento(accessId)) throw new WalletError('Ingresso non valido.');
   const existing = games.get(playerId);
 
   if (existing) {
-    existing.socketId = socketId;
-    existing.room.resendState();
+    riprendiConEsito(existing, socketId, accessId);
     return { room: existing.room, reattached: true };
   }
 
-  const buyIn = sanitizeTwisterBuyIn(requestedBuyIn);
+  if (typeof requestedBuyIn !== 'number' || !Number.isSafeInteger(requestedBuyIn) || requestedBuyIn !== sanitizeTwisterBuyIn(requestedBuyIn))
+    throw new WalletError('Controlla il buy-in e conferma un importo disponibile.');
+  const buyIn = requestedBuyIn;
 
   // Estratto dal server prima della prima mano, con node:crypto.
   const multiplier = drawMultiplier();
@@ -133,10 +140,13 @@ export async function joinTwister(
         tableId: `twister-${playerId}`,
         format: 'twister' as const,
         twisterMultiplier: multiplier,
+        twisterBuyIn: buyIn,
       }),
     sendError: (message) => emitToPlayer(playerId, ServerEvent.Error, { message }),
     onFinish: (result) => {
-      void settle(playerId, result).catch((error) => {
+      const entry = games.get(playerId);
+      if (!entry || entry.liquidazione) return;
+      entry.liquidazione = settle(playerId, result).catch((error) => {
         console.error(`Liquidazione Twister fallita (${playerId}):`, error);
       });
     },
@@ -149,6 +159,7 @@ export async function joinTwister(
     sessionId,
     playerId,
     socketId,
+    accessId,
     drawn,
     buyIn,
     settled: false,
@@ -220,28 +231,33 @@ async function settle(playerId: PlayerId, result: TwisterResult): Promise<void> 
     }
   }
 
+  let daVerificare = false;
   try {
     await closeTableSession(entry.sessionId, premioUmano);
     console.log(
       `Twister concluso per ${playerId}: ${result.multiplier}x, premio ${premioUmano}, al bankroll ${alBankroll}`,
     );
   } catch (error) {
+    daVerificare = true;
     console.error(`Accredito del premio fallito (${entry.sessionId}):`, error);
   }
 
-  // Il client non ha nessun altro modo di sapere che il torneo è
-  // finito: TableView descrive una mano, non una partita. Il premio
-  // viaggia nel testo, così non serve toccare il protocollo.
-  emitToPlayer(playerId, ServerEvent.TableClosed, {
-    reason:
-      premioUmano > 0
+  // Un rientro durante la schermata finale deve ritrovare anche l'esito.
+  // Non si ricalcola il premio e non si apre un'altra sessione.
+  if (games.get(playerId) !== entry) return;
+  entry.ricevuta = {
+    daVerificare,
+    reason: daVerificare
+      ? 'Twister concluso. Verifica il risultato nei movimenti del wallet.'
+      : premioUmano > 0
         ? `${result.multiplier}× — hai vinto ${premioUmano.toLocaleString('it-IT')} Z-Coins`
         : `${result.multiplier}× — nessun premio questa volta`,
-  });
+  };
+  emitToPlayer(playerId, ServerEvent.TableClosed, entry.ricevuta);
 
   entry.cleanupTimer = setTimeout(() => {
     const corrente = games.get(playerId);
-    if (corrente && corrente.settled) {
+    if (corrente === entry && corrente.settled) {
       corrente.room.close();
       games.delete(playerId);
     }
@@ -281,7 +297,7 @@ export function activeTwisterCount(): number {
  */
 export function dismissTwister(playerId: PlayerId): boolean {
   const entry = games.get(playerId);
-  if (!entry || !entry.settled) return false;
+  if (!entry?.ricevuta) return false;
 
   if (entry.cleanupTimer !== null) clearTimeout(entry.cleanupTimer);
   entry.room.close();
@@ -309,7 +325,10 @@ export async function closeAllTwisterRooms(): Promise<void> {
     entries.map(async (entry) => {
       if (entry.cleanupTimer !== null) clearTimeout(entry.cleanupTimer);
       entry.room.close();
-      if (entry.settled) return;
+      if (entry.settled) {
+        await entry.liquidazione;
+        return;
+      }
 
       if (entry.drawn > 0) {
         await returnToBotPool(entry.drawn, 'twister_cancelled').catch((error) => {
@@ -324,4 +343,28 @@ export async function closeAllTwisterRooms(): Promise<void> {
       console.log(`Twister annullato per ${entry.playerId}: rimborsati ${entry.buyIn}`);
     }),
   );
+}
+
+// I bot non ricevono emote e non cambiano strategia.
+export function gestiTwister(id: string, socket: string) {
+  const entry = games.get(id);
+  if (!entry || entry.socketId !== socket) return;
+  return { tavolo: entry.room.roomId, collegati: [socket] };
+}
+
+function riprendiConEsito(posto: ActiveTwister, socketId: string, accessId?: string) {
+  riprendi(io, posto, socketId, accessId);
+  if (posto.ricevuta) emitToPlayer(posto.playerId, ServerEvent.TableClosed, posto.ricevuta);
+}
+
+// Percorso senza creazione, iscrizione, addebito o ricalcolo dello stack.
+export function rientraTwister(id: PlayerId, socketId: string, accessId: string) {
+  const posto = games.get(id);
+  if (!posto || posto.accessId !== accessId) return false;
+  riprendiConEsito(posto, socketId, accessId);
+  return true;
+}
+
+export function attivoTwister(id: PlayerId, socketId: string) {
+  return games.get(id)?.socketId === socketId;
 }

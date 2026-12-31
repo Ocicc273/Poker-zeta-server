@@ -43,6 +43,7 @@ export function chipView(view: TableView): TableView {
   return { ...view, pot: n(view.pot), currentBet: n(view.currentBet),
     players: view.players.map(p => ({ ...p, stack: n(p.stack), committedThisStreet: n(p.committedThisStreet) })),
     payouts: view.payouts.map(p => ({ ...p, amount: n(p.amount) })),
+    ...(view.settledPots && { settledPots: view.settledPots.map(p => ({ ...p, amount: n(p.amount) })) }),
     blinds: { smallBlind: n(view.blinds.smallBlind), bigBlind: n(view.blinds.bigBlind), ante: 0 },
     availableActions: view.availableActions.map(a => ({ ...a,
       ...(a.minAmount === undefined ? {} : { minAmount: n(a.minAmount) }),
@@ -314,4 +315,15 @@ async function finishClose(entry: Entry, actor: string): Promise<boolean> {
 export async function stopClubRooms() {
   // Lo spegnimento non liquida una mano incompleta: il riavvio riprende l'ultimo checkpoint.
   for (const entry of tables.values()) entry.room.close();
+}
+
+// Il riferimento al socket si consulta soltanto nel registro che possiede il posto.
+export function gestiClub(id: string, socket: string) {
+  const room = clubRoomByPlayer(id);
+  if (!room || !room.eSeduto(id) || sockets.get(id) !== socket) return;
+  const collegati = room.playerIds().flatMap(user => {
+    const target = sockets.get(user);
+    return target && clubRoomByPlayer(user) === room ? [target] : [];
+  });
+  return { tavolo: room.code, collegati };
 }

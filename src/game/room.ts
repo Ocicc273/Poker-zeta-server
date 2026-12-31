@@ -2,7 +2,7 @@ import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Stanza di gioco autoritativa
  *
- * Una stanza contiene un giocatore umano e due bot. Il motore gira
+ * Una stanza contiene un giocatore umano e i bot del catalogo. Il motore gira
  * qui: il client non calcola nulla, riceve una proiezione dello
  * stato e chiede di agire.
  *
@@ -20,7 +20,6 @@ import {
   ActionType,
   PlayerStatus,
   type ActionType as ActionTypeT,
-  type BotProfile,
   type HandState,
   type PlayerId,
   type Street,
@@ -48,31 +47,7 @@ import type { Variant } from '../engine/table-types.js';
 
 /* ── Avversari ───────────────────────────────────────────── */
 
-interface BotDefinition {
-  playerId: PlayerId;
-  name: string;
-  profile: BotProfile;
-  seat: number;
-}
-
-/**
- * I NOMI NON SONO A CASO: ognuno deve avere una faccia nella tabella
- * FACES del client, dentro TableScene, se no il tavolo si riempie di
- * gente senza volto. Don Duck porta la faccia di Boss.
- *
- * Cinque perché sei sono le poltrone disegnate nella sala e una la
- * occupa chi guarda. Ogni bot in più fa pescare di più dal bankroll
- * dei bot a ogni tavolo aperto: il pool è finito e se non basta il
- * tavolo viene rifiutato col buy-in rimborsato, quindi non si
- * stampano fiche — ma i tavoli alti diventano più facili da negare.
- */
-const BOTS: readonly BotDefinition[] = [
-  { playerId: 'bot-1', name: 'Giarack', profile: 'tight', seat: 1 },
-  { playerId: 'bot-2', name: 'Don Duck', profile: 'loose', seat: 2 },
-  { playerId: 'bot-3', name: 'Zena', profile: 'balanced', seat: 3 },
-  { playerId: 'bot-4', name: 'Zun Zun', profile: 'loose', seat: 4 },
-  { playerId: 'bot-5', name: 'Shyvana', profile: 'tight', seat: 5 },
-];
+import { BOTS, BOT_THINK_MS, type BotDefinition } from './bot-config.js';
 
 /** Quanti avversari siedono al tavolo. Serve al gestore delle stanze. */
 export const BOT_COUNT = BOTS.length;
@@ -91,15 +66,6 @@ if (BOT_COUNT + 1 !== MAX_SEATS) {
       `sono ${BOT_COUNT}. Uno dei due è rimasto indietro.`,
   );
 }
-
-/**
- * Pausa prima di ogni azione dei bot.
- *
- * Sul server ha un secondo scopo oltre alla leggibilità: senza
- * pausa, una mano fra soli bot si risolverebbe in un ciclo stretto
- * bloccando il thread.
- */
-const BOT_THINK_MS = 900;
 
 /**
  * Tempo concesso al giocatore per agire.

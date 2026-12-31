@@ -25,6 +25,16 @@ export class TournamentService {
     return result;
   }
 
+  gesti(user: string, socket: string) {
+    const w = this.watches.get(socket);
+    if (!w || w.userId !== user || this.closed || this.paused ||
+        this.record?.status !== 'running' || !this.room?.hand) return;
+    const ids = new Set(this.room.players.filter(p => p.place === null).map(p => p.id));
+    if (!ids.has(user)) return;
+    return { tavolo: this.record.id, collegati: [...this.watches].flatMap(([id, p]) =>
+      ids.has(p.userId) ? [id] : []) };
+  }
+
   hasPlayer(id: string): boolean {
     return this.pending.has(id) || !!this.record?.entries.some(e => e.user_id === id && e.active);
   }

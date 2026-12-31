@@ -34,12 +34,9 @@ import {
 export const MAX_SEATS = 6;
 
 /**
- * Posti di un tavolo privato.
- *
- * Sei è il numero delle poltrone disegnate nella sala: mettere un
- * settimo giocatore significherebbe non avere dove sederlo.
+ * Capienza multiplayer. Il tavolo classico con bot e il Twister restano separati.
  */
-export const MAX_SEATS_PRIVATE = 6;
+export const MAX_SEATS_PRIVATE = 8;
 
 /** Limiti assoluti, ricavati dalla scala invece di essere ripetuti. */
 export const MIN_BUY_IN = LOWEST_LEVEL.minBuyIn;
@@ -110,3 +107,4 @@ export function deriveTableConfig(
     stake,
   };
 }
+

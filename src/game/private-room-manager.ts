@@ -530,3 +530,14 @@ function publishClubTables(clubId: string): void {
   io?.to('club:' + clubId).emit('server:club-tables', clubTableSummaries(clubId));
 }
 
+
+// Il riferimento al socket si consulta soltanto nel registro che possiede il posto.
+export function gestiPrivati(id: string, socket: string) {
+  const room = getPrivateTableByPlayer(id);
+  if (!room || !room.eSeduto(id) || socketByPlayer.get(id) !== socket) return;
+  const collegati = room.playerIds().flatMap(user => {
+    const target = socketByPlayer.get(user);
+    return target && getPrivateTableByPlayer(user) === room ? [target] : [];
+  });
+  return { tavolo: room.code, collegati };
+}
