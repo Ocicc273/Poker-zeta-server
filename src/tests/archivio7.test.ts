@@ -127,6 +127,16 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     assert.deepEqual(await dorso(a,{dorso:null,versione:0}),{...scelto,conflitto:true});
     assert.deepEqual(await dorso(d,null),{dorso:null,versione:0});
     assert.equal((await dorso(riservato,{dorso:'championship',versione:0})).versione,1);
+    const visiera = (persona: typeof a, richiesta: unknown, status=200) =>
+      abito(persona,richiesta,status,'visiera');
+    await visiera(a,{modello:'ocicc',indossata:true,versione:0,per:tester},403);
+    await visiera(a,{modello:'../ocicc',indossata:true,versione:0},403);
+    const conCasco = {modelli:['ocicc'],versione:1};
+    assert.deepEqual(await visiera(a,{modello:'ocicc',indossata:true,versione:0}),conCasco);
+    assert.equal((await visiera(a,{modello:'zena',indossata:true,versione:0})).conflitto,true);
+    assert.deepEqual(await visiera(d,null),{modelli:[],versione:0});
+    // Zena non è il personaggio scelto da d. La visiera non deve comparire al suo posto.
+    assert.equal((await visiera(d,{modello:'zena',indossata:true,versione:0})).versione,1);
 
     const speciale = await abito(riservato, {
       modello: 'bouncer',
@@ -282,7 +292,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
         assert.equal(view.players.filter((p: any) => p.isBot).length, 0);
         assert.equal(view.players.filter((p: any) => p.holeCards).length, 1);
         assert.deepEqual(view.players.map((p:any)=>p.tenuta),[
-          {modello:'ocicc',dorso:'royal-gold'},
+          {modello:'ocicc',dorso:'royal-gold',visiera:true},
           {modello:'giarack',dorso:null},
           {modello:'bouncer',dorso:'championship'}
         ]);
@@ -463,6 +473,7 @@ test('Archivio 7 · ripartenza, account separati, pass album, supporto e simulaz
     assert.equal((await salotto(a)).abilitato,true);
     assert.deepEqual(await shop(null),riposto);
     assert.deepEqual(await dorso(a,null),scelto);
+    assert.deepEqual(await visiera(a,null),conCasco);
     assert.deepEqual(await dorso(d,null),{dorso:null,versione:0});
     assert.deepEqual(await dorso(a,{dorso:null,versione:1}),{dorso:null,versione:2});
     assert.deepEqual((await abito(d, null, 200, 'emporio')).posti, {});

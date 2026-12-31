@@ -68,7 +68,7 @@ export function salaOspiti(
   });
   const tavoli = r3 && scheda && new Lounge({
     archivio:allenamento(r3.tavoli, Date.now, {ripresa:existsSync(r3.tavoli),etichetta:"pz-r3-privata"}),
-    contemporanee:8, automatici:true, dorso:scheda.dorso
+    contemporanee:8, automatici:true, dorso:scheda.dorso, visiera:scheda.visiera
   });
   const lounge=tavoli && new CanaleLounge(tavoli);
   const chiudiDb = innesta(solo, db);
@@ -95,7 +95,7 @@ export function salaOspiti(
       const v=s.data.visita as Visita;
       const p=scheda.opera(v.id,!!v.permanente,{tipo:"leggi"});
       s.emit("server:lounge-capabilities",{attiva:true,promemoria:true,riscontro:true,allenamento:true});
-      lounge.collega(s,{id:v.id,nome:p.nome,tenuta:{modello:p.modello,dorso:p.dorso.dorso}});
+      lounge.collega(s,{id:v.id,nome:p.nome,tenuta:{modello:p.modello,dorso:p.dorso.dorso,...(p.visiera.modelli.includes(p.modello)&&{visiera:true})}});
     });
     tavoli.ascolta(id=>{
       for(const utente of sala.promemoria(id).keys()){

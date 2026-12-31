@@ -36,6 +36,7 @@ const visite = visita && mondo ? await ospiti() : undefined;
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
 const sala = new Lounge({
   dorso: mondo?.dorsoPubblico,
+  visiera: mondo?.visieraPubblica,
   viaggio: config.viaggio,
   automatici: config.automatici,
   contemporanee: config.contemporanee,

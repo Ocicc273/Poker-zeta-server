@@ -2490,6 +2490,38 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
   };
 }
 
+// servizi/plaza/visiera.ts
+function visiere(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS prova_visiere (
+    alias TEXT PRIMARY KEY, modelli TEXT NOT NULL, versione INTEGER NOT NULL CHECK(versione>0)
+  ) STRICT`);
+  const leggi = db.prepare("SELECT modelli,versione FROM prova_visiere WHERE alias=?");
+  const inizia = db.prepare("INSERT OR IGNORE INTO prova_visiere VALUES(?,?,1)");
+  const cambia = db.prepare(
+    "UPDATE prova_visiere SET modelli=?,versione=versione+1 WHERE alias=? AND versione=?"
+  );
+  return (alias, richiesta2) => {
+    const row = leggi.get(alias);
+    const corrente = {
+      modelli: row ? JSON.parse(String(row.modelli)).filter(isModel) : [],
+      versione: Number(row?.versione ?? 0)
+    };
+    if (richiesta2 === null) return corrente;
+    if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
+    const { modello, indossata, versione: versione2, ...altro } = richiesta2;
+    if (Object.keys(altro).length || !Number.isSafeInteger(versione2) || typeof indossata !== "boolean" || typeof modello !== "string" || !isModel(modello))
+      throw Error();
+    if (corrente.modelli.includes(modello) === indossata) return corrente;
+    if (versione2 !== corrente.versione) return { ...corrente, conflitto: true };
+    const modelli = corrente.modelli.filter((id2) => id2 !== modello);
+    if (indossata) modelli.push(modello);
+    const testo = JSON.stringify(modelli);
+    const esito = row ? cambia.run(testo, alias, corrente.versione) : inizia.run(alias, testo);
+    if (!esito.changes) throw Error();
+    return { modelli, versione: corrente.versione + 1 };
+  };
+}
+
 // src/features/carte/collezione.ts
 var incisioni = [
   ["neon-core", "PZ Neon Core", "Ciano e ametista su circuiti incisi", "#62f5fb"],
@@ -3064,6 +3096,7 @@ function posizione(value) {
   if (!areaPubblica(wing) || obj.busy || typeof obj.pilot !== "string" || !/^[a-z0-9-]{1,48}$/.test(obj.pilot) || typeof obj.emote !== "string" || !azioni.has(obj.emote))
     return;
   const out = { pilot: obj.pilot, emote: obj.emote, available: false, wing };
+  if (obj.visiera === true) out.visiera = true;
   for (const key of Object.keys(limiti2)) {
     const v = obj[key], [min, max] = limiti2[key];
     if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) return;
@@ -3076,7 +3109,7 @@ function posizione(value) {
   return out;
 }
 function quiete(a, b2) {
-  return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
+  return !!a && !a.emote && !b2.emote && a.pilot === b2.pilot && a.visiera === b2.visiera && a.walk === 0 && b2.walk === 0 && !a.run && !b2.run && !a.wave && !b2.wave && Math.abs(a.turn) < 0.01 && Math.abs(b2.turn) < 0.01 && a.x === b2.x && a.y === b2.y && a.z === b2.z && a.yaw === b2.yaw && a.seat === b2.seat && a.surface === b2.surface && a.relax === b2.relax;
 }
 
 // servizi/plaza/campioni.ts
@@ -5733,6 +5766,7 @@ function istanze(server, {
   let sportello;
   const dorsi = album ? mazzo(db) : void 0;
   const vesti = album ? guardaroba(db) : void 0;
+  const visiera = album ? visiere(db) : void 0;
   const beni = album ? emporio(db) : void 0;
   const cassa = vault && beni ? contoL2(db) : void 0;
   const sportL2 = cassa ? mercato(
@@ -6139,6 +6173,7 @@ function istanze(server, {
     sportL2,
     vesti,
     dorsi,
+    visiera,
     interno(u) {
       const row = db.prepare("SELECT interno,rev FROM attico WHERE utente=?").get(u);
       return row ? { oggetti: JSON.parse(String(row.interno)), revisione: Number(row.rev) } : {};
@@ -6756,6 +6791,7 @@ function rotazione(t) {
 }
 function creaScheda(db, cassa, shop, ora = Date.now) {
   const dorsi = mazzo(db);
+  const visiera = visiere(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS r3_giri(utente TEXT NOT NULL,giorno TEXT NOT NULL,indice INTEGER NOT NULL,
       importo INTEGER NOT NULL,istante INTEGER NOT NULL,PRIMARY KEY(utente,giorno)) STRICT;
@@ -6931,6 +6967,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
       missioni: missioni(u, t),
       ruota: giro.get(u, oggi),
       dorso: dorsi(u, null),
+      visiera: visiera(u, null),
       prestiti: posseduti,
       scaffale,
       visitate: db.prepare("SELECT DISTINCT luogo FROM r3_tracce WHERE utente=? AND tipo='arena'").all(u).map((v) => String(v.luogo)),
@@ -6960,6 +6997,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
       return { ...scheda(u, permanente, t), scaffale: esito };
     }
     let conflitto = false;
+    let visieraSuperata = false;
     if (cmd.tipo !== "leggi")
       cassa.transazione(() => {
         switch (cmd.tipo) {
@@ -6977,6 +7015,11 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
             db.prepare(
               "INSERT INTO r3_pilota VALUES(?,?) ON CONFLICT(utente) DO UPDATE SET modello=excluded.modello"
             ).run(u, id2);
+            break;
+          }
+          case "visiera": {
+            const { modello: modello2, indossata, versione: versione2 } = cmd;
+            visieraSuperata = !!visiera(u, { modello: modello2, indossata, versione: versione2 }).conflitto;
             break;
           }
           case "dorso": {
@@ -7025,6 +7068,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
       });
     const vista = scheda(u, permanente, t);
     if (conflitto) vista.dorso.conflitto = true;
+    if (visieraSuperata) vista.visiera.conflitto = true;
     return vista;
   }
   function salotto(u, dato) {
@@ -7040,6 +7084,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     condivisa,
     salotto,
     dorso: (u) => dorsi(u, null).dorso,
+    visiera: async (u, id2) => visiera(u, null).modelli.some((m) => m === id2),
     modello
   };
 }
@@ -7090,6 +7135,8 @@ function richiesta(url, corpo) {
       return { tipo: "emporio", dati: v };
     case "/permesso/dorso":
       return { tipo: "dorso", dati: v };
+    case "/permesso/visiera":
+      return { tipo: "visiera", dati: v };
     case "/permesso/guardaroba":
       return { tipo: "guardaroba", dati: v };
     case "/permesso/album":
@@ -7255,6 +7302,13 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
           if (t.dati !== null && !scelta.conflitto) await conferma?.();
           return fine(200, scelta);
         }
+        case "visiera": {
+          if (!volume || !chiudi2.visiera) throw Error();
+          const alias = await firmaAlbum(chiave).alias("visiera/" + ctx.userId);
+          const scelta = chiudi2.visiera(alias, t.dati);
+          if (t.dati !== null && !scelta.conflitto) await conferma?.();
+          return fine(200, scelta);
+        }
         case "guardaroba": {
           if (!volume || !chiudi2.vesti) throw Error();
           const utente2 = await verificaProfilo(ctx);
@@ -7294,6 +7348,15 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
     const alias = await firma.alias("dorsi/" + id2);
     return chiudi2.dorsi(alias, null).dorso;
   }
+  async function visieraPubblica(id2, modello) {
+    if (!volume || !chiudi2.visiera) return false;
+    const alias = await firma.alias("visiera/" + id2);
+    return chiudi2.visiera(alias, null).modelli.some((m) => m === modello);
+  }
+  async function vestito(id2, dorso, modello) {
+    const visiera = await visieraPubblica(id2, modello);
+    return { dorso, modello, ...visiera && { visiera } };
+  }
   async function tenuta(id2, token) {
     if (!volume || !chiudi2.dorsi || !chiudi2.vesti) return;
     const dorso = await dorsoPubblico(id2);
@@ -7301,13 +7364,13 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
     if (chiudi2.vesti(alias, models, null).modello) {
       try {
         const ctx = await utente("Bearer " + token, 2600);
-        if (ctx.userId === id2) return { dorso, modello: await personaggio(ctx) };
+        if (ctx.userId === id2) return vestito(id2, dorso, await personaggio(ctx));
       } catch {
       }
     }
-    return { dorso, modello: modelliIniziali[0] };
+    return vestito(id2, dorso, modelliIniziali[0]);
   }
-  return { canale, permesso, chiudi: chiudi2, tenuta, dorsoPubblico, pronto: chiudi2.pronto };
+  return { canale, permesso, chiudi: chiudi2, tenuta, dorsoPubblico, visieraPubblica, pronto: chiudi2.pronto };
 }
 export {
   collaudo,

@@ -107,7 +107,7 @@ export interface PayoutView {
  */
 export interface PlayerView {
   /** Solo allestimento di prova, convalidato dal server, uguale per tutta la sessione. */
-  tenuta?: { modello: string; dorso: string | null };
+  tenuta?: { modello: string; dorso: string | null; visiera?: boolean };
   playerId: PlayerId;
   name: string;
   seat: number;

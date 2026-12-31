@@ -62,6 +62,7 @@ export type Cerca = { id?: string; codice?: string };
 type Esito = { autore: string | null; impronta: string; id: string };
 type Opzioni = {
   dorso?: (id: string) => Promise<string | null> | string | null;
+  visiera?: (id: string, modello: string) => Promise<boolean>;
   archivio?: Archivio;
   contemporanee?: number;
   viaggio?: boolean;
@@ -305,7 +306,9 @@ export class Lounge {
           try {
             const id = await leggi(p.id);
             if (id !== null && !['neon-core','royal-gold','black-diamond','cosmic-vault','zeta-eclipse','championship'].includes(id)) return;
-            p.tenuta = { modello: p.tenuta?.modello ?? 'ocicc', dorso: id };
+            const modello = p.tenuta?.modello ?? 'ocicc';
+            const visiera = await this.opzioni.visiera?.(p.id, modello);
+            p.tenuta = { modello, dorso: id, ...(visiera && { visiera }) };
           } catch { /* assenza temporanea: conserva la scelta già convalidata */ }
         }));
       }
