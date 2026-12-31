@@ -23,12 +23,13 @@ test("R3 · Brotli solo sul codice statico richiesto, sempre separato dai dati d
     async function esegui(url:string, headers:Record<string,string>, metodo="GET") {
       const req = new IncomingMessage(new Socket());
       req.method = metodo;
+      req.url = url;
       req.headers = headers;
       const res = new ServerResponse(req);
       res.setHeader("Cache-Control", "private, no-store");
       let dati:Buffer|undefined;
       res.end = ((b?:Buffer) => {dati = b;return res}) as typeof res.end;
-      const inviato = await invia(req,res,url,file,contenuto.length);
+      const inviato = await invia(req,res,url.split("?")[0],file,contenuto.length);
       return {res, dati, inviato};
     }
     const accetto = {"accept-encoding":"br"};
@@ -48,6 +49,15 @@ test("R3 · Brotli solo sul codice statico richiesto, sempre separato dai dati d
     assert.ok(!(await esegui("/visita/ospite.json",accetto)).inviato);
     const header = (x:string)=>({"if-none-match":x});
     assert.ok(!(await esegui("/pz6/main.js",header("*"))).inviato);
+    const r11 = "/pz6/main.js?v=pz6-r11";
+    const prima = await esegui(r11, accetto);
+    const tag = 'W/"'+codice+'"';
+    assert.equal(prima.res.getHeader("ETag"),tag);
+    assert.equal(prima.res.getHeader("Cache-Control"),"private, no-cache");
+    assert.equal((await esegui(r11,header(tag))).res.statusCode,304);
+    assert.equal((await esegui(r11,header('W/"diversa"'))).res.statusCode,200);
+    assert.equal((await esegui(r11,{...header(tag),range:"bytes=0-5"})).res.statusCode,200);
+    assert.equal((await esegui("/visita/scheda?v=pz6-r11",header(tag))).res.getHeader("ETag"),undefined);
     const nuovo=await esegui("/pz6/corpo.bin",header('"vecchio"'));
     assert.ok(!nuovo.inviato);
     assert.equal(nuovo.res.getHeader("ETag"),'"'+codice+'"');
