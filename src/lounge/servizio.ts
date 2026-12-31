@@ -62,6 +62,7 @@ export type Cerca = { id?: string; codice?: string };
 type Esito = { autore: string | null; impronta: string; id: string };
 type Opzioni = {
   dorso?: (id: string) => Promise<string | null> | string | null;
+  modello?: (id: string) => string;
   visiera?: (id: string, modello: string) => Promise<boolean>;
   archivio?: Archivio;
   contemporanee?: number;
@@ -299,14 +300,15 @@ export class Lounge {
     try {
       const leggi = this.opzioni.dorso;
       const s = v.stato;
-      if (leggi && s.mano && !this.sospese.has(n) && this.perId(s.id)?.mano?.handId !== s.mano.handId) {
+      // In attesa il look segue subito il guardaroba, anche se il collegamento era già aperto.
+      if (leggi && !this.sospese.has(n) && (!s.mano || this.perId(s.id)?.mano?.handId !== s.mano.handId)) {
         // La scelta pubblica proviene dall'archivio. Una sola istantanea per mano,
         // anche quando il primo salvataggio va riconciliato dopo una risposta persa.
         await Promise.all(s.posti.filter(p => !p.bot).map(async p => {
           try {
             const id = await leggi(p.id);
             if (id !== null && !['neon-core','royal-gold','black-diamond','cosmic-vault','zeta-eclipse','championship'].includes(id)) return;
-            const modello = p.tenuta?.modello ?? 'ocicc';
+            const modello = this.opzioni.modello?.(p.id) ?? p.tenuta?.modello ?? 'ocicc';
             const visiera = await this.opzioni.visiera?.(p.id, modello);
             p.tenuta = { modello, dorso: id, ...(visiera && { visiera }) };
           } catch { /* assenza temporanea: conserva la scelta già convalidata */ }

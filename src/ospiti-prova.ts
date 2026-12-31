@@ -68,7 +68,7 @@ export function salaOspiti(
   });
   const tavoli = r3 && scheda && new Lounge({
     archivio:allenamento(r3.tavoli, Date.now, {ripresa:existsSync(r3.tavoli),etichetta:"pz-r3-privata"}),
-    contemporanee:8, automatici:true, dorso:scheda.dorso, visiera:scheda.visiera
+    contemporanee:8, automatici:true, dorso:scheda.dorso, modello:scheda.modello, visiera:scheda.visiera
   });
   const lounge=tavoli && new CanaleLounge(tavoli);
   const chiudiDb = innesta(solo, db);
