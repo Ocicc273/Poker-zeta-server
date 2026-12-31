@@ -82,6 +82,7 @@ export async function remoto7(url: string, locale: boolean) {
     if (r) console.log('Ripristino PostgreSQL 7 completato da una revisione esistente.');
     let versione = r?.revisione ?? '0',
       ultima = '',
+      inviati: Buffer[] = [],
       inCorso: Promise<void> | undefined;
     async function salva() {
       if (guasto) throw Error('Replica sospesa');
@@ -110,6 +111,7 @@ export async function remoto7(url: string, locale: boolean) {
       if (scritto.rowCount !== 1) throw Error('Versione archivio cambiata');
       versione = scritto.rows[0].revisione;
       ultima = cambi;
+      inviati = valori.slice(1);
     }
     return {
       volume,
@@ -128,9 +130,11 @@ export async function remoto7(url: string, locale: boolean) {
       async avvia() {
         await salva();
         // Verifica il contenuto effettivo della revisione appena scritta, sotto il lock di istanza.
+        // Confronto con i byte inviati: i tavoli ripresi possono scrivere durante l'attesa
+        // della rete e quella modifica passa al salvataggio successivo.
         const verifica = await pg.query(
           'SELECT revisione=$1 AND plaza=$2 AND lounge=$3 AS uguali FROM sala_prova_7.archivi WHERE singolo',
-          [versione,readFileSync(volume.file),readFileSync(volume.lounge)]
+          [versione, ...inviati]
         );
         if(verifica.rows[0]?.uguali!==true) throw Error('Rilettura archivio fallita');
         console.log('PZ7 verifica scrittura e rilettura PostgreSQL OK');

@@ -1,6 +1,6 @@
 # Nodo di collaudo della 7.0
 
-Il comando `npm run start:prova7` su Node 24 avvia una sola porta. Il comando ordinario rimane invariato. Usare il branch di sviluppo e un servizio dedicato senza deploy automatico, senza accesso privilegiato al gioco ufficiale. Autorizzata soltanto l'origine HTTPS esatta della preview Lovable (oppure il banco locale su loopback).
+Il comando `npm run start:prova7` su Node 24 avvia una sola porta. Il comando ordinario rimane invariato. Usare il branch di sviluppo e un servizio dedicato senza deploy automatico, senza accesso privilegiato al gioco ufficiale. Autorizzate soltanto le origini HTTPS esatte delle anteprime Lovable elencate in src/config/origini.ts, separate da virgola in PZ_LOUNGE_ORIGINI (oppure il banco locale su loopback).
 
 - `/readyz` risponde 200 solo con entrambi i servizi pronti. Accetta anche HEAD.
 - `/permesso/{plaza,casa,ospite,arcade}` verifica il token dell'utente, usa la sua visibilità su profilo, XP, modelli e amicizie e firma permessi temporanei. Nessun identificativo utente dichiarato fa fede.

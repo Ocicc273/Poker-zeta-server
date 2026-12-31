@@ -157,6 +157,8 @@ const httpServer = createServer((req, res) => {
       JSON.stringify({
         status: 'ok',
         service: 'poker-zeta-server',
+        // Commit distribuito, letto da Render. Il repository è pubblico.
+        versione: process.env.RENDER_GIT_COMMIT?.slice(0, 8) ?? 'locale',
         auth: 'enabled',
         engine: engineExports,
         wallet: 'enabled',

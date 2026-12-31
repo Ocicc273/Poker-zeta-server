@@ -11,6 +11,7 @@ import { comandi } from './lounge/protocol.js';
 import { progressoOspitante } from './journey/accesso.js';
 import { ConfermeViaggio } from './journey/rinnovo.js';
 
+import { soloAnteprime } from './config/origini.js';
 import { cartellaProva, copia } from './config/archivi7.js';
 const simulazioni = process.env.PZ7_VAULT === 'simulazione' && !!process.env.PZ7_COLLAUDO;
 const config = allenamentoSeparato(process.env);
@@ -27,10 +28,9 @@ const mondo =
       )
     : undefined;
 async function ospiti() {
-  const { salaOspiti, origineVisita } = await import('./ospiti-prova.js');
-  if (config.origini.length !== 1 || config.origini[0] !== origineVisita)
-    throw Error('Origine della visita non consentita.');
-  return salaOspiti();
+  const { salaOspiti } = await import('./ospiti-prova.js');
+  if (!soloAnteprime(config.origini)) throw Error('Origine della visita non consentita.');
+  return salaOspiti(undefined, config.origini);
 }
 const visite = visita && mondo ? await ospiti() : undefined;
 const conferme = config.viaggio ? new ConfermeViaggio() : null;
