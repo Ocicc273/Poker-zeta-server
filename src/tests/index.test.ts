@@ -42,6 +42,7 @@ import './lounge-viaggio.test.js';
 import './lounge-isolata.test.js';
 import './lounge-bot.test.js';
 import './prova-7.test.js';
+import './origini.test.js';
 import './archivio7.test.js';
 import './ripresa-tris.test.js';
 import './visita.test.js';

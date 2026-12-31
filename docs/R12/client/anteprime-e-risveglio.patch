@@ -1,0 +1,75 @@
+--- a/src/features/collaudo/nodo.ts
++++ b/src/features/collaudo/nodo.ts
+@@ -1,5 +1,13 @@
+ // Coppia fissa. Nessun parametro, invito o valore memorizzato può scegliere il server.
+-const origine = "https://id-preview--709c1dbf-88ce-466e-95f0-4c6440165c95.lovable.app";
++const progetto = "709c1dbf-88ce-466e-95f0-4c6440165c95";
++const origine = "https://id-preview--" + progetto + ".lovable.app";
++// Lovable apre la stessa anteprima da tre indirizzi. Elenco chiuso, identico a
++// src/config/origini.ts del server. Il sito pubblico resta escluso.
++const anteprime = [
++  origine,
++  "https://id-preview-1--" + progetto + ".lovable.app",
++  "https://" + progetto + ".lovableproject.com",
++];
+ const configurata = import.meta.env?.VITE_PZ_R3_ORIGINE;
+ // Opt-in di compilazione per il processo autonomo R3, mai da ricerca o localStorage.
+ export const privataR3 = typeof location !== "undefined" && !!configurata &&
+@@ -8,7 +16,7 @@
+ const nodo = privataR3 ? location.origin : "https://pz7-sala-prova-709c.onrender.com";
+ 
+ export const paginaVisita = origine + "/ospite";
+-export const anteprima = typeof location !== "undefined" && location.origin === origine;
++export const anteprima = typeof location !== "undefined" && anteprime.includes(location.origin);
+ export const disponibile =
+   (anteprima || privataR3) &&
+   !import.meta.env?.VITE_PZ_PLAZA_URL &&
+--- a/src/features/ingresso/posto.ts
++++ b/src/features/ingresso/posto.ts
+@@ -18,6 +18,11 @@
+   fondo: (fondo: RestartFundPayload) => void;
+ };
+ 
++// Il Match Server gratuito si addormenta dopo 15 minuti e impiega circa 26 s a
++// ripartire. Il primo ingresso aspetta il risveglio, il rientro resta rapido.
++const ATTESA_INGRESSO = 75000;
++const ATTESA_RIENTRO = 18000;
++
+ // Una sola iscrizione possibile. I tentativi successivi trasportano
+ // esclusivamente il riferimento al posto, mai un importo.
+ export function presidia(
+@@ -61,13 +66,13 @@
+     eventi.rete(motivo, true);
+   }
+   const sospeso = "Rientro non confermato. Nessun nuovo buy-in richiesto.";
+-  function attesa() {
++  function attesa(limite = inviato ? ATTESA_RIENTRO : ATTESA_INGRESSO) {
+     annulla();
+     pronto = false;
+     eventi.rete(null, inviato);
+     scadenza = setTimeout(
+       () => riprova(inviato ? sospeso : "Il server non risponde. Riprova da Play."),
+-      18000,
++      limite,
+     );
+   }
+   async function recupera(serie: number, n = 0) {
+@@ -98,7 +103,8 @@
+   socket.on(S.Welcome, (msg: { userId?: string; resumeSeat?: boolean }) => {
+     if (terminato || !socket.connected) return;
+     if (msg?.userId !== utente) return chiudi("Sessione cambiata. Rientra con il tuo profilo.");
+-    attesa();
++    // Server sveglio: da qui la risposta del tavolo deve essere rapida.
++    attesa(ATTESA_RIENTRO);
+     if (inviato) {
+       if (!msg.resumeSeat)
+         return chiudi(
+@@ -107,7 +113,7 @@
+       void recupera(revisione);
+       return;
+     }
+-    if (Date.now() - partenza > 18000)
++    if (Date.now() - partenza > ATTESA_INGRESSO)
+       return chiudi("La conferma è scaduta. Scegli di nuovo da Play.");
+     inviato = true;
+     if (msg.resumeSeat) ricordaPosto(utente, dato, accessId);

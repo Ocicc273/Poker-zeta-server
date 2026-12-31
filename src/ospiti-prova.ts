@@ -17,10 +17,10 @@ import { DatabaseSync } from "node:sqlite";
 import { Server } from "socket.io";
 import { giochiVisita, retePrivata } from "../staging/plaza-7.mjs";
 import { innesta } from "./vault/estensioni.js";
+import { originePrincipale } from "./config/origini.js";
 import { servizio } from "./odds/servizio.js";
 
-export const origineVisita =
-  "https://id-preview--709c1dbf-88ce-466e-95f0-4c6440165c95.lovable.app";
+export const origineVisita = originePrincipale;
 const durata = 8 * 60 * 60 * 1000;
 const nuovo = () => randomBytes(32).toString("hex");
 type Visita = {
@@ -32,8 +32,13 @@ type Visita = {
   operazioni: number;
 };
 
-export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
-  const origine=r3?.origine??origineVisita;
+export function salaOspiti(
+  r3?:{origine:string;file:string;tavoli:string},
+  anteprime: readonly string[] = [origineVisita],
+) {
+  // La sala personale R3 resta legata a una sola origine.
+  const ammesse = r3 ? [r3.origine] : anteprime;
+  const origine = ammesse[0];
   const canale = createServer();
   const io = new Server(canale, {
     path: "/visita/socket.io",
@@ -44,7 +49,7 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
     allowRequest: (req, ok) =>
       ok(
         null,
-        req.headers.origin === origine && io.engine.clientsCount < 96,
+        ammesse.includes(req.headers.origin ?? "") && io.engine.clientsCount < 96,
       ),
   });
   const db = new DatabaseSync(r3?.file ?? ":memory:");
@@ -134,8 +139,9 @@ export function salaOspiti(r3?:{origine:string;file:string;tavoli:string}) {
     };
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Vary", "Origin");
-    if (req.headers.origin !== origine) return fine(403);
-    res.setHeader("Access-Control-Allow-Origin", origine);
+    const chiamante = req.headers.origin;
+    if (!chiamante || !ammesse.includes(chiamante)) return fine(403);
+    res.setHeader("Access-Control-Allow-Origin", chiamante);
     if (req.method === "OPTIONS") {
       res.setHeader("Access-Control-Allow-Methods", "POST");
       res.setHeader("Access-Control-Allow-Headers", "content-type,x-pz-visita");
