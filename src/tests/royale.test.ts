@@ -322,6 +322,8 @@ test('Royale · riavvio: posta restituita una volta sola, pausa conservata', asy
     if (s.bancoFinoA) { await pausa(300); i--; continue; }
     s = (await a.gioca(u, { tipo: 'blackjack', posta: 2000, versione: s.versione, chiave: randomUUID() })).stato;
     aperta = s.turni.at(-1).premio === null;
+    // Un blackjack servito chiude subito la mano: la successiva rispetta la sosta fra due giri.
+    if (!aperta) await pausa(RESPIRO);
   }
   assert.ok(aperta);
   const fuori = await registro.saldo(u);
