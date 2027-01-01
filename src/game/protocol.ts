@@ -19,6 +19,7 @@ import type {
 /* ── Eventi ──────────────────────────────────────────────── */
 
 export const ClientEvent = {
+  ResumeSeat: 'client:resume-seat',
   JoinTable: 'client:join-table',
   JoinTwister: 'client:join-twister',
   Action: 'client:action',
@@ -34,6 +35,7 @@ export const ClientEvent = {
 
 export const ServerEvent = {
   Welcome: 'server:welcome',
+  SeatMoved: 'server:seat-moved',
   TableState: 'server:table-state',
   Error: 'server:error',
   TableClosed: 'server:table-closed',
@@ -44,6 +46,7 @@ export const ServerEvent = {
 /* ── Messaggi dal client ─────────────────────────────────── */
 
 export interface JoinTablePayload {
+  accessId?: string;
   buyIn: number;
   /**
    * Variante richiesta. Assente equivale a 'holdem': i client
@@ -53,9 +56,9 @@ export interface JoinTablePayload {
   variant?: 'holdem' | 'omaha';
 }
 
-
 export interface JoinTwisterPayload {
-  /** Verrà riportato al più vicino fra i sei livelli ammessi. */
+  accessId?: string;
+  /** Scegliere uno dei livelli ammessi. */
   buyIn: number;
 }
 export interface ActionPayload {
@@ -83,9 +86,16 @@ export interface ShowdownHandView {
   usedCommunityCards: readonly Card[];
 }
 
+export interface SettledPotView {
+  index: number;
+  amount: number;
+  uncalled: boolean;
+}
+
 export interface PayoutView {
   playerId: PlayerId;
   amount: number;
+  fromPots?: readonly number[];
 }
 
 /**
@@ -96,6 +106,8 @@ export interface PayoutView {
  * l'interfaccia deve comunque disegnare il dorso delle carte.
  */
 export interface PlayerView {
+  /** Solo allestimento di prova, convalidato dal server, uguale per tutta la sessione. */
+  tenuta?: { modello: string; dorso: string | null; visiera?: boolean };
   playerId: PlayerId;
   name: string;
   seat: number;
@@ -118,6 +130,8 @@ export interface TableView {
   /** Risultato e cinque carte scelte dal Match Server; assenti sui server precedenti. */
   showdown?: readonly ShowdownHandView[];
   winnerIds?: readonly PlayerId[];
+  /** Solo piatti finali riconciliati con gli accrediti, mai gli aventi diritto. */
+  settledPots?: readonly SettledPotView[];
   handId: string | null;
   street: Street | null;
   communityCards: readonly Card[];
@@ -158,6 +172,8 @@ export interface TableView {
   format?: 'cash' | 'twister' | 'private'| 'omaha' | 'tournament';
   /** Solo nel Twister: il moltiplicatore estratto dal server. */
   twisterMultiplier?: number | null;
+  /** Quota di iscrizione realmente accettata, anche al rientro. */
+  twisterBuyIn?: number;
   /** Metadati dei tavoli privati, usati per lobby e reconnect. */
   privateTable?: {
     clubPhase3?: boolean;

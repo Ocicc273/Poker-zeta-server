@@ -1,3 +1,6 @@
+import { avversariLocali } from './config/avversari.js';
+import { ConfermeViaggio } from './journey/rinnovo.js';
+import { progressoOspitante } from './journey/accesso.js';
 import { authorizeClubMember } from './wallet/table-session.js';
 /**
  * Poker Zeta — Match Server
@@ -19,6 +22,12 @@ import { authorizeClubMember } from './wallet/table-session.js';
  * schermo, e un tavolo non guardato va in timeout da sé.
  */
 
+import { canaleGesti } from './game/gesti.js';
+import { gestiClub } from './game/club-room-manager.js';
+import { gestiPrivati } from './game/private-room-manager.js';
+import { attivoTwister, rientraTwister, gestiTwister } from './game/twister-room-manager.js';
+import { rientro } from './game/rientro.js';
+import { attivoCash, rientraCash, gestiCash } from './game/room-manager.js';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { actClub, startClub, leaveClub, reloadClub, assignClub, closeClub,
@@ -30,8 +39,19 @@ import { tournamentStore } from './wallet/tournament.js';
 import { MttService } from './game/mtt-service.js';
 import { mttStore } from './wallet/mtt.js';
 import { attachMtt } from './game/mtt-socket.js';
+import { allenamento } from './lounge/allenamento.js';
+import { collaudo } from './lounge/archivio.js';
+import { Avviso } from './lounge/regole.js';
+import { Lounge } from './lounge/servizio.js';
+import { CanaleLounge } from './lounge/socket.js';
 import { SeatGate } from './game/seat-gate.js';
 import { verifyAccessToken } from './auth/verify-token.js';
+import { randomUUID } from 'node:crypto';
+import { originiRoyale } from './config/origini.js';
+import { zetaRoyale } from './royale/servizio.js';
+import { personaggioDi } from './royale/banco.generato.mjs';
+import { prepara as preparaFonti, riserva } from './odds/scelta.js';
+import { ponteRoyale } from './wallet/royale.js';
 import * as engine from './engine/index.js';
 import {
   botStatus,
@@ -97,6 +117,7 @@ if (engineExports === 0) {
 }
 
 const httpServer = createServer((req, res) => {
+  if (royale.sua(req.url)) return royale.richiesta(req, res);
   if (req.url?.startsWith('/bot-status')) {
     const url = new URL(req.url, `http://${req.headers.host ?? 'x'}`);
 
@@ -119,6 +140,18 @@ const httpServer = createServer((req, res) => {
       });
     return;
   }
+  // La verifica del volume facoltativo non toglie dalla rete gli altri giochi.
+  if (req.url === '/readyz/lounge') {
+    const pronto = !shuttingDown && !!lounge?.sala.pronta();
+    res.writeHead(pronto ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ pronto }));
+    return;
+  }
+  if (req.url === '/readyz') {
+    res.writeHead(shuttingDown ? 503 : 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ pronto: !shuttingDown }));
+    return;
+  }
   if (req.url === '/health' || req.url === '/') {
     res.writeHead(200, {
       'Content-Type': 'application/json',
@@ -131,9 +164,12 @@ const httpServer = createServer((req, res) => {
       JSON.stringify({
         status: 'ok',
         service: 'poker-zeta-server',
+        // Commit distribuito, letto da Render. Il repository è pubblico.
+        versione: process.env.RENDER_GIT_COMMIT?.slice(0, 8) ?? 'locale',
         auth: 'enabled',
         engine: engineExports,
         wallet: 'enabled',
+        zetaRoyale: royale.pronto(),
         statusKey: env.STATUS_KEY !== '',
         // QUANTI SI SIEDONO, SECONDO IL CODICE CHE GIRA ADESSO.
         //
@@ -167,6 +203,19 @@ const io = new Server(httpServer, {
   },
 });
 
+// Blackjack, roulette, Virtual Play e Zeta Bet con le Z-Coins del portafoglio.
+preparaFonti(process.env);
+const royale = zetaRoyale({
+  http: httpServer,
+  origini: originiRoyale(process.env.PZ_ROYALE_ORIGINE_LOCALE),
+  segreto: env.MATCH_SERVER_SECRET,
+  ponte: ponteRoyale(randomUUID(), { url: env.ROYALE_FUNCTION_URL, segreto: env.MATCH_SERVER_SECRET }),
+  identifica: async (token) => (await verifyAccessToken(token)).userId,
+  personaggio: (token) => personaggioDi(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, token),
+  calcio: process.env.API_FOOTBALL_KEY?.trim(),
+  fontiAttive: !!process.env.API_FOOTBALL_KEY?.trim() || !!riserva(),
+});
+
 configureRoomManager(io);
 configureTwisterManager(io);
 configurePrivateRoomManager(io);
@@ -174,6 +223,33 @@ configurePrivateRoomManager(io);
 const tournaments = new TournamentService(tournamentStore);
 const mtt = new MttService(mttStore);
 const seatGate = new SeatGate();
+// Lo stesso blocco copre l'ingresso da più dispositivi e da modalità diverse.
+const provaLounge = process.env.PZ_LOUNGE_7 === 'economia-test';
+const fileLounge = process.env.PZ_LOUNGE_DB;
+const ripresa = process.env.PZ_LOUNGE_RIPRESA;
+const etichetta = process.env.PZ_LOUNGE_VOLUME;
+if (ripresa && !['0', '1'].includes(ripresa)) throw Error('Ripresa Lounge non valida.');
+if ((ripresa === '1' || etichetta) && (!fileLounge || process.env.PZ_LOUNGE_7 !== 'practice'))
+  throw Error('Per recuperare il volume occorre la Lounge di allenamento su file.');
+const botLounge = avversariLocali(process.env);
+const livelliLounge = process.env.PZ_VIAGGIO_7 === 'livelli';
+const confermeViaggio = livelliLounge ? new ConfermeViaggio() : null;
+if (process.env.PZ_VIAGGIO_7 && !livelliLounge) throw Error('Configurazione Journey non valida.');
+if (provaLounge && fileLounge) throw Error('Separare le fiches di allenamento dal collaudo economico.');
+const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
+  ? new CanaleLounge(new Lounge({
+    contemporanee: Number(process.env.PZ_LOUNGE_ISTANZE ?? 1),
+    viaggio: livelliLounge,
+    automatici: botLounge,
+    archivio: provaLounge ? collaudo(process.env.PZ_LOUNGE_TEST_URL ?? '', process.env.PZ_LOUNGE_TEST_SECRET ?? '')
+      : fileLounge ? allenamento(fileLounge, Date.now, { ripresa: ripresa === '1', etichetta }) : undefined,
+    ingresso: (id,job) => seatGate.run(id, async () => {
+      if (shuttingDown || tournaments.hasPlayer(id) || mtt.hasPlayer(id) || getRoomByPlayer(id)
+        || getTwisterByPlayer(id) || getPrivateTableByPlayer(id) || clubRoomByPlayer(id))
+        throw new Avviso('Hai già un posto riservato. Chiudi il tavolo attuale.');
+      return job();
+    }),
+  })) : null;
 let tournamentTickPending = false;
 const tournamentTimer = setInterval(() => {
   if (tournamentTickPending) return;
@@ -194,6 +270,7 @@ async function closeAllTournaments(): Promise<void> {
 }
 function enterNonTournament<T>(userId: string, job: () => T | Promise<T>): Promise<T> {
   return seatGate.run(userId, () => {
+    if (lounge?.sala.ha(userId)) throw new WalletError('Lascia prima il tavolo della Lounge.');
     if (shuttingDown || tournaments.hasPlayer(userId) || mtt.hasPlayer(userId)) throw new WalletError('Hai un torneo in corso oppure il server si sta riavviando.');
     return job();
   });
@@ -216,15 +293,34 @@ io.use(async (socket, next) => {
   }
 });
 
+const reazioni = process.env.PZ_EMOTE_7 === '1' ? canaleGesti(
+  (id, sid) => gestiClub(id, sid) ?? gestiPrivati(id, sid) ?? gestiCash(id, sid)
+    ?? gestiTwister(id, sid) ?? tournaments.gesti(id, sid) ?? mtt.gesti(id, sid),
+  (sid, segnale) => io.sockets.sockets.get(sid)?.volatile.emit('server:gesti-7', segnale),
+) : null;
+
 io.on('connection', (socket) => {
   const player = socket.data.player as ConnectedPlayer;
+  const apertura = socket.handshake.auth;
+  if (apertura.rinnovoViaggio !== undefined) {
+    confermeViaggio?.ricevi(apertura.rinnovoViaggio, player.userId, apertura.token);
+    socket.disconnect(true);
+    return;
+  }
   const label = player.username ?? '(senza nome)';
 
   console.log(`Giocatore autenticato: ${label} [${player.userId}]`);
-  socket.emit(ServerEvent.Welcome, player);
+  socket.emit(ServerEvent.Welcome, { ...player, resumeSeat: true });
+  reazioni?.(socket, player.userId);
   socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
+  socket.emit('server:lounge-capabilities', { attiva: !!lounge, promemoria: !!lounge, riscontro: !!lounge });
+  lounge?.collega(socket, { id: player.userId, nome: player.username ?? 'Giocatore' },
+    livelliLounge ? progressoOspitante(player.userId, apertura.token,
+      confermeViaggio && apertura.ripresaViaggio === true
+        ? () => confermeViaggio.attendi(socket, player.userId)
+        : undefined) : undefined);
   attachMtt(socket, player, mtt, job => seatGate.run(player.userId, async () => {
-    if (shuttingDown || tournaments.hasPlayer(player.userId) || getRoomByPlayer(player.userId) ||
+    if (shuttingDown || lounge?.sala.ha(player.userId) || tournaments.hasPlayer(player.userId) || getRoomByPlayer(player.userId) ||
       getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) throw new Error('Chiudi il tavolo attuale prima di iscriverti.');
     await job();
   }));
@@ -252,7 +348,7 @@ io.on('connection', (socket) => {
   socket.on(TournamentEvent.Watch, (_: unknown, reply) => tournamentRequest(() =>
     tournaments.watch(socket.id, player.userId, state => socket.emit(TournamentEvent.State, state)), reply));
   socket.on(TournamentEvent.Join, (payload, reply) => tournamentRequest(() => seatGate.run(player.userId, async () => {
-    if (shuttingDown || mtt.hasPlayer(player.userId) || getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) {
+    if (shuttingDown || lounge?.sala.ha(player.userId) || mtt.hasPlayer(player.userId) || getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) {
       throw new Error('Chiudi il tavolo attuale prima di iscriverti al torneo.');
     }
     await tournaments.join(payload?.id, player.userId, player.username ?? 'Giocatore');
@@ -261,7 +357,43 @@ io.on('connection', (socket) => {
   socket.on(TournamentEvent.Next, (payload, reply) => tournamentRequest(() => tournaments.next(payload?.id), reply));
   socket.on(TournamentEvent.Action, (payload: TournamentAction, reply) => tournamentRequest(() => tournaments.action(player.userId, payload), reply));
 
+  // Non si consulta mai il wallet per riprendere una sessione.
+  socket.on(ClientEvent.ResumeSeat, (req: unknown, reply?: (esito: 'ok' | 'wait' | 'gone') => void) => {
+    if (typeof reply !== 'function') return;
+    if (!rientro(req) || shuttingDown) return reply('gone');
+    const id = player.userId;
+    if (seatGate.inCorso(id)) return reply('wait');
+    const ok = req.variant === 'twister'
+      ? rientraTwister(id, socket.id, req.accessId)
+      : rientraCash(id, socket.id, req.accessId, req.variant);
+    reply(ok ? 'ok' : 'gone');
+  });
+
+  // Un secondo dispositivo può avere un token valido, ma solo il collegamento
+  // che controlla il posto può muovere le carte o chiedere l'uscita.
+  socket.use(([event, ...args], next) => {
+    const id = player.userId;
+    const classico = event === ClientEvent.Action || event === ClientEvent.LeaveTable ||
+      event === ClientEvent.NextHand;
+    const privato = event === ClientEvent.Action || event === ClientEvent.StartPrivateTable ||
+      event === ClientEvent.LeavePrivateTable || event === ClientEvent.RechargePlayer;
+    if ((classico && ((getRoomByPlayer(id) && !attivoCash(id, socket.id)) ||
+        (getTwisterByPlayer(id) && !attivoTwister(id, socket.id)))) ||
+        (privato && (getPrivateTableByPlayer(id) || clubRoomByPlayer(id)) &&
+          !gestiClub(id, socket.id) && !gestiPrivati(id, socket.id))) {
+      socket.emit(ServerEvent.Error, { message: 'Questo posto è attivo su un altro collegamento.' });
+      const reply = args.at(-1);
+      if (typeof reply === 'function') reply({ ok: false });
+      return;
+    }
+    next();
+  });
+
   socket.on(ClientEvent.JoinTable, async (payload: JoinTablePayload) => {
+    if (getPrivateTableByPlayer(player.userId) || clubRoomByPlayer(player.userId)) {
+      socket.emit(ServerEvent.Error, { message: 'Lascia prima il tavolo privato.' });
+      return;
+    }
     // Un Twister in corso non si può abbandonare: il buy-in è già
     // speso e il piazzamento si decide giocando.
     if (getTwisterByPlayer(player.userId)) {
@@ -278,7 +410,9 @@ io.on('connection', (socket) => {
         player.username ?? 'Tu',
         payload?.buyIn,
         payload?.variant,
+        payload?.accessId,
       ));
+      if (!socket.connected) detachSocket(player.userId, socket.id);
 
       if (reattached) {
         console.log(`${label} è rientrato al tavolo`);
@@ -321,7 +455,9 @@ io.on('connection', (socket) => {
         player.userId,
         player.username ?? 'Tu',
         payload?.buyIn,
+        payload?.accessId,
       ));
+      if (!socket.connected) detachTwisterSocket(player.userId, socket.id);
 
       // A differenza del cash la partita si avvia dentro
       // joinTwister: il moltiplicatore va annunciato prima della
@@ -410,19 +546,30 @@ io.on('connection', (socket) => {
       return;
     }
 
+    if (!room) {
+      socket.emit(ServerEvent.Error, { message: 'Nessun posto attivo da lasciare.' });
+      return;
+    }
     const returned = await closeRoom(player.userId);
 
     socket.emit(ServerEvent.TableClosed, {
+      daVerificare: returned === null,
       reason:
         returned === null
-          ? 'Hai lasciato il tavolo.'
+          ? 'Tavolo chiuso. Riaccredito da verificare nei movimenti del wallet.'
           : `Hai lasciato il tavolo con ${returned.toLocaleString('it-IT')} Z-Coins.`,
     });
   });
 
   socket.on(ClientEvent.ClaimRestartFund, async () => {
     try {
-      const granted = await claimRestartFund(player.userId);
+      const granted = await seatGate.run(player.userId, () => {
+        if (lounge?.sala.ha(player.userId)) throw new WalletError('Lascia prima il tavolo della Lounge.');
+        // Le Z-Coins puntate in Zeta Royale non sono perse finché il giro è aperto.
+        if (royale.impegnato(player.userId))
+          throw new WalletError('Hai puntate aperte in Zeta Royale. Il fondo si può chiedere quando si chiudono.');
+        return claimRestartFund(player.userId);
+      });
 
       socket.emit(ServerEvent.RestartFund, {
         granted,
@@ -618,6 +765,7 @@ io.on('connection', (socket) => {
 // Prima di accettare socket: fiche rimaste fuori dal wallet dopo un
 // crash. Attesa e non lanciata in parallelo, altrimenti una sessione
 // aperta in questi millisecondi verrebbe annullata a tavolo vivo.
+await lounge?.avvia();
 const orfane = await reconcileOrphanSessions();
 await recoverClubRooms();
 await mtt.refresh();
@@ -627,10 +775,13 @@ console.log(
     : 'Riconciliazione: nessuna sessione orfana.',
 );
 
-httpServer.listen(env.PORT, () => {
+httpServer.listen({ port: env.PORT, host: process.env.PZ_MATCH_HOST || undefined }, () => {
   console.log(
     `Match Server in ascolto sulla porta ${env.PORT} — motore: ${engineExports} export`,
   );
+  // Dopo l'apertura e senza attese: se il ponte di Zeta Royale non risponde,
+  // il poker resta aperto e questi giochi restano chiusi.
+  void royale.avvia();
 });
 
 /**
@@ -686,11 +837,14 @@ async function shutdown(signal: string): Promise<void> {
   const startedAt = Date.now();
 
   try {
+    await seatGate.ferma();
     await Promise.allSettled([
       closeAllRooms(),
       closeAllTwisterRooms(),
       closeAllPrivateTables(),
       closeAllTournaments(),
+      lounge?.ferma(),
+      royale.ferma(),
     ]);
     console.log(`Tavoli chiusi in ${Date.now() - startedAt} ms.`);
   } catch (error) {

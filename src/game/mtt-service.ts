@@ -18,6 +18,23 @@ export class MttService {
   private refreshing: Promise<void> | null = null;
   constructor(private readonly store: MttStore, private readonly now = Date.now) {}
 
+  // Ricontrollare il posto dopo ogni bilanciamento. Un'iscrizione o un
+  // ruolo di amministratore non danno accesso al tavolo di altri utenti.
+  gesti(user: string, socket: string) {
+    const w = this.watches.get(socket);
+    if (!w || w.user !== user || !this.ready || this.closed) return;
+    for (const [id, e] of this.entries) {
+      if ((w.selected && w.selected !== id) || e.pending || e.error || e.recover) continue;
+      const s = e.record.snapshot;
+      if (s.status !== 'running') continue;
+      const t = s.tables.find(t => t.seats.includes(user));
+      if (!t?.hand) continue;
+      const collegati = [...this.watches].flatMap(([key, p]) =>
+        (!p.selected || p.selected === id) && t.seats.includes(p.user) ? [key] : []);
+      return { tavolo: t.id, collegati };
+    }
+  }
+
   hasPlayer(user: string): boolean {
     return [...this.entries.values()].some(e => [e.record.snapshot, e.pending?.snapshot as MttSnapshot | undefined]
       .some(s => s && ['waiting', 'running'].includes(s.status) && s.players.some(p => p.id === user)));

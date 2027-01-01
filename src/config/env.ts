@@ -5,30 +5,22 @@
  * crashare il server all'avvio se manca qualcosa.
  */
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value || value.trim() === '') {
-    throw new Error(
-      `Variabile d'ambiente mancante: ${name}. ` +
-        `Impostala nelle Variables del servizio su Railway.`,
-    );
-  }
-  return value.trim();
-}
-
-const SUPABASE_URL = required('SUPABASE_URL');
-
+import { lettura, required } from './lettura.js';
+const { SUPABASE_URL } = lettura;
 export const env = {
   PORT: Number(process.env.PORT) || 3001,
 
   SUPABASE_URL,
-  SUPABASE_PUBLISHABLE_KEY: required('SUPABASE_PUBLISHABLE_KEY'),
+  SUPABASE_PUBLISHABLE_KEY: lettura.SUPABASE_PUBLISHABLE_KEY,
 
   /**
    * Endpoint della Edge Function che muove le Z-Coins.
    * Derivato dall'URL del progetto: è pubblico, non è un segreto.
    */
   WALLET_FUNCTION_URL: `${SUPABASE_URL}/functions/v1/table-session`,
+
+  /** Endpoint della Edge Function dei giochi di Zeta Royale. Stesso segreto del wallet. */
+  ROYALE_FUNCTION_URL: `${SUPABASE_URL}/functions/v1/zeta-royale`,
 
   /**
    * Endpoint della Edge Function che muove gli XP (PZ Journey).

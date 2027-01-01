@@ -201,7 +201,8 @@ export function startHand(
 
   // Ante da tutti i partecipanti.
   if (config.blinds.ante > 0) {
-    players = players.map((p) => commit(p, config.blinds.ante));
+    // L’ante alimenta il piatto ma non copre il buio o il call preflop.
+    players = players.map((p) => ({ ...commit(p, config.blinds.ante), committedThisStreet: 0 }));
   }
 
   const headsUp = players.length === 2;
@@ -299,6 +300,18 @@ function potLimitMaxTo(state: HandState, player: PlayerState): number {
   const toCall = Math.max(0, state.currentBet - player.committedThisStreet);
   return state.currentBet + currentPotTotal(state) + toCall;
 }
+/**
+ * Un all-in sotto il rilancio minimo non riapre il giro a chi ha già
+ * parlato: può passare o chiamare. Torna a poter rilanciare quando la
+ * differenza da coprire, anche per più all-in corti, vale un rilancio intero.
+ */
+function puoRilanciare(state: HandState, player: PlayerState): boolean {
+  return (
+    !player.hasActedThisStreet ||
+    state.currentBet - player.committedThisStreet >= state.lastRaiseSize
+  );
+}
+
 /* ────────────────────────────────────────────────────────────
    AZIONI DISPONIBILI
    ──────────────────────────────────────────────────────────── */
@@ -316,6 +329,7 @@ export function getAvailableActions(state: HandState): AvailableAction[] {
 
   const toCall = state.currentBet - player.committedThisStreet;
   const actions: AvailableAction[] = [];
+  const riaperto = puoRilanciare(state, player);
 
   // Fold sempre disponibile, tranne quando si può checkare
   // gratuitamente: foldare senza costo è solo un errore del client.
@@ -348,7 +362,7 @@ export function getAvailableActions(state: HandState): AvailableAction[] {
         maxAmount: cap,
       });
     }
-  } else if (cap > state.currentBet) {
+  } else if (riaperto && cap > state.currentBet) {
     // C'è una puntata: si può rilanciare, purché si superi.
     actions.push({
       type: ActionType.Raise,
@@ -360,7 +374,7 @@ export function getAvailableActions(state: HandState): AvailableAction[] {
   // All-in: sempre in No Limit. In Pot Limit solo se lo stack sta
   // sotto il tetto, oppure se non basta nemmeno a chiamare — quello
   // è un call corto, non un rilancio, e resta sempre legale.
-  if (player.stack > 0 && (maxTo <= cap || maxTo <= state.currentBet)) {
+  if (player.stack > 0 && ((riaperto && maxTo <= cap) || maxTo <= state.currentBet)) {
     actions.push({ type: ActionType.AllIn, minAmount: maxTo, maxAmount: maxTo });
   }
 
@@ -405,6 +419,8 @@ export function applyAction(state: HandState, action: PlayerAction): HandState {
   let nextCurrentBet = state.currentBet;
   let nextLastRaiseSize = state.lastRaiseSize;
   let nextAggressorId = state.lastAggressorId;
+  // Vale anche se chi rilancia era già l'ultimo aggressore, come il grande buio.
+  let wasFullRaise = false;
 
   switch (action.type) {
     case ActionType.Fold: {
@@ -470,6 +486,13 @@ export function applyAction(state: HandState, action: PlayerAction): HandState {
       }
       // Tetto del Pot Limit, controllato anche qui e non solo nelle
       // azioni disponibili: il client propone, il motore dispone.
+      if (targetTo > state.currentBet && !puoRilanciare(state, player)) {
+        throw new InvalidActionError(
+          'L’ultimo all-in non riapre il rilancio: puoi chiamare o passare.',
+          action
+        );
+      }
+
       if (
         state.config.structure === 'pot-limit' &&
         targetTo > state.currentBet
@@ -522,6 +545,7 @@ export function applyAction(state: HandState, action: PlayerAction): HandState {
       if (isFullRaise) {
         nextLastRaiseSize = raiseSize;
         nextAggressorId = player.playerId;
+        wasFullRaise = true;
         // Un raise completo riapre il giro: tutti devono riparlare.
         break;
       }
@@ -540,10 +564,6 @@ export function applyAction(state: HandState, action: PlayerAction): HandState {
 
   // Un raise completo azzera hasActed per gli altri: devono
   // rispondere al nuovo importo.
-  const wasFullRaise =
-    nextAggressorId === player.playerId &&
-    nextAggressorId !== state.lastAggressorId;
-
   if (wasFullRaise) {
     players = players.map((p) =>
       p.playerId === player.playerId || p.status !== PlayerStatus.Active
@@ -567,6 +587,21 @@ export function applyAction(state: HandState, action: PlayerAction): HandState {
    AVANZAMENTO
    ──────────────────────────────────────────────────────────── */
 
+/**
+ * Resta una sola persona con fiches e ha già messo almeno quanto gli
+ * all-in che ha davanti: non le si chiede altro. Succede quando un buio
+ * manda all-in uno stack più corto di quanto ha già versato chi è rimasto.
+ */
+function restaSoloCoperto(state: HandState): boolean {
+  const acting = actingPlayers(state.players);
+  const contesting = contestingPlayers(state.players);
+  if (acting.length !== 1 || contesting.length < 2) return false;
+  const solo = acting[0]!;
+  return contesting.every(
+    (p) => p === solo || p.committedThisStreet <= solo.committedThisStreet
+  );
+}
+
 /** True se il giro di puntate della street corrente è chiuso. */
 function isBettingRoundComplete(state: HandState): boolean {
   const acting = actingPlayers(state.players);
@@ -577,6 +612,8 @@ function isBettingRoundComplete(state: HandState): boolean {
   // Un solo giocatore attivo e nessuno all-in da pareggiare.
   const contesting = contestingPlayers(state.players);
   if (contesting.length === 1) return true;
+
+  if (restaSoloCoperto(state)) return true;
 
   // Tutti devono aver agito e pareggiato la puntata corrente.
   return acting.every(
@@ -624,10 +661,11 @@ function advance(state: HandState, lastActorSeat: number): HandState {
  * Chiude la street corrente e apre la successiva, scoprendo le
  * carte comuni previste.
  */
-/** Solo per l'avvio di una mano: tutti all-in nei bui devono arrivare allo showdown. */
+/** Solo per l'avvio di una mano: se i bui non lasciano decisioni si arriva allo showdown. */
 export function runOutForcedAllIn(state: HandState): HandState {
-  return state.toActPlayerId === null && actingPlayers(state.players).length === 0 &&
-    !isHandComplete(state) ? openNextStreet(state) : state;
+  return !isHandComplete(state) &&
+    (actingPlayers(state.players).length === 0 || restaSoloCoperto(state))
+    ? openNextStreet(state) : state;
 }
 
 function openNextStreet(state: HandState): HandState {

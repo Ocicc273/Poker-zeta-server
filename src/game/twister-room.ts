@@ -1,3 +1,4 @@
+import { runOutForcedAllIn } from '../engine/hand-state.js';
 import { showdownView } from './showdown-view.js';
 /**
  * Poker Zeta — Tavolo Twister
@@ -68,6 +69,7 @@ const BLINDS: readonly { small: number; big: number }[] = [
 ] as const;
 
 const SALITA_OGNI = 3;
+export const TWISTER_INIZIO = { stack: STARTING_CHIPS, sb:BLINDS[0]!.small, bb:BLINDS[0]!.big, cambio:SALITA_OGNI } as const;
 
 /** Buy-in ammessi, in Z-Coins. Scala per dieci dell'8 agosto. */
 export const TWISTER_BUY_INS: readonly number[] = [
@@ -137,7 +139,21 @@ export interface TwisterResult {
   residuo: number;
 }
 
+// Esclusivamente interno al server. Non fa parte di TableView o del
+// protocollo Socket.IO. Il mazzo resta nel deposito privato della prova.
+export type RipresaTwister = {
+  mano: HandState | null;
+  azioni: ActionLogEntry[];
+  bottone: number;
+  concluse: number;
+  livello: number;
+  eliminati: string[];
+  scadenza: number | null;
+  prossima: number | null;
+};
+
 export interface TwisterRoomOptions {
+  ospiti?:[{playerId:string;name:string;seat:1},{playerId:string;name:string;seat:2}];
   roomId: string;
   humanPlayerId: PlayerId;
   humanName: string;
@@ -182,12 +198,16 @@ export class TwisterRoom {
   private botTimer: ReturnType<typeof setTimeout> | null = null;
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private turnDeadline: number | null = null;
+  private prossima: number | null = null;
   private nextHandTimer: ReturnType<typeof setTimeout> | null = null;
 
   private closed = false;
   private finita = false;
 
+  private readonly condivisa:boolean;
   constructor(options: TwisterRoomOptions) {
+    this.condivisa=!!options.ospiti;
+    if(options.ospiti && new Set([options.humanPlayerId,...options.ospiti.map(o=>o.playerId)]).size!==3)throw Error('Servono tre giocatori distinti');
     this.roomId = options.roomId;
     this.multiplier = options.multiplier;
     this.buyIn = options.buyIn;
@@ -200,7 +220,7 @@ export class TwisterRoom {
     this.seats.set(this.humanId, 0);
     this.chips.set(this.humanId, STARTING_CHIPS);
 
-    for (const bot of BOTS) {
+    for (const bot of options.ospiti??BOTS) {
       this.names.set(bot.playerId, bot.name);
       this.seats.set(bot.playerId, bot.seat);
       this.chips.set(bot.playerId, STARTING_CHIPS);
@@ -222,6 +242,56 @@ export class TwisterRoom {
       clearTimeout(this.nextHandTimer);
       this.nextHandTimer = null;
     }
+  }
+
+  // Solo per i tavoli a tre umani. I tempi sono assoluti. Ricollegarsi
+  // durante la ruota o nel mezzo di un turno non riavvia nessun conto.
+  puntoRipresa(): RipresaTwister {
+    if (!this.condivisa || this.closed) throw Error('Partita non recuperabile');
+    return {
+      mano: this.state,
+      azioni: this.log,
+      bottone: this.dealerSeat,
+      concluse: this.handsPlayed,
+      livello: this.blindLevel,
+      eliminati: this.eliminati,
+      scadenza: this.turnDeadline,
+      prossima: this.prossima,
+    };
+  }
+
+  riprendi(q: RipresaTwister): void {
+    if (!this.condivisa || this.closed || this.state || this.finita) throw Error('Ripresa non ammessa');
+    this.blindLevel = q.livello;
+    this.handsPlayed = q.concluse;
+    this.dealerSeat = q.bottone;
+    this.log = q.azioni;
+    this.logId = q.azioni.at(-1)?.id ?? 0;
+    this.eliminati = q.eliminati;
+    this.state = q.mano;
+    const h = this.state;
+    if (h) {
+      const finita = isHandComplete(h);
+      const attese = Math.min(BLINDS.length - 1,Math.floor((q.concluse - Number(finita))/SALITA_OGNI));
+      if (q.livello !== attese || h.config.blinds.bigBlind !== this.config.blinds.bigBlind ||
+          h.config.blinds.smallBlind !== this.config.blinds.smallBlind || h.config.blinds.ante !== 0 ||
+          h.config.structure !== 'no-limit' || h.config.maxSeats !== TWISTER_SEATS ||
+          h.config.variant === 'omaha') throw Error('Livello Twister non coerente');
+      for (const id of this.seats.keys()) {
+        const p=h.players.find(v=>v.playerId===id);
+        const fiches=p ? p.stack+(finita ? 0 : p.committedTotal) : 0;
+        if ((fiches === 0) !== this.eliminati.includes(id)) throw Error('Eliminazioni non coerenti');
+        this.chips.set(id,fiches);
+      }
+      this.folded = new Set(h.players.filter(p=>p.status===PlayerStatus.Folded).map(p=>p.playerId));
+      if (finita && this.decisa()) {
+        this.concludi();
+        return;
+      }
+      if (finita) this.programmaMano(q.prossima!);
+      else this.turnDeadline = q.scadenza;
+    }
+    this.broadcast();
   }
 
   resendState(): void {
@@ -255,7 +325,7 @@ export class TwisterRoom {
    * bot tornano al pool in ogni caso.
    */
   private decisa(): boolean {
-    return this.vivi().length <= 1 || (this.chips.get(this.humanId) ?? 0) <= 0;
+    return this.vivi().length <= 1 || (!this.condivisa && (this.chips.get(this.humanId) ?? 0) <= 0);
   }
 
   private vivi(): PlayerId[] {
@@ -309,13 +379,19 @@ export class TwisterRoom {
       return;
     }
 
-    this.broadcast();
+    if (this.condivisa) {
+      // Un buio può esaurire anche l'ultimo stack attivo. Non aspettare
+      // un'azione che nessun giocatore potrebbe inviare.
+      this.registra(runOutForcedAllIn(this.state));
+      return;
+    }
+    this.registra(runOutForcedAllIn(this.state));
     this.scheduleBotTurn();
   }
 
   /* ── Azioni ────────────────────────────────────────────── */
 
-  handleHumanAction(type: ActionTypeT, amount?: number): void {
+  handleHumanAction(type: ActionTypeT, amount?: number, actor=this.humanId): void {
     if (this.closed || this.finita) return;
 
     const state = this.state;
@@ -327,12 +403,12 @@ export class TwisterRoom {
       this.sendError('La mano è conclusa.');
       return;
     }
-    if (state.toActPlayerId !== this.humanId) {
+    if (state.toActPlayerId !== actor || (!this.condivisa && actor!==this.humanId)) {
       this.sendError('Non è il tuo turno.');
       return;
     }
 
-    this.applica(this.humanId, type, amount);
+    this.applica(actor, type, amount);
     this.scheduleBotTurn();
   }
 
@@ -356,6 +432,11 @@ export class TwisterRoom {
     this.appendLog(playerId, type, amount, current.street);
     if (type === ActionType.Fold) this.folded.add(playerId);
 
+    if(this.condivisa)this.clearTurnTimer();
+    this.registra(next);
+  }
+
+  private registra(next: HandState): void {
     this.state = next;
 
     // NESSUN RAKE qui: il margine del formato sta nella tabella dei
@@ -368,7 +449,8 @@ export class TwisterRoom {
 
       // Chi è appena finito a zero esce, e l'ordine di uscita è la
       // classifica letta al rovescio.
-      for (const p of next.players) {
+      // Due uscite nella stessa mano: resta davanti chi l'aveva iniziata con più fiches.
+      for (const p of [...next.players].sort((a, b) => a.committedTotal - b.committedTotal)) {
         if ((this.chips.get(p.playerId) ?? 0) <= 0 && !this.eliminati.includes(p.playerId)) {
           this.eliminati.push(p.playerId);
           this.annuncia(`${this.names.get(p.playerId) ?? p.playerId} è fuori`);
@@ -386,13 +468,19 @@ export class TwisterRoom {
         return;
       }
 
-      this.nextHandTimer = setTimeout(() => {
-        this.nextHandTimer = null;
-        this.avviaMano();
-      }, NEXT_HAND_MS);
+      this.programmaMano(Date.now() + NEXT_HAND_MS);
     }
 
     this.broadcast();
+  }
+
+  private programmaMano(quando: number): void {
+    this.prossima = quando;
+    this.nextHandTimer = setTimeout(() => {
+      this.nextHandTimer = null;
+      this.prossima = null;
+      this.avviaMano();
+    }, Math.max(0, Math.min(NEXT_HAND_MS, quando - Date.now())));
   }
 
   /* ── Fine partita ──────────────────────────────────────── */
@@ -432,7 +520,8 @@ export class TwisterRoom {
     const raccolto = this.buyIn * TWISTER_SEATS;
 
     const mio = prizes.find((p) => p.playerId === this.humanId);
-    this.annuncia(
+    if(this.condivisa)this.annuncia("Vince "+this.names.get(ranking[0]));
+    else this.annuncia(
       mio && mio.zCoins > 0
         ? `${mio.place}° posto — ${mio.zCoins.toLocaleString('it-IT')} Z-Coins`
         : `${mio?.place ?? TWISTER_SEATS}° posto`,
@@ -469,7 +558,7 @@ export class TwisterRoom {
     const tocca =
       state !== null &&
       !isHandComplete(state) &&
-      state.toActPlayerId === this.humanId;
+      (this.condivisa ? !!state.toActPlayerId : state.toActPlayerId === this.humanId);
 
     if (!tocca) {
       this.clearTurnTimer();
@@ -477,11 +566,14 @@ export class TwisterRoom {
     }
     if (this.turnTimer !== null) return;
 
-    this.turnDeadline = Date.now() + TURN_MS;
+    const ora = Date.now();
+    const residuo = this.condivisa && this.turnDeadline !== null ?
+      Math.max(0, Math.min(TURN_MS,this.turnDeadline - ora)) : TURN_MS;
+    this.turnDeadline = ora + residuo;
     this.turnTimer = setTimeout(() => {
       this.turnTimer = null;
       this.scadutoIlTurno();
-    }, TURN_MS);
+    }, residuo);
   }
 
   private scadutoIlTurno(): void {
@@ -490,7 +582,7 @@ export class TwisterRoom {
     try {
       const state = this.state;
       if (!state || isHandComplete(state)) return;
-      if (state.toActPlayerId !== this.humanId) return;
+      if(!state.toActPlayerId || (!this.condivisa && state.toActPlayerId !== this.humanId)) return;
 
       const available = getAvailableActions(state);
       if (available.length === 0) return;
@@ -503,8 +595,8 @@ export class TwisterRoom {
           : available[0]!.type;
 
       this.clearTurnTimer();
-      this.sendError('Tempo scaduto.');
-      this.applica(this.humanId, type);
+      if(!this.condivisa)this.sendError('Tempo scaduto.');
+      this.applica(state.toActPlayerId, type);
       this.scheduleBotTurn();
     } catch (error) {
       console.error(`Timeout fallito nel Twister ${this.roomId}:`, error);
@@ -527,7 +619,7 @@ export class TwisterRoom {
     if (!state || isHandComplete(state)) return;
 
     const toAct = state.toActPlayerId;
-    if (toAct === null || toAct === this.humanId) return;
+    if (this.condivisa || toAct === null || toAct === this.humanId) return;
 
     const bot = BOTS.find((b) => b.playerId === toAct);
     if (!bot) return;
@@ -636,13 +728,14 @@ export class TwisterRoom {
     this.refreshTurnTimer();
 
     try {
-      this.sendState(this.buildView());
+      if(this.condivisa)for(const id of this.seats.keys())this.sendState(this.buildView(id));
+      else this.sendState(this.buildView(this.humanId));
     } catch (error) {
       console.error(`Proiezione fallita nel Twister ${this.roomId}:`, error);
     }
   }
 
-  private buildView(): TableView {
+  private buildView(viewer:PlayerId): TableView {
     const state = this.state;
     const complete = state !== null && isHandComplete(state);
     const result = showdownView(state);
@@ -652,7 +745,7 @@ export class TwisterRoom {
       .sort((a, b) => a[1] - b[1])
       .map(([playerId, seat]) => {
         const inMano = state?.players.find((p) => p.playerId === playerId);
-        const isSelf = playerId === this.humanId;
+        const isSelf = playerId === viewer;
         const holeCards = inMano?.holeCards ?? [];
 
         const visible = isSelf || revealedIds.has(playerId);
@@ -665,14 +758,14 @@ export class TwisterRoom {
           committedThisStreet: inMano?.committedThisStreet ?? 0,
           status: inMano?.status ?? PlayerStatus.SittingOut,
           isDealer: seat === (state?.dealerSeat ?? this.dealerSeat),
-          isBot: playerId !== this.humanId,
+          isBot: !this.condivisa && playerId !== viewer,
           holeCards: visible ? holeCards : null,
           holeCardCount: holeCards.length,
         };
       });
 
     const tocca =
-      state !== null && !complete && state.toActPlayerId === this.humanId;
+      state !== null && !complete && state.toActPlayerId === viewer;
 
     return {
       ...result,
@@ -682,7 +775,7 @@ export class TwisterRoom {
       pot: state ? currentPotTotal(state) : 0,
       currentBet: state?.currentBet ?? 0,
       toActPlayerId: state?.toActPlayerId ?? null,
-      yourPlayerId: this.humanId,
+      yourPlayerId: viewer,
       players,
       availableActions: tocca && state ? getAvailableActions(state) : [],
       isYourTurn: tocca,

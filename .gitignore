@@ -15,3 +15,7 @@ build/
 
 *.log
 .DS_Store
+
+# Le mani riservate del Lounge restano nel volume del server.
+*.sqlite
+*.sqlite-*
