@@ -52,7 +52,7 @@ for (const variante of ['omaha', 'holdem'] as const)
       const host = giocatore(),
         bot = variante === 'omaha' ? 5 : 1;
       const persone = sala.elenco(host.id).catalogo.massimoBot;
-      assert.equal(persone, 5);
+      assert.equal(persone, 7);
       sala.presenza(host.id, true);
       const invia = (q: object) => sala.invia(host, { richiesta: richiesta(), ...q } as Richiesta);
       const vista = () => sala.vista(host.id)!;

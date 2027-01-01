@@ -180,8 +180,9 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
   try {
     const requestId=randomUUID();
     const request={ clubId:club,tableName:'Tavolo test',gameMode:'holdem',requestId,stakeLevel:1,
-      maxSeats:6,rakePercent:0,startingStack:1000,smallBlind:0.25,bigBlind:0.5,
+      maxSeats:8,rakePercent:0,startingStack:1000,smallBlind:0.25,bigBlind:0.5,
       initialStacks:{[host]:500,[luca]:1500,[anna]:3000,[paolo]:750} };
+    await assert.rejects(()=>manager.createClubRoom(host,host,'Mario',{...request,maxSeats:9}));
     const code=await manager.createClubRoom(host,host,'Mario',request);
     assert.equal(await manager.createClubRoom(host,host,'Mario',request),code);
     for(const [id,name] of [[luca,'Luca'],[anna,'Anna'],[paolo,'Paolo']])

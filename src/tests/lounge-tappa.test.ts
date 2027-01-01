@@ -20,7 +20,7 @@ const tappa = (patch: Partial<Regole> = {}): Regole => ({
   privata: false,
   viaggio: true,
   bot: 4,
-  posti: 6,
+  posti: 8,
   variante: 'holdem',
   modo: 'ring',
   valuta: 'fiches',
@@ -90,7 +90,7 @@ test('Tappa · regole fisse del server, tutte le tappe ammesse, nessun saldo', (
   assert(ok(tappa({ variante: 'omaha', numero: 7 })));
   assert.throws(() => regole(tappa(), true, false, true));
   for (const patch of [
-    { nome: 'Nome libero' }, { arena: 'inventata' }, { arena: 'constructor' }, { privata: true }, { posti: 8 }, { bot: 5 }, { bot: 1 },
+    { nome: 'Nome libero' }, { arena: 'inventata' }, { arena: 'constructor' }, { privata: true }, { posti: 7 }, { bot: 5 }, { bot: 1 },
     { numero: 1 }, { variante: 'omaha' }, { minimo: 3000 }, { massimo: 9000 }, { rientro: false },
     { modo: 'sng' }, { valuta: 'z_coins' }, { secondi: 10 }, { ante: 10 },
   ])
@@ -128,27 +128,33 @@ test('Tappa · due persone insieme condividono la sala, stack diversi, mano auto
   }
 });
 
-test('Tappa piena · la persona prenota la sedia dell’IA, entra a mano conclusa; al settimo si apre un’altra sala', async () => {
+test('Tappa · chi chiede ancora sei posti riceve una sala a otto', () => {
+  assert.equal(regole(tappa({ posti: 6 }), false, false, true).posti, 8);
+});
+
+test('Tappa piena · la persona prenota la sedia dell’IA, entra a mano conclusa; al nono si apre un’altra sala', async () => {
   const b = await banco();
   try {
-    const p = Array.from({ length: 7 }, giocatore);
+    const p = Array.from({ length: 9 }, giocatore);
     for (const v of p) b.sala.presenza(v.id, true);
     const id = await b.invia(p[0]!, { tipo: 'crea', regole: tappa(), importo: 4000 });
     await b.invia(p[1]!, { tipo: 'crea', regole: tappa(), importo: 4000 });
     await b.passa(3600);
     const mano = b.sala.vista(p[0]!.id)!.mano!.handId;
-    for (const v of p.slice(2, 6))
+    for (const v of p.slice(2, 8))
       assert.equal(await b.invia(v, { tipo: 'crea', regole: tappa(), importo: 6000 }), id);
-    const attesa = b.sala.vista(p[2]!.id)!;
+    // Le prime due persone trovano una sedia libera, le altre quattro prenotano quella di un'IA.
+    assert(!b.sala.vista(p[2]!.id)!.subentro && !b.sala.vista(p[3]!.id)!.subentro);
+    const attesa = b.sala.vista(p[7]!.id)!;
     assert(attesa.subentro && attesa.mano!.handId === mano, 'mano in corso intatta');
     assert(attesa.mano!.players.every((x) => !x.holeCards));
-    const settimo = await b.invia(p[6]!, { tipo: 'crea', regole: tappa(), importo: 6000 });
-    assert.notEqual(settimo, id);
-    await b.finche(p.slice(0, 2), () => b.sala.vista(p[2]!.id)!.posti.some((x) => x.id === p[2]!.id));
+    const nono = await b.invia(p[8]!, { tipo: 'crea', regole: tappa(), importo: 6000 });
+    assert.notEqual(nono, id);
+    await b.finche(p.slice(0, 2), () => b.sala.vista(p[7]!.id)!.posti.some((x) => x.id === p[7]!.id));
     const q = b.sala.vista(p[2]!.id)!;
-    assert.deepEqual([q.persone, q.posti.filter((x) => x.bot).length, q.presenti], [6, 0, 6]);
-    // Tre persone lasciano. L'IA torna tra due mani, con una sedia libera.
-    for (const v of p.slice(3, 6)) await b.invia(v, { tipo: 'esci', id });
+    assert.deepEqual([q.persone, q.posti.filter((x) => x.bot).length, q.presenti], [8, 0, 8]);
+    // Cinque persone lasciano. L'IA torna tra due mani, con una sedia libera.
+    for (const v of p.slice(3, 8)) await b.invia(v, { tipo: 'esci', id });
     await b.finche(p.slice(0, 3), () => {
       const s = b.sala.vista(p[0]!.id)!;
       return s.posti.some((x) => x.bot) && !!s.mano && !s.mano.isHandComplete;

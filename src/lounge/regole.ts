@@ -38,7 +38,7 @@ export const arene = [
 export const numeri: readonly Postazione[] = [1, 2, 3, 4, 5, 6, 7];
 // Una sala per tappa, variante e bui. Stesse regole per chiunque arrivi:
 // il client sceglie soltanto tappa, variante, livello e quante fiches portare.
-export const salaViaggio = Object.freeze({ nome: 'Tavolo della tappa', holdem: 5, omaha: 7, posti: 6, automatici: 4, massimo: 24 });
+export const salaViaggio = Object.freeze({ nome: 'Tavolo della tappa', holdem: 5, omaha: 7, posti: 8, automatici: 4, massimo: 24 });
 export const durataInvito = 120_000;
 // Un ambiente per banco fisico, fuori dalle destinazioni e dalle soglie XP.
 export const banchi = Object.freeze({
@@ -137,7 +137,8 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
         x.modo === 'ring' &&
         x.valuta === 'fiches' &&
         !x.privata &&
-        x.posti === salaViaggio.posti &&
+        // Le sale a sei già aperte arrivano alla fine con la loro capienza.
+        (x.posti === salaViaggio.posti || x.posti === 6) &&
         x.numero === salaViaggio[x.variante] &&
         x.minimo === l.minBuyIn &&
         x.massimo === l.maxBuyIn &&
@@ -171,7 +172,8 @@ export function regole(x: Regole, monete: boolean, livelli = false, automatici =
       'Il torneo usa stack e tempi uguali per tutti.',
     );
   }
-  return { ...x, nome: x.nome.trim() };
+  // Una pagina rimasta aperta può chiedere ancora sei posti: la sala nuova nasce a otto.
+  return { ...x, nome: x.nome.trim(), ...(x.viaggio ? { posti: salaViaggio.posti } : {}) };
 }
 export function struttura(r: Regole, trascorso: number): TableConfig {
   const scala = stakeLevelByNumber(r.livello)!;

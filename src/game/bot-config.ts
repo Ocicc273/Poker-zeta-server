@@ -14,7 +14,7 @@ export interface BotDefinition {
  * FACES del client, dentro TableScene, se no il tavolo si riempie di
  * gente senza volto. Don Duck porta la faccia di Boss.
  *
- * Cinque perché sei sono le poltrone disegnate nella sala e una la
+ * Sette perché otto sono le poltrone disegnate nella sala e una la
  * occupa chi guarda. Ogni bot in più fa pescare di più dal bankroll
  * dei bot a ogni tavolo aperto: il pool è finito e se non basta il
  * tavolo viene rifiutato col buy-in rimborsato, quindi non si
@@ -26,6 +26,8 @@ export const BOTS: readonly BotDefinition[] = [
   { playerId: 'bot-3', name: 'Zena', profile: 'balanced', seat: 3 },
   { playerId: 'bot-4', name: 'Zun Zun', profile: 'loose', seat: 4 },
   { playerId: 'bot-5', name: 'Shyvana', profile: 'tight', seat: 5 },
+  { playerId: 'bot-6', name: 'Jawz', profile: 'balanced', seat: 6 },
+  { playerId: 'bot-7', name: 'Vito Capone', profile: 'tight', seat: 7 },
 ];
 
 /**

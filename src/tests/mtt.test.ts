@@ -29,10 +29,11 @@ test('MTT: mazzo ripristinato senza shuffle, copie indipendenti e corruzione rif
   assert.equal(saved.position,9);
 });
 
-test('MTT: iscrizione e calendario, 7 iscritti distribuiti 4+3, nessuna mano singola',()=>{
-  const e=fixture(7);assert.equal(e.state.status,'running');
-  assert.deepEqual(e.state.tables.map(t=>t.seats.length),[4,3]);
-  assert.equal(new Set(e.state.tables.flatMap(t=>t.seats)).size,7);
+test('MTT: iscrizione e calendario, 8 iscritti a un tavolo, 9 distribuiti 5+4, nessuna mano singola',()=>{
+  assert.deepEqual(fixture(8).state.tables.map(t=>t.seats.length),[8]);
+  const e=fixture(9);assert.equal(e.state.status,'running');
+  assert.deepEqual(e.state.tables.map(t=>t.seats.length),[5,4]);
+  assert.equal(new Set(e.state.tables.flatMap(t=>t.seats)).size,9);
   e.assertIntegrity(); assert.throws(()=>e.join('late','Late',31000));
   const empty=new MttEngine(newTournament(randomUUID(),config,0));empty.tick(30000);
   assert.equal(empty.state.status,'cancelled');

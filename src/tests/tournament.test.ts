@@ -35,6 +35,14 @@ test('torneo: carte private, azioni autorizzate/versionate, timeout e bui cresce
   assert.equal(tournamentBlinds(1e12).bigBlind, 12800);
 });
 
+test('torneo: otto posti, il nono è rifiutato', () => {
+  const n = (k: number) => Array.from({ length: k }, (_, i) => ({ id: `p${i}`, name: `Player ${i}` }));
+  const r = new TournamentRoom('t', n(8), 0);
+  r.tick(0);
+  assert.equal(r.players.length, 8);
+  assert.throws(() => new TournamentRoom('t', n(9), 0));
+});
+
 test('torneo: sei giocatori, all-in forzati dai bui, eliminazioni e vincitore senza perdere fiche', () => {
   const r = new TournamentRoom('t', players, 0);
   let now = TOURNAMENT.levelMs * 20;

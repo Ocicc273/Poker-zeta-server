@@ -2,6 +2,7 @@ import { Deck, CryptoRandomSource } from '../engine/cards.js';
 import { startHand, applyAction, isHandComplete, getAvailableActions, ActionType,
   type HandState, type RandomSource } from '../engine/index.js';
 import { runOutForcedAllIn } from '../engine/hand-state.js';
+import { MAX_SEATS_PRIVATE } from './table-config.js';
 import { tournamentHandView } from './tournament-room.js';
 import type { MttCommand, MttConfig, MttSummary, MttView } from './mtt-protocol.js';
 
@@ -123,7 +124,7 @@ export class MttEngine {
       for (const t of s.tables) {
         const bb = s.config.bigBlinds[this.level(now)]!;
         const hand = runOutForcedAllIn(startHand(`${s.id}:${t.id}:${s.round}`, {
-          maxSeats: 6, variant: 'holdem', structure: 'no-limit', blinds: { smallBlind: bb / 2, bigBlind: bb, ante: 0 },
+          maxSeats: MAX_SEATS_PRIVATE, variant: 'holdem', structure: 'no-limit', blinds: { smallBlind: bb / 2, bigBlind: bb, ante: 0 },
         }, t.seats.map((id, seat) => ({ playerId: id, seat, stack: s.players.find(p => p.id === id)!.stack })), t.dealer, random));
         this.updateHand(t, hand, now);
       }
@@ -132,7 +133,7 @@ export class MttEngine {
     return changed;
   }
   private seatInitial(): void {
-    const s = this.state, count = Math.ceil(s.players.length / 6);
+    const s = this.state, count = Math.ceil(s.players.length / MAX_SEATS_PRIVATE);
     s.tables = Array.from({ length: count }, (_, i) => ({ id: `t${i + 1}`, seats: [], dealer: 0, hand: null, deadline: null, version: 0, turnKey: '' }));
     s.players.forEach((p, i) => s.tables[i % count]!.seats.push(p.id));
   }
@@ -166,7 +167,7 @@ export class MttEngine {
       return Array.from({ length: n }, (_, i) => t.seats[(bb + 1 + i) % n]!)
         .filter(id => s.players.find(p => p.id === id)!.place === null);
     });
-    const count = Math.ceil(this.alive().length / 6);
+    const count = Math.ceil(this.alive().length / MAX_SEATS_PRIVATE);
     while (queues.length > count) {
       const moved = queues.pop()!;
       for (const id of moved) queues.reduce((a, b) => a.length <= b.length ? a : b).push(id);
@@ -193,7 +194,7 @@ export class MttEngine {
     }
     const seats = s.tables.flatMap(t => t.seats);
     if (new Set(seats).size !== seats.length || new Set(s.tables.map(t => t.id)).size !== s.tables.length ||
-      s.tables.some(t => t.seats.length < 2 || t.seats.length > 6) ||
+      s.tables.some(t => t.seats.length < 2 || t.seats.length > MAX_SEATS_PRIVATE) ||
       seats.some(id => !s.players.some(p => p.id === id)) || this.alive().some(p => !seats.includes(p.id))) throw new Error('Assegnazioni non valide.');
     let total = 0;
     for (const p of s.players) {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PrivateRoom } from './private-room.js';
+import { MAX_SEATS_PRIVATE } from './table-config.js';
 import type { ActionType } from '../engine/index.js';
 import type { TableView } from './protocol.js';
 import { ServerEvent } from './protocol.js';
@@ -171,7 +172,7 @@ export async function createClubRoom(socketId: string, hostId: string, name: str
   if (entryFor(hostId) && entryFor(hostId)!.state.requestId !== request.requestId)
     throw new Error('Sei già seduto a un tavolo Club.');
   const blinds = clubBlinds(request.smallBlind, request.bigBlind);
-  if (!Number.isInteger(request.maxSeats) || Number(request.maxSeats) < 2 || Number(request.maxSeats) > 6 ||
+  if (!Number.isInteger(request.maxSeats) || Number(request.maxSeats) < 2 || Number(request.maxSeats) > MAX_SEATS_PRIVATE ||
       !Number.isInteger(request.rakePercent) || Number(request.rakePercent) < 0 || Number(request.rakePercent) > 6)
     throw new Error('Configurazione Club non valida.');
   if (!request.initialStacks || typeof request.initialStacks !== 'object' || Array.isArray(request.initialStacks))
