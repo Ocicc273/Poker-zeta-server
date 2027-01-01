@@ -398,6 +398,18 @@ io.on('connection', (socket) => {
     next();
   });
 
+  // Un nuovo ingresso in un'arena passa prima dal controllo di livello,
+  // acquisto o titolare. Chi ha già un posto lo riprende e non arriva qui.
+  const arenaAmmessa = async (arena: unknown): Promise<boolean> => {
+    if (arena === undefined) return true;
+    const esito = esitoArena(arena, await diritti());
+    if (esito === 'aperta') return true;
+    const message = messaggioArena(arena, esito);
+    socket.emit(ServerEvent.Error, { message, codice: esito });
+    socket.emit(ServerEvent.TableClosed, { reason: message, codice: esito });
+    return false;
+  };
+
   socket.on(ClientEvent.JoinTable, async (payload: JoinTablePayload) => {
     if (getPrivateTableByPlayer(player.userId) || clubRoomByPlayer(player.userId)) {
       socket.emit(ServerEvent.Error, { message: 'Lascia prima il tavolo privato.' });
@@ -412,17 +424,7 @@ io.on('connection', (socket) => {
       return;
     }
 
-    // Chi ha già un posto lo riprende. Un nuovo ingresso in un'arena passa
-    // prima dal controllo di livello, acquisto o titolare.
-    if (payload?.arena !== undefined && !getRoomByPlayer(player.userId)) {
-      const esito = esitoArena(payload.arena, await diritti());
-      if (esito !== 'aperta') {
-        const message = messaggioArena(payload.arena, esito);
-        socket.emit(ServerEvent.Error, { message, codice: esito });
-        socket.emit(ServerEvent.TableClosed, { reason: message, codice: esito });
-        return;
-      }
-    }
+    if (!getRoomByPlayer(player.userId) && !(await arenaAmmessa(payload?.arena))) return;
 
     try {
       const { reattached } = await enterNonTournament(player.userId, () => joinRoom(
@@ -469,6 +471,7 @@ io.on('connection', (socket) => {
       });
       return;
     }
+    if (!getTwisterByPlayer(player.userId) && !(await arenaAmmessa(payload?.arena))) return;
 
     try {
       const { reattached, room } = await enterNonTournament(player.userId, () => joinTwister(

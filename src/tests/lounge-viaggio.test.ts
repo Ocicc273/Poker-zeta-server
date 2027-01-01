@@ -81,6 +81,7 @@ test('Processo Match · livelli verificati per il solo host, chi è invitato non
     senza = giocatore();
   const b = await banco((id) => (id === host.id ? soglie['pz-arena'].xp : id === ospite.id ? 0 : null));
   const aperte: WebSocket[] = [];
+  const codici = new Map<string, string>();
   async function entra(id: string) {
     const { token } = b.apri(id);
     const ws = new WebSocket(b.url.replace('http:', 'ws:') + '/socket.io/?EIO=4&transport=websocket');
@@ -95,6 +96,8 @@ test('Processo Match · livelli verificati per il solo host, chi è invitato non
       if (m.startsWith('42["server:welcome"')) pronto = true;
       if (m.startsWith('43'))
         risposte.set(+m.slice(2, m.indexOf('[')), JSON.parse(m.slice(m.indexOf('[')))[0]);
+      const codice = /"codice":"([A-Z0-9]+)"/.exec(m)?.[1];
+      if (codice) codici.set(id, codice);
     };
     await attendi(() => pronto, 'Accoglienza');
     const invia = async (q: Richiesta | null) => {
@@ -118,7 +121,14 @@ test('Processo Match · livelli verificati per il solo host, chi è invitato non
     assert(id.ok);
     const prima = b.consultazioni.length;
     assert.deepEqual(await a(c), id);
-    assert((await g({ tipo: 'siedi', id: id.valore, richiesta: richiesta(), importo: base.massimo })).ok);
+    // Da solo no, con il codice dell'host sì: vale per quel tavolo e non apre la scena.
+    const siedi = (codice?: string): Richiesta => ({ tipo: 'siedi', id: id.valore, ...(codice && { codice }), richiesta: richiesta(), importo: base.massimo });
+    assert(!(await g(siedi())).ok);
+    assert(!(await g(siedi('ZZZZZZ'))).ok);
+    assert.equal(b.consultazioni.length, prima);
+    await attendi(() => codici.has(host.id), 'Codice dell’host');
+    const codice = codici.get(host.id);
+    assert((await g(siedi(codice))).ok);
     assert.equal(b.consultazioni.length, prima);
     assert((await g({ tipo: 'esci', id: id.valore, richiesta: richiesta() })).ok);
     assert(!(await g(crea('pz-arena'))).ok);

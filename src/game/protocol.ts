@@ -65,6 +65,8 @@ export interface JoinTwisterPayload {
   accessId?: string;
   /** Scegliere uno dei livelli ammessi. */
   buyIn: number;
+  /** Come nel cash: arena scelta, verificata dal server. */
+  arena?: string;
 }
 export interface ActionPayload {
   requestId?: string;

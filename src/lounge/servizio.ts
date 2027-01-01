@@ -442,12 +442,16 @@ export class Lounge {
     if (!ingresso) return esegui();
     const entra = async () => {
       // La verifica non occupa la coda del banco e non ferma una mano altrui.
-      // Solo un nuovo host deve avere l'arena, per livello o acquisto. Un invito non promuove.
-      if (nuovo && this.opzioni.viaggio && q.regole.arena !== banchi[q.regole.numero]) {
+      // Arena per livello o acquisto: la deve avere l'host che apre e chi sceglie da solo
+      // un tavolo pubblico. Con il codice dell'host si entra in quel tavolo e basta.
+      const s = nuovo ? undefined : this.perId(q.id);
+      const r = nuovo ? q.regole : s?.regole;
+      const invitato = !!s && !nuovo && (s.regole.privata || s.regole.soloInvitati || q.codice === s.codice);
+      if (r && this.opzioni.viaggio && !invitato && r.arena !== banchi[r.numero]) {
         const fatta = ricevuta();
         if (fatta) return fatta;
-        verifica(attivo() && !this.inPausa && !this.ha(io.id), 'Controlla il tuo posto prima di creare.');
-        const { arena } = q.regole;
+        verifica(attivo() && !this.inPausa && !this.ha(io.id), 'Controlla il tuo posto prima di entrare.');
+        const { arena } = r;
         if (esitoArena(arena, null) !== 'aperta') {
           const esito = esitoArena(arena, (await diritti?.()) ?? null);
           verifica(esito === 'aperta', messaggioArena(arena, esito));
