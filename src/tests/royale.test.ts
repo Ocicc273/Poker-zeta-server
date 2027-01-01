@@ -178,17 +178,37 @@ const calma = async (f: () => Promise<boolean> | boolean, ms = 4000) => {
 
 const registro = process.env.PZ_ROYALE_PG ? suPostgres(process.env.PZ_ROYALE_PG) : inMemoria();
 
-test('Royale · soltanto dal sito pubblico, con sessione valida, slot escluse', async () => {
+test('Royale · soltanto dal sito pubblico, con sessione valida', async () => {
   const x = await sala(registro);
   const u = await registro.nuovo();
   assert.equal((await x.chiedi('permesso/gioco', u, { tipo: 'leggi' }, 'https://altro.lovable.app')).stato, 403);
   assert.equal((await x.chiedi('permesso/gioco', 'falso', { tipo: 'leggi' })).stato, 401);
   assert.equal((await x.chiedi('permesso/altro', u, {})).stato, 404);
-  for (const tipo of ['khepri', 'marea', 'orbita', 'jungle', 'lost', 'eclisse'])
-    assert.equal((await x.gioca(u, { tipo, posta: 100, chiave: randomUUID(), versione: 0 })).ok, false);
+  assert.equal((await x.gioca(u, { tipo: 'inventata', posta: 100, chiave: randomUUID(), versione: 0 })).ok, false);
   const r = await x.gioca(u, { tipo: 'leggi' });
   assert.equal(r.stato.punti, dotazione);
   assert.equal(await registro.saldo(u), dotazione);
+  await x.ferma();
+});
+
+test('Royale · slot: sei cabinet, doppio invio, posta e premio una volta sola', async () => {
+  const x = await sala(registro);
+  const u = await registro.nuovo();
+  let s = (await x.gioca(u, { tipo: 'leggi' })).stato;
+  for (const tipo of ['khepri', 'marea', 'orbita', 'jungle', 'lost', 'eclisse']) {
+    await pausa(RESPIRO);
+    const m = { tipo, posta: 1000, versione: s.versione, chiave: randomUUID(), ...(tipo === 'lost' && { libro: true }) };
+    const [a, b] = await Promise.all([x.gioca(u, m), x.gioca(u, m)]);
+    assert.ok(a.ok && b.ok, tipo + JSON.stringify([a.motivo, b.motivo]));
+    assert.equal(a.stato.versione, s.versione + 1);
+    assert.equal(b.stato.versione, a.stato.versione);
+    const t = a.stato.turni.at(-1);
+    assert.equal(a.stato.punti, s.punti - 1000 + t.premio);
+    s = a.stato;
+    await calma(async () => (await registro.saldo(u)) === s.punti && !(await registro.aperti(u)));
+  }
+  assert.equal((await x.gioca(u, { tipo: 'eclisse', posta: 110, versione: s.versione, chiave: randomUUID() })).ok, false);
+  await registro.quadra(u);
   await x.ferma();
 });
 
