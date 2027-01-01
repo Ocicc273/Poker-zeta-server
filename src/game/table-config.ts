@@ -21,7 +21,7 @@ import {
 } from './stakes.js';
 
 /**
- * Posti al tavolo contro i bot: 1 umano + 5 bot.
+ * Posti al tavolo contro i bot: 1 umano + 7 bot.
  *
  * DEVE COMBACIARE CON I BOTS IN room.ts, che se ne accorge da solo:
  * lì c'è un controllo che rifiuta di avviare il server se i due
@@ -31,7 +31,7 @@ import {
  *
  * Non è il limite del motore, che regge fino a MAX_SEATS_PRIVATE.
  */
-export const MAX_SEATS = 6;
+export const MAX_SEATS = 8;
 
 /**
  * Capienza multiplayer. Il tavolo classico con bot e il Twister restano separati.

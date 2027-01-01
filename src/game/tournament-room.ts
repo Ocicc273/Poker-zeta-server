@@ -32,7 +32,7 @@ export class TournamentRoom {
     if ((!this.hand || isHandComplete(this.hand)) && now >= this.nextHandAt) {
       const alive = this.players.filter(p => p.stack > 0);
       while (!alive.some(p => p.seat === this.dealer)) this.dealer = (this.dealer + 1) % this.players.length;
-      const config: TableConfig = { maxSeats: 6, variant: 'holdem', structure: 'no-limit', blinds: tournamentBlinds(now - this.startedAt) };
+      const config: TableConfig = { maxSeats: TOURNAMENT.maxPlayers, variant: 'holdem', structure: 'no-limit', blinds: tournamentBlinds(now - this.startedAt) };
       this.handStacks = new Map(alive.map(p => [p.id, p.stack]));
       this.hand = runOutForcedAllIn(startHand(`${this.id}-${++this.handNumber}`, config,
         alive.map(p => ({ playerId: p.id, seat: p.seat, stack: p.stack })), this.dealer));

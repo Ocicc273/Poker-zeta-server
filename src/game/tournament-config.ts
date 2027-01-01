@@ -1,5 +1,5 @@
 export const TOURNAMENT = {
-  name: 'Zeta Hold’em', buyIn: 2_000, minPlayers: 2, maxPlayers: 6,
+  name: 'Zeta Hold’em', buyIn: 2_000, minPlayers: 2, maxPlayers: 8,
   startingStack: 1_500, registrationMs: 30_000, levelMs: 120_000,
   turnMs: 25_000, betweenHandsMs: 4_000, leaseMs: 90_000,
   // Nessun rake: il vincitore riceve tutte le iscrizioni.
