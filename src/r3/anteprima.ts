@@ -8,14 +8,19 @@ import {join,extname,resolve,sep} from "node:path";
 import {pathToFileURL,fileURLToPath} from "node:url";
 import {salaOspiti,origineVisita} from "../ospiti-prova.js";
 const origine=process.env.PZ_R3_ORIGINE??"";
+// Il secondo è il tunnel aperto dal proprietario sul proprio computer, per provare dal
+// telefono. Ogni richiesta viene poi confrontata con questo solo indirizzo esatto.
 const cloud=/^https:\/\/[0-9a-f]{32}--3000--preview\.chatgpt\.site$/.test(origine);
-if(!cloud&&origine!=="http://127.0.0.1:4973")throw Error("Origine R3 non prevista");
+const tunnel=/^https:\/\/[a-z0-9]+(?:-[a-z0-9]+){2,7}\.trycloudflare\.com$/.test(origine);
+if(!cloud&&!tunnel&&origine!=="http://127.0.0.1:4973")throw Error("Origine R3 non prevista");
 if(process.env.RENDER || process.env.DATABASE_URL || process.env.PZ7_DATABASE_URL || process.env.PZ7_COLLAUDO || !process.env.PZ_R3_BUILD || !process.env.PZ_R3_DATI)throw Error("Usa solo l’ambiente privato R3");
 process.umask(0o077);
 const dati=resolve(process.env.PZ_R3_DATI), build=realpathSync(process.env.PZ_R3_BUILD);
-if(!dati.endsWith("/r3-privata") || dati.startsWith(build+sep))throw Error("Volume R3 non previsto");
+// Windows non ha permessi POSIX: lì la cartella privata è quella dell'utente.
+const posix=process.platform!=="win32";
+if(!dati.endsWith(sep+"r3-privata") || dati.startsWith(build+sep))throw Error("Volume R3 non previsto");
 mkdirSync(dati,{recursive:true,mode:0o700});
-if(realpathSync(dati)!==dati || (lstatSync(dati).mode&0o077)!==0)throw Error("Volume R3 non privato");
+if(realpathSync(dati)!==dati || (posix&&(lstatSync(dati).mode&0o077)!==0))throw Error("Volume R3 non privato");
 const db=join(dati,"prove.sqlite");
 if(existsSync(db)&&lstatSync(db).isSymbolicLink())throw Error("Volume non valido");
 const web=(await import(pathToFileURL(join(build,"server/index.mjs")).href)).default;
