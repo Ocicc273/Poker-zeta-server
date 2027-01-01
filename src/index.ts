@@ -46,6 +46,12 @@ import { Lounge } from './lounge/servizio.js';
 import { CanaleLounge } from './lounge/socket.js';
 import { SeatGate } from './game/seat-gate.js';
 import { verifyAccessToken } from './auth/verify-token.js';
+import { randomUUID } from 'node:crypto';
+import { originiRoyale } from './config/origini.js';
+import { zetaRoyale } from './royale/servizio.js';
+import { personaggioDi } from './royale/banco.generato.mjs';
+import { prepara as preparaFonti, riserva } from './odds/scelta.js';
+import { ponteRoyale } from './wallet/royale.js';
 import * as engine from './engine/index.js';
 import {
   botStatus,
@@ -111,6 +117,7 @@ if (engineExports === 0) {
 }
 
 const httpServer = createServer((req, res) => {
+  if (royale.sua(req.url)) return royale.richiesta(req, res);
   if (req.url?.startsWith('/bot-status')) {
     const url = new URL(req.url, `http://${req.headers.host ?? 'x'}`);
 
@@ -162,6 +169,7 @@ const httpServer = createServer((req, res) => {
         auth: 'enabled',
         engine: engineExports,
         wallet: 'enabled',
+        zetaRoyale: royale.pronto(),
         statusKey: env.STATUS_KEY !== '',
         // QUANTI SI SIEDONO, SECONDO IL CODICE CHE GIRA ADESSO.
         //
@@ -193,6 +201,19 @@ const io = new Server(httpServer, {
     // Verrà ristretto al dominio del client prima del lancio.
     origin: '*',
   },
+});
+
+// Blackjack, roulette, Virtual Play e Zeta Bet con le Z-Coins del portafoglio.
+preparaFonti(process.env);
+const royale = zetaRoyale({
+  http: httpServer,
+  origini: originiRoyale(process.env.PZ_ROYALE_ORIGINE_LOCALE),
+  segreto: env.MATCH_SERVER_SECRET,
+  ponte: ponteRoyale(randomUUID(), { url: env.ROYALE_FUNCTION_URL, segreto: env.MATCH_SERVER_SECRET }),
+  identifica: async (token) => (await verifyAccessToken(token)).userId,
+  personaggio: (token) => personaggioDi(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, token),
+  calcio: process.env.API_FOOTBALL_KEY?.trim(),
+  fontiAttive: !!process.env.API_FOOTBALL_KEY?.trim() || !!riserva(),
 });
 
 configureRoomManager(io);
@@ -544,6 +565,9 @@ io.on('connection', (socket) => {
     try {
       const granted = await seatGate.run(player.userId, () => {
         if (lounge?.sala.ha(player.userId)) throw new WalletError('Lascia prima il tavolo della Lounge.');
+        // Le Z-Coins puntate in Zeta Royale non sono perse finché il giro è aperto.
+        if (royale.impegnato(player.userId))
+          throw new WalletError('Hai puntate aperte in Zeta Royale. Il fondo si può chiedere quando si chiudono.');
         return claimRestartFund(player.userId);
       });
 
@@ -755,6 +779,9 @@ httpServer.listen({ port: env.PORT, host: process.env.PZ_MATCH_HOST || undefined
   console.log(
     `Match Server in ascolto sulla porta ${env.PORT} — motore: ${engineExports} export`,
   );
+  // Dopo l'apertura e senza attese: se il ponte di Zeta Royale non risponde,
+  // il poker resta aperto e questi giochi restano chiusi.
+  void royale.avvia();
 });
 
 /**
@@ -817,6 +844,7 @@ async function shutdown(signal: string): Promise<void> {
       closeAllPrivateTables(),
       closeAllTournaments(),
       lounge?.ferma(),
+      royale.ferma(),
     ]);
     console.log(`Tavoli chiusi in ${Date.now() - startedAt} ms.`);
   } catch (error) {

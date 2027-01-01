@@ -11,6 +11,14 @@ type RigaPresa={evento:string;inizio:number;quota:number;mercato:string;versione
 type Selezione=RigaPresa & {titolo:string;nome:string;gruppo:string;esito?:number;stato?:string}
 type Schedina={id:string;ora:number;righe:Selezione[];posta:number;quota:number;lordo:number;finale?:number;chiusa?:number}
 type Cassa={leggi:(u:string)=>number;pausa:(u:string)=>number}
+// Con il portafoglio ufficiale la posta si prenota prima di accettare la schedina
+// e i movimenti passano dal conto del banco, sulla stessa connessione SQLite.
+export type Portafoglio=Cassa & {
+ movimento:(u:string,key:string,gioco:string,costo:number,ritorno:number,nota:string,ora:number,
+  giro:{voce:string;famiglia:string;esposto:number;dati:unknown})=>number
+ esegui:<T>(u:string,fn:()=>T)=>Promise<T>
+}
+type Ufficiale={conto:Portafoglio;importi:readonly number[];seme:string}
 const ora=3600000
 function hash(x:unknown){return createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0,20)}
 export function calcola(post:number,righe:{quota:number;esito?:number}[]){
@@ -22,11 +30,14 @@ export function calcola(post:number,righe:{quota:number;esito?:number}[]){
  }
  // Le frazioni delle linee asiatiche restano razionali fino all'unico arrotondamento finale.
  const lordo=Number((BigInt(post)*n+d/2n)/d),quota=Number((1000n*n+d/2n)/d)
- if(!Number.isSafeInteger(quota)||lordo>10000000)throw Error('Ritorno massimo di prova 10.000.000 ZC.')
+ if(!Number.isSafeInteger(quota)||lordo>10000000)throw Error('Ritorno massimo 10.000.000 ZC.')
  return {lordo,quota}
 }
-export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false,calendario=false){
+export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false,calendario=false,ufficiale?:Ufficiale){
  if(calendario&&(!soloCache||chiave||admin))throw Error('Calendario di test solo nel nodo isolato.')
+ // Gli esiti del calendario di collaudo si ricavano dal codice: mai con le Z-Coins vere.
+ if(calendario&&ufficiale)throw Error('Il calendario di collaudo non può usare il portafoglio.')
+ const importi=ufficiale?.importi??[2,4,6]
  db.exec(`CREATE TABLE IF NOT EXISTS pz4_dati(k TEXT PRIMARY KEY,d TEXT NOT NULL) STRICT;
  CREATE TABLE IF NOT EXISTS pz4_schede(u TEXT NOT NULL,id TEXT NOT NULL,d TEXT NOT NULL,aperta INTEGER NOT NULL,PRIMARY KEY(u,id)) STRICT;
  CREATE INDEX IF NOT EXISTS pz4_attesa ON pz4_schede(aperta);
@@ -35,8 +46,8 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  const memo=new Map<string,any>()
  const k:KV={get(key){if(!memo.has(key))memo.set(key,JSON.parse(String(get.get(key)?.d??'null')));return memo.get(key)},
   put(key,v){set.run(key,JSON.stringify(v));memo.set(key,v)},salva}
- const seed=k.get('vp1-seme')??randomBytes(32).toString('hex')
- if(!k.get('vp1-seme'))k.put('vp1-seme',seed)
+ const seed=ufficiale?.seme??k.get('vp1-seme')??randomBytes(32).toString('hex')
+ if(!ufficiale&&!k.get('vp1-seme'))k.put('vp1-seme',seed)
  let turno=-1,cal:ReturnType<typeof palinsesto>|undefined
  function virtuali(t:number){
   if(!cal||t>=cal.scadenza||Math.floor(t/60000)!==turno){cal=palinsesto(t,seed);turno=Math.floor(t/60000)}
@@ -44,7 +55,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  }
  // Filtra prima della paginazione, incluse le ricevute precedenti alla R3.
  const famiglia="(substr(json_extract(d,'$.righe[0].evento'),1,4)='vp1:')"
- const storico=db.prepare("SELECT d FROM pz4_schede WHERE u=? AND "+famiglia+"=? ORDER BY rowid DESC LIMIT 25 OFFSET ?")
+ const storico=db.prepare("SELECT d FROM pz4_schede WHERE u=? AND "+famiglia+"=? ORDER BY json_extract(d,'$.ora') DESC,rowid DESC LIMIT 25 OFFSET ?")
  const voci=db.prepare(`WITH libro(utente,chiave,gioco,istante,addebito,accredito,saldo,causale)
    AS (SELECT * FROM l2_ricevute)
    SELECT istante,addebito,accredito,saldo FROM libro
@@ -53,7 +64,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  const una=db.prepare('SELECT d FROM pz4_schede WHERE u=? AND id=?')
  const chiudi=db.prepare('UPDATE pz4_schede SET d=?,aperta=0 WHERE u=? AND id=? AND aperta=1')
  const scrivi=db.prepare('INSERT INTO pz4_schede VALUES(?,?,?,1)')
- const saldo=db.prepare('UPDATE prova_credito SET saldo=saldo-?+?,revisione=revisione+1 WHERE utente=? AND saldo>=? AND saldo<=? RETURNING saldo')
+ const saldo=ufficiale?undefined:db.prepare('UPDATE prova_credito SET saldo=saldo-?+?,revisione=revisione+1 WHERE utente=? AND saldo>=? AND saldo<=? RETURNING saldo')
  const libro=db.prepare('INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)')
  const versione=db.prepare('INSERT OR IGNORE INTO pz4_revisioni VALUES(?,?)')
  const attese=()=>[...new Set(pendenti.all().flatMap(r=>(JSON.parse(String(r.d)) as Schedina).righe.map(g=>g.evento).filter(id=>!id.startsWith('vp1:'))))]
@@ -64,7 +75,14 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   db.exec('BEGIN IMMEDIATE')
   try{fn();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}
  }
- function movimento(u:string,key:string,costo:number,ritorno:number,adesso:number){
+ function movimento(u:string,key:string,costo:number,ritorno:number,adesso:number,scheda:Schedina){
+  if(ufficiale||!saldo){
+   const virtuale=scheda.righe[0].evento.startsWith('vp1:')
+   ufficiale!.conto.movimento(u,'pz4/'+key,'pronostici',costo,ritorno,
+    (virtuale?'Virtual Play':'Zeta Bet')+' · '+scheda.righe.map(g=>g.titolo+' · '+g.nome+(g.stato?' · '+g.stato:'')).join(' / ').slice(0,300),adesso,
+    {voce:scheda.id,famiglia:virtuale?'virtual':'scommesse',esposto:scheda.finale===undefined?scheda.posta:0,dati:scheda})
+   return
+  }
   const s=saldo.get(costo,ritorno,u,costo,Number.MAX_SAFE_INTEGER-ritorno)
   if(!s)throw Error('Saldo insufficiente.')
   libro.run(u,'pz4/'+key,'pronostici',adesso,costo,ritorno,s.saldo,'PZ Odds · Z-Coins di prova')
@@ -126,7 +144,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    }
    if(s.righe.every(g=>g.esito!==undefined)){
     s.finale=calcola(s.posta,s.righe).lordo;s.chiusa=oraMs
-    transazione(()=>{if(chiudi.run(JSON.stringify(s),u,s.id).changes===1)movimento(u,'esito/'+s.id,0,s.finale!,oraMs)})
+    transazione(()=>{if(chiudi.run(JSON.stringify(s),u,s.id).changes===1)movimento(u,'esito/'+s.id,0,s.finale!,oraMs,s)})
     modifiche++
    }else if(cambiata){db.prepare('UPDATE pz4_schede SET d=? WHERE u=? AND id=? AND aperta=1').run(JSON.stringify(s),u,s.id);modifiche++}
   }
@@ -136,7 +154,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    const disponibili=d.virtuali===true?virtuali(t).eventi:mercato(t)
    const r:RigaPresa[]=d.righe
    if(!Array.isArray(r)||!r.length||r.length>10||new Set(r.map(x=>x?.evento)).size!==r.length||
-      ![2,4,6].includes(d.posta)||typeof d.id!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(d.id))throw Error('Seleziona da 1 a 10 incontri distinti e un importo valido.')
+      !importi.includes(d.posta)||typeof d.id!=='string'||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(d.id))throw Error('Seleziona da 1 a 10 incontri distinti e un importo valido.')
    const prima=una.get(u,d.id)
    if(prima){
      const registrata=JSON.parse(String(prima.d)) as Schedina
@@ -160,7 +178,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
    transazione(()=>{
     if(righe.some(g=>!valido(disponibili.find(e=>e.id===g.evento)!,tempo())))throw Error('Evento chiuso.')
     for(const g of righe)versione.run(g.versione,prezzi(disponibili.find(e=>e.id===g.evento)!,t)!.d)
-    scrivi.run(u,d.id,JSON.stringify(s));movimento(u,d.id,s.posta,0,t)
+    scrivi.run(u,d.id,JSON.stringify(s));movimento(u,d.id,s.posta,0,t,s)
    })
    return {ricevuta:s}
  }
@@ -177,7 +195,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
     base.fonte='The Odds API · '+(oa?.msg??(riserva()?'Verifica in corso':'non configurata'))+' · API-Football · '+base.fonte
     base.ultimo=oa?.ultimoSync??base.ultimo
   }
-  if(soloCache)base.fonte="Collaudo · solo archivio. Aggiornamenti e pronostici esterni in pausa."
+  if(soloCache)base.fonte=ufficiale?"Partite reali non ancora collegate":"Collaudo · solo archivio. Aggiornamenti e pronostici esterni in pausa."
   if(calendario){base.fonte=fonteProva+' · fonti esterne sospese';base.ultimo=t;base.anni=undefined}
   if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',disponibili:[]}
   if(azione==='diagnostica'){
@@ -193,7 +211,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   if((vp||calendario)&&aggiornaSchede()){await salva();base.saldo=cassa.leggi(u)}
   let risposta={};
   if(azione==='calcola'||azione==='conferma'){
-   try{risposta=ordine(u,d,t)}catch(e){
+   try{risposta=ufficiale&&azione==='conferma'?await ufficiale.conto.esegui(u,()=>ordine(u,d,tempo())):ordine(u,d,t)}catch(e){
     const msg=e instanceof Error?e.message:''
     risposta={errore:/^(Evento|Ritorno|Saldo|Codice|Seleziona|Pausa|Coefficiente|Rivedi)/.test(msg)?msg:'Operazione non confermata.'}
    }

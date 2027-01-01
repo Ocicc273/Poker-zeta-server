@@ -19,6 +19,9 @@ export const env = {
    */
   WALLET_FUNCTION_URL: `${SUPABASE_URL}/functions/v1/table-session`,
 
+  /** Endpoint della Edge Function dei giochi di Zeta Royale. Stesso segreto del wallet. */
+  ROYALE_FUNCTION_URL: `${SUPABASE_URL}/functions/v1/zeta-royale`,
+
   /**
    * Endpoint della Edge Function che muove gli XP (PZ Journey).
    * Sta separata da quella del wallet di proposito: sono due materie

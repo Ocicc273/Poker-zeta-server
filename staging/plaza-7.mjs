@@ -1844,14 +1844,15 @@ function emporio(db) {
 }
 
 // servizi/plaza/vault/conto.ts
-function contoL2(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS l2_ricevute (
+var schemaL2 = `CREATE TABLE IF NOT EXISTS l2_ricevute (
  utente TEXT NOT NULL, operazione TEXT NOT NULL, gioco TEXT NOT NULL, istante INTEGER NOT NULL,
  addebito INTEGER NOT NULL CHECK(addebito>=0), accredito INTEGER NOT NULL CHECK(accredito>=0),
  saldo INTEGER NOT NULL CHECK(saldo>=0), causale TEXT NOT NULL, PRIMARY KEY(utente,operazione)) STRICT;
  CREATE INDEX IF NOT EXISTS l2_estratto ON l2_ricevute(utente,istante DESC);
  CREATE TABLE IF NOT EXISTS l2_sessioni(utente TEXT PRIMARY KEY, dati TEXT NOT NULL) STRICT;
- CREATE TABLE IF NOT EXISTS l2_tavoli(id TEXT PRIMARY KEY,dati TEXT NOT NULL) STRICT;`);
+ CREATE TABLE IF NOT EXISTS l2_tavoli(id TEXT PRIMARY KEY,dati TEXT NOT NULL) STRICT;`;
+function contoL2(db) {
+  db.exec(schemaL2);
   const primo = db.prepare("INSERT OR IGNORE INTO prova_credito VALUES(?,?,0)");
   const saldo = db.prepare("SELECT saldo FROM prova_credito WHERE utente=?");
   const usa = db.prepare(
@@ -1869,7 +1870,7 @@ function contoL2(db) {
     primo.run(u, creditoProva);
     return Number(saldo.get(u).saldo);
   }
-  function movimento(u, key, gioco, costo, ritorno, nota, ora = Date.now()) {
+  function movimento(u, key, gioco, costo, ritorno, nota, ora = Date.now(), _giro) {
     if (!db.isTransaction || ![costo, ritorno].every((v) => Number.isSafeInteger(v) && v >= 0))
       throw Error("Movimento non valido");
     const prima = leggi(u);
@@ -1897,7 +1898,9 @@ function contoL2(db) {
     transazione,
     pausa: (u) => Number(pausa2.get(u)?.fine ?? 0),
     usata: (u, k) => verifica2.get(u, k)?.causale,
-    storico: (u) => storico.all(u)
+    storico: (u) => storico.all(u),
+    // Qui la posta è già nello stesso archivio: nessuna prenotazione da attendere.
+    esegui: async (_u, azione2) => azione2()
   };
 }
 var codice = (k) => typeof k === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(k);
@@ -3139,6 +3142,7 @@ function flusso() {
 }
 
 // src/features/vault/tavolo.ts
+var stessoRango = (carte) => carte.length === 2 && carte[0] % 13 === carte[1] % 13;
 function opzioni(p, n) {
   const m = p.mani[n];
   if (!m || m.stop || m.carte.length < 2 || totale(m.carte) >= 21) return [];
@@ -3146,7 +3150,7 @@ function opzioni(p, n) {
   const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + m.posta;
   if (m.carte.length === 2 && dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) <= limiti.esposizione && incassoSicuro(p.punti, m.posta, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0))) {
     a.push("Raddoppia");
-    if (p.mani.length === 1 && m.carte[0] % 13 === m.carte[1] % 13) a.push("Dividi");
+    if (p.mani.length === 1 && stessoRango(m.carte)) a.push("Dividi");
   }
   return a;
 }
@@ -3492,6 +3496,7 @@ function gioca(t, p, m, ora) {
 }
 var riepilogo = (p) => descrivi(p.lati);
 var impegno = (p) => (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) + [...p.mani, ...p.puntate].reduce((s, m) => s + m.posta, 0);
+var momento = (t) => t.fase === "attesa" || t.fase === "puntate" ? "puntate/" + (t.fase === "attesa" ? t.giro + 1 : t.giro) : [t.fase, t.giro, t.turno, t.mano].join("/");
 function sala(db, c, id2) {
   db.exec(`CREATE TABLE IF NOT EXISTS l2_ripeti (
     utente TEXT NOT NULL, tavolo TEXT NOT NULL, dati TEXT NOT NULL,
@@ -3533,14 +3538,15 @@ function sala(db, c, id2) {
         const gia = c.usata(u, m.chiave);
         if (gia !== void 0) return gia === nota ? "duplicata" : "dati";
         const p = t.posti.find((g) => g.alias === u);
-        if (!p || m.rev !== t.rev) return "aggiorna";
+        const rev = azione2.rev ?? m.rev;
+        if (!p || rev !== t.rev) return "aggiorna";
         if (m.pile && sommaPile(m.pile) > p.punti) return "credito";
         if ((m.pile || ["Punta", "Dividi", "Raddoppia"].includes(m.tipo)) && c.pausa(u) > ora) return "pausa";
         if (m.tipo === "Punta" && verificaPosta(m.posta, id2.startsWith("roulette") ? "roulette" : "blackjack") && p.punti < m.posta + (m.pp ?? 0) + (m.tre ?? 0))
           return "credito";
         if (m.tipo === "Punta" && !verificaPosta(m.posta, id2.startsWith("roulette") ? "roulette" : "blackjack")) return "dati";
         const pre = impegno(p);
-        if (!gioca(t, p, m, ora)) return "turno";
+        if (!gioca(t, p, { ...m, rev }, ora)) return "turno";
         if (t.fase === "puntate" && t.scade && t.scade <= ora) scadenza(t, ora, estrai);
         costo = Math.max(0, impegno(p) - pre);
         if (m.tipo === "Punta" && id2.startsWith("blackjack")) {
@@ -3559,7 +3565,10 @@ function sala(db, c, id2) {
         const u = p.alias, io = azione2?.u === u, spesa = io ? costo : 0;
         const delta2 = p.punti - (prima.get(u) ?? p.punti);
         if (io)
-          c.movimento(u, azione2.m.chiave, id2, spesa, chiusura ? 0 : delta2 + spesa, nota, ora);
+          c.movimento(u, azione2.m.chiave, id2, spesa, chiusura ? 0 : delta2 + spesa, nota, ora, {
+            esposto: chiusura ? void 0 : impegno(p),
+            rimborso: ["Annulla", "Cancella"].includes(azione2.m.tipo)
+          });
         if (t.fase === "ruota" && attuale.fase !== "ruota" && p.puntate.length) {
           ricorda.run(u, id2, JSON.stringify({
             tavolo: id2,
@@ -3580,7 +3589,8 @@ function sala(db, c, id2) {
             0,
             liquidata.ritorno,
             dettagli + " · Principale " + liquidata.principale + " · Netto " + liquidata.netto,
-            ora
+            ora,
+            { esposto: 0 }
           );
         }
       }
@@ -3664,7 +3674,8 @@ function tavoli(io, db, chiave, c, conferma) {
         0,
         importo,
         "Tappeto annullato",
-        ora
+        ora,
+        { esposto: 0, rimborso: true }
       );
     p.online = online;
   }
@@ -3736,7 +3747,15 @@ function tavoli(io, db, chiave, c, conferma) {
       if (ora - ultima < 180) return rispondi("attesa");
       ultima = ora;
       try {
-        const r2 = x.modifica(() => false, ora, { u, m });
+        const visto = x.stato.rev, istante = momento(x.stato);
+        const r2 = await c.esegui(
+          u,
+          () => x.modifica(() => false, Date.now(), {
+            u,
+            m,
+            ...m?.rev === visto && momento(x.stato) === istante && { rev: x.stato.rev }
+          })
+        );
         if (r2 === "ok" || r2 === "duplicata") {
           if (!await confermato(x)) return rispondi("servizio");
         } else comunica(x.stato);
@@ -4094,7 +4113,8 @@ function codicePerduto(rulli, posta2) {
 }
 
 // servizi/plaza/vault/singolo.ts
-function singolo(db, c, ora = Date.now, estrai = sorteggio) {
+function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
+  let anticipo = 0;
   const cerca = db.prepare("SELECT dati FROM l2_sessioni WHERE utente=?");
   const salva = db.prepare("INSERT OR REPLACE INTO l2_sessioni VALUES(?,?)");
   const daPagare = db.prepare(
@@ -4106,7 +4126,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
   function richiesta2(u, m) {
     if (!valida(m)) return { ok: false, motivo: "dati" };
     return c.transazione(() => {
-      const r2 = cerca.get(u), adesso = ora(), s = r2 ? JSON.parse(String(r2.dati)) : sessione(adesso, 0);
+      const r2 = cerca.get(u), adesso = ora() + anticipo, s = r2 ? JSON.parse(String(r2.dati)) : sessione(adesso, 0);
       s.punti = c.leggi(u);
       const ultima = s.turni.at(-1);
       if (s.bancoFinoA && s.bancoFinoA <= adesso && ultima?.punto === "blackjack") {
@@ -4117,7 +4137,8 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
           0,
           ultima.premio ?? 0,
           "Principale " + ultima.posta + " · " + ultima.esito + " → " + (ultima.premio ?? 0) + descrivi(ultima.lati) + " · Netto " + ((ultima.premio ?? 0) - ultima.posta + (ultima.lati ? ultima.lati.pari + ultima.lati.trio - ultima.lati.pp - ultima.lati.tre : 0)),
-          adesso
+          adesso,
+          { esposto: 0 }
         );
         s.punti = c.leggi(u);
         delete s.bancoFinoA;
@@ -4130,7 +4151,9 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
           s.punti -= ultima2.premio;
         }
         const accredito = s.punti - c.leggi(u) + costo2;
-        c.movimento(u, id2, nome, costo2, accredito, nota2, adesso);
+        const resta = s.turni.at(-1);
+        const aperta = resta?.punto === "blackjack" && (!!azione(resta) || !!s.bancoFinoA);
+        c.movimento(u, id2, nome, costo2, accredito, nota2, adesso, { esposto: aperta ? resta.posta : 0 });
         s.versione++;
         salva.run(u, JSON.stringify(s));
       }
@@ -4142,7 +4165,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
         s.fine = "";
         s.prossima = 0;
       }
-      if (!azione(s.turni.at(-1))) s.scade = adesso + durata;
+      if (!azione(s.turni.at(-1))) s.scade = adesso + attesa;
       function vista() {
         if (s.bancoFinoA) {
           const pubblico = structuredClone(s);
@@ -4194,9 +4217,11 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio) {
       return vista();
     });
   }
-  function manutenzione() {
-    const adesso = ora(), utenti = [...scadute.all(adesso), ...daPagare.all(adesso)];
+  function manutenzione(margine = 0) {
+    anticipo = margine;
+    const adesso = ora() + anticipo, utenti = [...scadute.all(adesso), ...daPagare.all(adesso)];
     for (const r2 of utenti) richiesta2(String(r2.utente), { tipo: "leggi" });
+    anticipo = 0;
     return utenti.length > 0;
   }
   return { richiesta: richiesta2, manutenzione };

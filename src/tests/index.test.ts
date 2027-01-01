@@ -53,3 +53,4 @@ import '../odds/calendario-r3.test.js';
 import '../r3/filmati.test.js';
 import '../r3/versione.test.js';
 import '../r3/risorse.test.js';
+import './royale.test.js';
