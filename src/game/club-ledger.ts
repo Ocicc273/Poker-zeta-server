@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { RegoleTavolo } from './amici.js';
 
 // Il motore usa interi: solo i tavoli Club lavorano in centesimi di chip.
 export const CHIP_SCALE = 100;
@@ -50,6 +51,10 @@ export interface ClubCheckpoint {
   version: number;
   closed: boolean;
   inHand: boolean;
+  /** Regole del tavolo, immutabili. Assenti nei tavoli aperti prima. */
+  regole?: RegoleTavolo;
+  /** Mani concluse: da qui discendono livello dei bui e ripristino della riserva. */
+  hands?: number;
 }
 export interface ClubOperation {
   id: string;
@@ -58,6 +63,8 @@ export interface ClubOperation {
   target?: string;
   amountUnits?: number;
   actionType?: string;
+  /** Chi ha deciso un'uscita al posto del giocatore. */
+  by?: string;
 }
 
 export function assertClubConservation(state: ClubCheckpoint): void {

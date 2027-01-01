@@ -3,6 +3,7 @@ import { ConfermeViaggio } from './journey/rinnovo.js';
 import { dirittiArene, esitoArena, messaggioArena } from './journey/accesso.js';
 import { rottaAccessi } from './journey/rotta.js';
 import { authorizeClubMember } from './wallet/table-session.js';
+import { clubStore } from './wallet/club-session.js';
 /**
  * Poker Zeta — Match Server
  * Punto di ingresso.
@@ -25,13 +26,13 @@ import { authorizeClubMember } from './wallet/table-session.js';
 
 import { canaleGesti } from './game/gesti.js';
 import { gestiClub } from './game/club-room-manager.js';
-import { gestiPrivati } from './game/private-room-manager.js';
+import { ErroreAmici, SALA_LOUNGE, codiceDi } from './game/amici.js';
 import { attivoTwister, rientraTwister, gestiTwister } from './game/twister-room-manager.js';
 import { rientro } from './game/rientro.js';
 import { attivoCash, rientraCash, gestiCash } from './game/room-manager.js';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
-import { actClub, startClub, leaveClub, reloadClub, assignClub, closeClub,
+import { actClub, startClub, leaveClub, reloadClub, assignClub, closeClub, removeFromClub,
   clubRoomByPlayer, recoverClubRooms, clubPhase3Enabled, currentClubStacks } from './game/club-room-manager.js';
 import { env } from './config/env.js';
 import { TournamentService } from './game/tournament-service.js';
@@ -99,12 +100,8 @@ import {
   detachPrivateSocket,
   getPrivateTableByPlayer,
   joinTable as joinPrivateTable,
-  leaveTable as leavePrivateTable,
   privateTableCount,
   privatePlayerCount,
-  PrivateTableError,
-  rechargePlayer,
-  startPrivateTable,
 } from './game/private-room-manager.js';
 
 interface ConnectedPlayer {
@@ -302,10 +299,22 @@ io.use(async (socket, next) => {
 });
 
 const reazioni = process.env.PZ_EMOTE_7 === '1' ? canaleGesti(
-  (id, sid) => gestiClub(id, sid) ?? gestiPrivati(id, sid) ?? gestiCash(id, sid)
+  (id, sid) => gestiClub(id, sid) ?? gestiCash(id, sid)
     ?? gestiTwister(id, sid) ?? tournaments.gesti(id, sid) ?? mtt.gesti(id, sid),
   (sid, segnale) => io.sockets.sockets.get(sid)?.volatile.emit('server:gesti-7', segnale),
 ) : null;
+
+/** Membri che hanno aperto la pagina del club o ci giocano adesso. */
+function presentiNelClub(clubId: string): string[] {
+  const chi = new Set<string>();
+  for (const sid of io.sockets.adapter.rooms.get('club:' + clubId) ?? []) {
+    const id = (io.sockets.sockets.get(sid)?.data.player as ConnectedPlayer | undefined)?.userId;
+    if (id) chi.add(id);
+  }
+  for (const t of clubTableSummaries(clubId, { id: '', gestore: false }))
+    for (const g of t.giocatori ?? []) if (g.collegato) chi.add(g.userId);
+  return [...chi];
+}
 
 io.on('connection', (socket) => {
   const player = socket.data.player as ConnectedPlayer;
@@ -320,7 +329,8 @@ io.on('connection', (socket) => {
   console.log(`Giocatore autenticato: ${label} [${player.userId}]`);
   socket.emit(ServerEvent.Welcome, { ...player, resumeSeat: true });
   reazioni?.(socket, player.userId);
-  socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled });
+  // `amici`: regole dei tavoli del club gestite da questo server. `phase3`: registro attivo.
+  socket.emit('server:club-capabilities', { phase3: clubPhase3Enabled, amici: 1 });
   socket.emit('server:lounge-capabilities', { attiva: !!lounge, promemoria: !!lounge, riscontro: !!lounge });
   const diritti = dirittiArene(player.userId, apertura.token,
     confermeViaggio && apertura.ripresaViaggio === true
@@ -333,11 +343,13 @@ io.on('connection', (socket) => {
       getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) throw new Error('Chiudi il tavolo attuale prima di iscriverti.');
     await job();
   }));
-  const clubRequest = (job: () => Promise<unknown>, reply?: (result: { ok: boolean; error?: string; data?: unknown }) => void) => {
+  const clubRequest = (job: () => Promise<unknown>, reply?: (result: { ok: boolean; error?: string; code?: string; data?: unknown }) => void) => {
     void job().then(data => { if (typeof reply === 'function') reply({ ok: true, data }); }).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : 'Operazione Club non riuscita.';
-      socket.emit(ServerEvent.Error, { message });
-      if (typeof reply === 'function') reply({ ok: false, error: message });
+      const code = codiceDi(error);
+      // Chi aspetta una risposta la riceve lì: un solo avviso per errore.
+      if (typeof reply === 'function') reply({ ok: false, error: message, code });
+      else socket.emit(ServerEvent.Error, { message, code });
     });
   };
   socket.on('client:club-reload', (p, reply) => clubRequest(() =>
@@ -346,6 +358,16 @@ io.on('connection', (socket) => {
     assignClub(player.userId, String(p?.code ?? ''), String(p?.userId ?? ''), p?.amount, p?.requestId), reply));
   socket.on('client:club-close', (p, reply) => clubRequest(() =>
     closeClub(player.userId, String(p?.code ?? '')), reply));
+  socket.on('client:club-remove', (p, reply) => clubRequest(() =>
+    removeFromClub(player.userId, String(p?.code ?? ''), String(p?.userId ?? '')), reply));
+  // Elenco personale: proprio accredito per tutti, importi e assegnazioni a chi gestisce.
+  socket.on('client:club-tables', (p, reply) => clubRequest(async () => {
+    const clubId = p?.clubId;
+    if (typeof clubId !== 'string' || !/^[0-9a-f-]{36}$/i.test(clubId)) throw new ErroreAmici('RICHIESTA_NON_VALIDA');
+    if (!await clubStore.authorize(player.userId, clubId)) throw new ErroreAmici('CLUB_NON_AUTORIZZATO');
+    const gestore = await clubStore.authorize(player.userId, clubId, true);
+    return { gestore, tavoli: clubTableSummaries(clubId, { id: player.userId, gestore }), presenti: presentiNelClub(clubId) };
+  }, reply));
   socket.on('client:club-current', (p, reply) => clubRequest(() =>
     currentClubStacks(player.userId, String(p?.code ?? '')), reply));
 
@@ -389,7 +411,7 @@ io.on('connection', (socket) => {
     if ((classico && ((getRoomByPlayer(id) && !attivoCash(id, socket.id)) ||
         (getTwisterByPlayer(id) && !attivoTwister(id, socket.id)))) ||
         (privato && (getPrivateTableByPlayer(id) || clubRoomByPlayer(id)) &&
-          !gestiClub(id, socket.id) && !gestiPrivati(id, socket.id))) {
+          !gestiClub(id, socket.id))) {
       socket.emit(ServerEvent.Error, { message: 'Questo posto è attivo su un altro collegamento.' });
       const reply = args.at(-1);
       if (typeof reply === 'function') reply({ ok: false });
@@ -516,12 +538,6 @@ io.on('connection', (socket) => {
       return;
     }
 
-    const privata = getPrivateTableByPlayer(player.userId);
-    if (privata) {
-      privata.azione(player.userId, payload?.type, payload?.amount);
-      return;
-    }
-
     const room = getRoomByPlayer(player.userId);
     if (!room) {
       socket.emit(ServerEvent.Error, { message: 'Nessun tavolo attivo.' });
@@ -627,149 +643,101 @@ io.on('connection', (socket) => {
     try {
       await authorizeClubMember(player.userId, clubId);
       if (!socket.connected) return;
-      for (const room of socket.rooms) if (room.startsWith('club:')) await socket.leave(room);
+      for (const room of [...socket.rooms]) if (room.startsWith('club:') && room !== 'club:' + clubId) {
+        await socket.leave(room);
+        io.to(room).emit('server:club-tables-changed');
+      }
+      const nuovo = !socket.rooms.has('club:' + clubId);
       await socket.join('club:' + clubId);
       socket.emit('server:club-tables', clubTableSummaries(clubId));
+      if (nuovo) socket.to('club:' + clubId).emit('server:club-tables-changed');
     } catch {
-      socket.emit(ServerEvent.Error, { message: 'Accesso club non autorizzato.' });
+      socket.emit(ServerEvent.Error, { message: 'Accesso club non autorizzato.', code: 'CLUB_NON_AUTORIZZATO' });
     }
+  });
+  // Chi lascia la pagina del club non risulta più presente.
+  socket.on('disconnecting', () => {
+    for (const room of socket.rooms) if (room.startsWith('club:')) socket.to(room).emit('server:club-tables-changed');
   });
 
   /* ── Tavoli privati ────────────────────────────────────── */
 
-  socket.on(
-    ClientEvent.CreatePrivateTable,
-    async (payload: CreatePrivateTablePayload) => {
-      try {
-        if (getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId))
-          throw new PrivateTableError('Lascia il tavolo attuale prima di aprirne un altro.');
-        const code = await enterNonTournament(player.userId, () => createPrivateTable(
-          socket.id,
-          player.userId,
-          player.username ?? 'Tu',
-          {
-            stakeLevel: payload?.stakeLevel,
-            maxSeats: payload?.maxSeats,
-            rakePercent: payload?.rakePercent,
-            startingStack: payload?.startingStack,
-            requestId: payload?.requestId,
-            manualStart: payload?.manualStart,
-            clubId: payload?.clubId,
-            tableName: payload?.tableName,
-            gameMode: payload?.gameMode,
-            smallBlind: payload?.smallBlind,
-            bigBlind: payload?.bigBlind,
-            initialStacks: payload?.initialStacks,
-          },
-        ));
+  socket.on(ClientEvent.CreatePrivateTable, async (payload: CreatePrivateTablePayload) => {
+    try {
+      if (getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId)) throw new ErroreAmici('GIA_SEDUTO');
+      const code = await enterNonTournament(player.userId, () => createPrivateTable(
+        socket.id,
+        player.userId,
+        player.username ?? 'Giocatore',
+        payload,
+        // La sala della Lounge è di tutti. Un'arena solo se chi ospita l'ha sbloccata.
+        async arena => {
+          if (arena === SALA_LOUNGE) return;
+          const esito = esitoArena(arena, await diritti());
+          if (esito !== 'aperta')
+            throw new ErroreAmici(esito === 'ARENA_NON_VERIFICABILE' ? esito : 'ARENA_BLOCCATA', messaggioArena(arena, esito));
+        },
+      ));
 
-        // Solo a chi ospita: è lui che deve condividerlo.
-        socket.emit(ServerEvent.PrivateTableCreated, { code });
-        console.log(`${label} ha aperto il tavolo privato ${code}`);
-      } catch (error) {
-        const message =
-          error instanceof PrivateTableError
-            ? error.message
-            : 'Impossibile aprire il tavolo privato adesso.';
-
-        console.error(`Apertura tavolo privato fallita per ${label}:`, error);
-        socket.emit(ServerEvent.Error, { message });
-      }
-    },
-  );
-
-  socket.on(
-    ClientEvent.JoinPrivateTable,
-    async (payload: JoinPrivateTablePayload) => {
-      try {
-        if (getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId))
-          throw new PrivateTableError('Lascia il tavolo attuale prima di entrare.');
-        await enterNonTournament(player.userId, () => joinPrivateTable(
-          socket.id,
-          payload?.code,
-          player.userId,
-          player.username ?? 'Tu',
-        ));
-        console.log(`${label} è entrato nel tavolo privato`);
-      } catch (error) {
-        // Codice sbagliato e tavolo pieno sono risposte legittime,
-        // non guasti: il messaggio va mostrato così com'è.
-        const message =
-          error instanceof PrivateTableError
-            ? error.message
-            : 'Impossibile entrare nel tavolo.';
-
-        socket.emit(ServerEvent.Error, { message });
-      }
-    },
-  );
-
-  socket.on(ClientEvent.StartPrivateTable, () => {
-    if (clubRoomByPlayer(player.userId)) {
-      clubRequest(() => startClub(player.userId));
-      return;
-    }
-    const partita = getPrivateTableByPlayer(player.userId);
-    if (!partita) {
-      socket.emit(ServerEvent.Error, { message: 'Nessun tavolo privato attivo.' });
-      return;
-    }
-    if (partita.giocatoriConnessi() < 2) {
+      // Solo a chi ospita: è lui che deve condividerlo.
+      socket.emit(ServerEvent.PrivateTableCreated, { code });
+      console.log(`${label} ha aperto il tavolo del club ${code}`);
+    } catch (error) {
+      if (!(error instanceof ErroreAmici)) console.error(`Apertura tavolo del club fallita per ${label}:`, error);
+      const noto = error instanceof ErroreAmici || error instanceof WalletError;
       socket.emit(ServerEvent.Error, {
-        message: 'Servono almeno due giocatori collegati per iniziare.',
-      });
-      return;
-    }
-    if (!startPrivateTable(player.userId)) {
-      socket.emit(ServerEvent.Error, {
-        message: 'Solo chi ospita può avviare il tavolo privato.',
+        message: noto ? (error as Error).message : 'Impossibile aprire il tavolo adesso.',
+        code: codiceDi(error) ?? 'APERTURA_NON_RIUSCITA',
       });
     }
   });
 
-  socket.on(ClientEvent.LeavePrivateTable, (reply?: (result: { ok: boolean }) => void) => {
-    if (clubRoomByPlayer(player.userId)) {
-      clubRequest(async () => {
-        await leaveClub(player.userId);
-        socket.emit(ServerEvent.TableClosed, { reason: 'Stack finale registrato automaticamente.' });
-      }, reply);
-      return;
-    }
-    // Nessun riaccredito: le fiche del privato non sono mai uscite
-    // da un wallet e non ci tornano.
-    const left = leavePrivateTable(player.userId);
-    if (!left) {
+  socket.on(ClientEvent.JoinPrivateTable, async (payload: JoinPrivateTablePayload) => {
+    try {
+      if (getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId)) throw new ErroreAmici('GIA_SEDUTO');
+      await enterNonTournament(player.userId, () => joinPrivateTable(
+        socket.id,
+        payload?.code,
+        player.userId,
+        player.username ?? 'Giocatore',
+      ));
+      console.log(`${label} è entrato nel tavolo del club`);
+    } catch (error) {
+      // Codice sbagliato e tavolo pieno sono risposte legittime,
+      // non guasti: il messaggio va mostrato così com'è.
+      const noto = error instanceof ErroreAmici || error instanceof WalletError;
       socket.emit(ServerEvent.Error, {
-        message: 'Aspetta la fine della mano prima di lasciare il tavolo privato.',
+        message: noto ? (error as Error).message : 'Impossibile entrare nel tavolo.',
+        code: codiceDi(error) ?? 'INGRESSO_NON_RIUSCITO',
       });
-      if (typeof reply === 'function') reply({ ok: false });
-      return;
     }
-    socket.emit(ServerEvent.TableClosed, {
-      reason: 'Hai lasciato il tavolo privato.',
+  });
+
+  socket.on(ClientEvent.StartPrivateTable, (reply?: unknown) => {
+    clubRequest(async () => {
+      if (!await startClub(player.userId)) throw new ErroreAmici('TAVOLO_NON_DISPONIBILE');
+    }, typeof reply === 'function' ? reply as never : undefined);
+  });
+
+  // A mano aperta l'uscita resta prenotata: `pending` lo dice al client.
+  socket.on(ClientEvent.LeavePrivateTable, (reply?: (result: { ok: boolean; pending?: boolean; error?: string; code?: string }) => void) => {
+    const rispondi = typeof reply === 'function' ? reply : undefined;
+    void leaveClub(player.userId).then(esito => {
+      if (!esito) socket.emit(ServerEvent.TableClosed, { reason: 'Nessun tavolo attivo.', code: 'USCITA' });
+      rispondi?.({ ok: true, pending: esito === 'prenotata' });
+    }).catch((error: unknown) => {
+      const message = (error as Error).message, code = codiceDi(error);
+      if (rispondi) rispondi({ ok: false, error: message, code });
+      else socket.emit(ServerEvent.Error, { message, code });
     });
-    if (typeof reply === 'function') reply({ ok: true });
   });
 
-  socket.on(ClientEvent.RechargePlayer, (payload: RechargePlayerPayload) => {
-    const club = clubRoomByPlayer(player.userId);
-    if (club) {
-      clubRequest(() => reloadClub(player.userId, club.code, payload?.playerId, payload?.stack, payload?.requestId ?? ''));
-      return;
-    }
-    const fatto = rechargePlayer(
-      player.userId,
-      payload?.playerId,
-      payload?.stack,
-    );
-
-    if (!fatto) {
-      socket.emit(ServerEvent.Error, {
-        message:
-          'Ricarica non riuscita: può farla solo chi ospita, verso ' +
-          'qualcuno seduto allo stesso tavolo, e non durante una mano.',
-      });
-    }
+  socket.on(ClientEvent.RechargePlayer, (payload: RechargePlayerPayload, reply?: unknown) => {
+    clubRequest(async () => {
+      const club = clubRoomByPlayer(player.userId);
+      if (!club) throw new ErroreAmici('TAVOLO_NON_DISPONIBILE');
+      return reloadClub(player.userId, club.code, String(payload?.playerId ?? ''), payload?.stack, payload?.requestId);
+    }, typeof reply === 'function' ? reply as never : undefined);
   });
 
   socket.on('disconnect', (reason) => {

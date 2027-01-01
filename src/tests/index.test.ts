@@ -28,6 +28,7 @@ import './mtt-socket.test.js';
 import './private-room.test.js';
 import './omaha.test.js';
 import './club.test.js';
+import './amici.test.js';
 import './club-timer.test.js';
 
 import './lounge.test.js';
