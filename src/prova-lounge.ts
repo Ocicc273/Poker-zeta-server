@@ -8,7 +8,7 @@ import { allenamento } from './lounge/allenamento.js';
 import { Lounge } from './lounge/servizio.js';
 import { CanaleLounge } from './lounge/socket.js';
 import { comandi } from './lounge/protocol.js';
-import { progressoOspitante } from './journey/accesso.js';
+import { dirittiArene } from './journey/accesso.js';
 import { ConfermeViaggio } from './journey/rinnovo.js';
 
 import { soloAnteprime } from './config/origini.js';
@@ -140,7 +140,7 @@ io.on('connection', (socket) => {
     socket,
     { id: p.userId, nome: p.username ?? 'Giocatore', ...(socket.data.tenuta && { tenuta: socket.data.tenuta }) },
     conferme
-      ? progressoOspitante(
+      ? dirittiArene(
           p.userId,
           apertura.token,
           apertura.ripresaViaggio === true ? () => conferme.attendi(socket, p.userId) : undefined,

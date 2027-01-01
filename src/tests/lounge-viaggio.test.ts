@@ -6,6 +6,14 @@ import { base, giocatore, richiesta } from './lounge.test.js';
 import { Lounge } from '../lounge/servizio.js';
 import { comandi, type Richiesta, type Ricevuta } from '../lounge/protocol.js';
 import { catalogo } from '../lounge/regole.js';
+import type { Diritti } from '../journey/accesso.js';
+
+const con = (xp: number, possedute: string[] = [], titolare = false): Diritti => ({
+  xp,
+  possedute: new Set(possedute),
+  titolare,
+  completi: true,
+});
 
 const crea = (arena: string): Richiesta => ({
   tipo: 'crea',
@@ -27,14 +35,21 @@ test('Lounge · soglia reale delle 41 scene, nessun accesso da un campo del clie
     const c = crea(arena);
     if (limite.xp > 0) {
       await assert.rejects(
-        sala.invia(p, c, undefined, async () => limite.xp - 1),
-        /raggiungi/,
+        sala.invia(p, c, undefined, async () => con(limite.xp - 1)),
+        /Raggiungi il livello/,
       );
       await assert.rejects(sala.invia(p, c), /verificabile/);
       await assert.rejects(sala.invia(p, Object.assign({ xp: limite.xp }, c), undefined, async () => null));
       assert(!sala.ha(p.id));
+      // Comprata in anticipo o titolare: l'host crea senza avere gli XP.
+      for (const d of [con(0, [arena]), con(0, [], true)]) {
+        const q = giocatore();
+        const altra = new Lounge({ viaggio: true });
+        altra.presenza(q.id, true);
+        assert(await altra.invia(q, crea(arena), undefined, async () => d));
+      }
     }
-    const id = await sala.invia(p, c, undefined, async () => limite.xp);
+    const id = await sala.invia(p, c, undefined, async () => con(limite.xp));
     assert.equal(await sala.invia(p, c), id);
     assert.equal(sala.vista(p.id)?.regole.arena, arena);
   }
@@ -44,9 +59,9 @@ test('Lounge · verifica lenta dell’host non blocca un altro codice, interruzi
     altro = giocatore(),
     sala = new Lounge({ viaggio: true, contemporanee: 2 });
   for (const v of [p, altro]) sala.presenza(v.id, true);
-  let sblocca!: (xp: number) => void;
+  let sblocca!: (d: Diritti) => void;
   let attiva = true;
-  const lettura = new Promise<number>((ok) => (sblocca = ok));
+  const lettura = new Promise<Diritti>((ok) => (sblocca = ok));
   const inCorso = sala.invia(
     p,
     crea('mumbai'),
@@ -56,7 +71,7 @@ test('Lounge · verifica lenta dell’host non blocca un altro codice, interruzi
   const id = await sala.invia(altro, crea('lounge-bar'));
   assert(id);
   attiva = false;
-  sblocca(soglie.mumbai.xp);
+  sblocca(con(soglie.mumbai.xp));
   await assert.rejects(inCorso);
   assert(!sala.ha(p.id));
 });

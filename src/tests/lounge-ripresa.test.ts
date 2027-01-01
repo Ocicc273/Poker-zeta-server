@@ -343,10 +343,15 @@ test('Lounge · archivio Journey, diritto iniziale e ripresa con catalogo ridott
     await sala.avvia();
     sala.presenza(host.id, true);
     await assert.rejects(
-      sala.invia(host, crea, undefined, async () => 0),
-      /raggiungi/,
+      sala.invia(host, crea, undefined, async () => ({ xp: 0, possedute: new Set<string>(), titolare: false, completi: true })),
+      /Raggiungi il livello/,
     );
-    const id = await sala.invia(host, crea, undefined, async () => soglie[arena].xp);
+    const id = await sala.invia(host, crea, undefined, async () => ({
+      xp: soglie[arena].xp,
+      possedute: new Set<string>(),
+      titolare: false,
+      completi: true,
+    }));
     await sala.ferma();
     await dopo.avvia();
     assert.equal(dopo.vista(host.id)?.id, id);

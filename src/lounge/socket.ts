@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io';
 import type { Persona } from './partita.js';
+import type { Diritti } from '../journey/accesso.js';
 import { comandi, gesti, type Ricevuta, type Board } from './protocol.js';
 import { Avviso, campi, verifica } from './regole.js';
 import { Lounge } from './servizio.js';
@@ -158,7 +159,7 @@ export class CanaleLounge {
       u.socket.emit(comandi.partita, this.sala.vista(u.io.id, u.osserva));
     }
   }
-  collega(socket: Socket, io: Persona, progresso?: () => Promise<number | null>) {
+  collega(socket: Socket, io: Persona, diritti?: () => Promise<Diritti | null>) {
     const u: Utente = { socket, io };
     const attivo = () => socket.connected && this.utenti.get(io.id) === u;
     const chiudi = () => {
@@ -292,7 +293,7 @@ export class CanaleLounge {
     registra(comandi.richiesta, (q, l) => {
       if (q?.tipo === 'siedi' && q?.codice !== undefined)
         verifica(++l.codici <= 8, 'Troppi tentativi. Attendi qualche secondo.');
-      return this.sala.invia(io, q, attivo, progresso);
+      return this.sala.invia(io, q, attivo, diritti);
     });
     registra(comandi.emote, (gesto, l) => {
       const s = this.sala.vista(io.id);

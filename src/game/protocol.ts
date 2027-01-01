@@ -54,6 +54,11 @@ export interface JoinTablePayload {
    * tavolo di Texas Hold'em.
    */
   variant?: 'holdem' | 'omaha';
+  /**
+   * Arena scelta nel Journey. Il server verifica che sia aperta a chi
+   * chiede. Assente nei client vecchi, che usano la tappa attuale.
+   */
+  arena?: string;
 }
 
 export interface JoinTwisterPayload {

@@ -143,7 +143,7 @@ test("Solo Lounge · origine browser, due posti, riavvio e sole letture con live
         (c) =>
           !c.privilegiata &&
           c.metodo === "GET" &&
-          ["/auth/v1/user", "/rest/v1/profiles", "/rest/v1/wallets"].includes(
+          ["/auth/v1/user", "/rest/v1/profiles", "/rest/v1/wallets", "/rest/v1/pz_arena_purchases"].includes(
             c.path,
           ),
       ),
