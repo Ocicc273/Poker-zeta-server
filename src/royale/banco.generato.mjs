@@ -1116,7 +1116,17 @@ var ServePosta = class extends Error {
     this.importo = importo;
   }
 };
-var famiglie = { blackjack: "blackjack", roulette: "roulette", corsa: "virtual" };
+var famiglie = {
+  blackjack: "blackjack",
+  roulette: "roulette",
+  corsa: "virtual",
+  lost: "slot",
+  khepri: "slot",
+  orbita: "slot",
+  marea: "slot",
+  jungle: "slot",
+  eclisse: "slot"
+};
 function famigliaDi(gioco) {
   const f = Object.entries(famiglie).find(([k]) => gioco.startsWith(k));
   if (!f) throw Error("Gioco non abilitato al portafoglio");
@@ -1641,6 +1651,7 @@ function valida(v) {
   if (o.tipo === "laterali") return esatte(o, ...base, "posta", "pp", "tre") && verificaPosta(o.posta, "blackjack") && lateraleValida(o.pp) && lateraleValida(o.tre) && o.pp + o.tre > 0;
   if (o.tipo === "lost")
     return o.libro === true && esatte(o, ...base, "posta", "libro") && verificaPosta(o.posta, "libro");
+  if (o.tipo === "eclisse") return esatte(o, ...base, "posta") && verificaPosta(o.posta, "libro");
   if (o.tipo === "khepri" && o.libro === true)
     return esatte(o, ...base, "posta", "libro") && verificaPosta(o.posta, "libro");
   if (!verificaPosta(
@@ -1800,7 +1811,7 @@ function muovi(s, m, ora, estrai) {
         ...virtuale ? { virtuale } : {}
       });
     } else if ("posta" in m) {
-      const moltiplicatoreMax = m.tipo === "roulette" ? 36 : m.tipo === "blackjack" || m.tipo === "laterali" ? 2.5 : m.libro ? 242 : 25;
+      const moltiplicatoreMax = m.tipo === "roulette" ? 36 : m.tipo === "blackjack" || m.tipo === "laterali" ? 2.5 : m.tipo === "eclisse" ? 225 : m.libro ? 242 : 25;
       if (!incassoSicuro(s.punti, m.posta, m.posta * moltiplicatoreMax)) return "credito";
       if (m.tipo === "roulette") {
         const uscito = estrai(37);
@@ -1829,6 +1840,12 @@ function muovi(s, m, ora, estrai) {
         }
         if (totale(nuova.tue) === 21) risolvi(nuova, estrai);
         s.turni.push(nuova);
+      } else if (m.tipo === "eclisse") {
+        const rulli = Array.from({ length: 15 }, () => {
+          let n = estrai(20);
+          return pesiEclisse.findIndex((p) => (n -= p) < 0);
+        });
+        s.turni.push({ punto: "lost", posta: m.posta, data: ora, rulli, ...eclisse(rulli, m.posta) });
       } else if ((m.tipo === "lost" || m.tipo === "khepri") && m.libro) {
         const rulli = Array.from({ length: 15 }, () => {
           let n = estrai(20);
@@ -1906,6 +1923,38 @@ function codicePerduto(rulli, posta2) {
   return {
     libro: { ...base.libro, espansi, linee },
     premio: linee.reduce((s, l) => s + l.premio, base.libro.bonus)
+  };
+}
+var pesiEclisse = [2, 2, 3, 4, 4, 3, 1, 1];
+var premiEclisse = [
+  [28, 74, 215],
+  [18, 39, 112],
+  [11, 28, 72],
+  [8, 19, 54],
+  [6, 14, 41],
+  [15, 34, 90]
+];
+function eclisse(rulli, posta2) {
+  if (!verificaPosta(posta2, "libro") || rulli.length !== 15 || !rulli.every((n) => n in pesiEclisse))
+    throw Error("Griglia non valida");
+  const scatter = rulli.filter((n) => n === 6).length;
+  const bonus = posta2 * (scatter >= 5 ? 10 : scatter === 4 ? 4 : scatter === 3 ? 2 : 0);
+  const dati = { linee: [], scatter, bonus };
+  libro.linee.forEach((traccia, indice) => {
+    let migliore;
+    premiEclisse.forEach((quote, simbolo) => {
+      let n = 0;
+      while (n < 5 && [7, simbolo].includes(rulli[3 * n + Number(traccia[n])])) n++;
+      if (n < 3) return;
+      const premio = posta2 / 20 * quote[n - 3];
+      if (premio > (migliore?.premio ?? 0)) migliore = { indice, simbolo, lunghezza: n, premio };
+    });
+    if (migliore) dati.linee.push(migliore);
+  });
+  return {
+    tema: "eclisse",
+    libro: dati,
+    premio: dati.linee.reduce((n, l) => n + l.premio, bonus)
   };
 }
 
@@ -2657,7 +2706,13 @@ var ammessi = /* @__PURE__ */ new Set([
   "carta",
   "resta",
   "dividi",
-  "raddoppia"
+  "raddoppia",
+  "lost",
+  "khepri",
+  "orbita",
+  "marea",
+  "jungle",
+  "eclisse"
 ]);
 function bancoRoyale(opz) {
   const db = new DatabaseSync(":memory:");
