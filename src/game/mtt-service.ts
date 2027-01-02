@@ -4,6 +4,7 @@ import type { MttCommand, MttState } from './mtt-protocol.js';
 import type { MttRecord, MttStore } from '../wallet/mtt.js';
 import { eventiTorneo } from './mtt-progressi.js';
 import type { EventoProgresso } from '../journey/progress.js';
+import { guasto } from '../messaggi.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Watch = { user: string; selected: string | null; admin: boolean; send: (s: MttState) => void };
@@ -159,7 +160,7 @@ export class MttService {
     const active = [...this.entries.values()].find(e => ['waiting','running'].includes(e.record.snapshot.status) && e.record.snapshot.players.some(p => p.id === user));
     const e = selected ? this.entries.get(selected) : active;
     return { ready: this.ready && !this.closed, serverNow: this.now(), canCreate: admin,
-      error: !this.ready ? 'Il servizio tornei gratuiti non è ancora disponibile.' : e?.error,
+      ...guasto(!this.ready ? 'Il servizio tornei gratuiti non è ancora disponibile.' : e?.error),
       tournaments: [...this.entries.values()].map(e => new MttEngine(e.record.snapshot).summary(user, e.record.revision))
         .sort((a,b) => b.scheduledAt - a.scheduledAt),
       selected: e ? new MttEngine(e.record.snapshot).view(user, e.record.revision, this.now(), connected) : null };

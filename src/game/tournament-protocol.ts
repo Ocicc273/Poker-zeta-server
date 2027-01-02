@@ -16,10 +16,10 @@ export interface TournamentState {
   level: number; nextLevelAt: number | null; turnMs: number; registrationMs: number; levelMs: number; serverNow: number;
   players: (TournamentPlayer & { connected: boolean })[];
   yourId: string; registered: boolean; table: TableView | null;
-  actionVersion: number; prize: number; error?: string;
+  actionVersion: number; prize: number; error?: string; codice?: string;
   previous?: { status: string; prize: number; refund: number } | null;
 }
 export interface TournamentAction {
   id: string; handId: string; version: number; type: ActionType; amount?: number;
 }
-export interface TournamentReply { ok: boolean; error?: string }
+export interface TournamentReply { ok: boolean; error?: string; codice?: string; parametri?: Record<string, string | number> }

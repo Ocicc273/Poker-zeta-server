@@ -5,6 +5,7 @@ import type { TournamentStore, TournamentRecord } from '../wallet/tournament.js'
 import type { TournamentState, TournamentAction } from './tournament-protocol.js';
 import type { EventoProgresso } from '../journey/progress.js';
 import { eventiPodio } from './mtt-progressi.js';
+import { guasto } from '../messaggi.js';
 
 // Tutte le operazioni di iscrizione/avvio/liquidazione passano dalla stessa coda.
 export class TournamentService {
@@ -179,7 +180,7 @@ export class TournamentService {
         stack: this.room?.hand?.players.find(h => h.playerId === p.id)?.stack ?? p.stack,
         connected: [...this.watches.values()].some(w => w.userId === p.id) })),
       table: this.room?.view(userId, now) ?? null, actionVersion: this.room?.version ?? 0, prize: own?.prize ?? 0,
-      error: this.paused ? 'Contabilità temporaneamente non disponibile. Partita sospesa, ritento automaticamente.' : undefined,
+      ...guasto(this.paused ? 'Contabilità temporaneamente non disponibile. Partita sospesa, ritento automaticamente.' : undefined),
     };
   }
 

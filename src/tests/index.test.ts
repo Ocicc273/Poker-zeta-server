@@ -60,3 +60,4 @@ import '../r3/risorse.test.js';
 import './royale.test.js';
 import './bacheca-pubblica.test.js';
 import './progressi.test.js';
+import './messaggi.test.js';

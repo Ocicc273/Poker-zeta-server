@@ -84,6 +84,7 @@ import {
   waitingRoomCount,
 } from './game/room-manager.js';
 import { BOT_COUNT } from './game/room.js';
+import { avviso, chiusura, codificato, rifiuto } from './messaggi.js';
 import { MAX_SEATS } from './game/table-config.js';
 import {
   activeTwisterCount,
@@ -360,8 +361,8 @@ io.on('connection', (socket) => {
       const message = error instanceof Error ? error.message : 'Operazione Club non riuscita.';
       const codice = codiceDi(error);
       // Chi aspetta una risposta la riceve lì: un solo avviso per errore.
-      if (typeof reply === 'function') reply({ ok: false, error: message, codice });
-      else socket.emit(ServerEvent.Error, { message, codice });
+      if (typeof reply === 'function') reply(rifiuto(message, codice));
+      else socket.emit(ServerEvent.Error, avviso(message, codice));
     });
   };
   socket.on('client:club-reload', (p, reply) => clubRequest(() =>
@@ -385,8 +386,8 @@ io.on('connection', (socket) => {
 
   const tournamentRequest = (job: () => Promise<void>, reply?: (result: TournamentReply) => void) => {
     void job().then(() => { if (typeof reply === 'function') reply({ ok: true }); })
-      .catch((error: unknown) => { if (typeof reply === 'function') reply({ ok: false,
-        error: error instanceof Error ? error.message : 'Torneo non disponibile.' }); });
+      .catch((error: unknown) => { if (typeof reply === 'function')
+        reply(rifiuto(error instanceof Error ? error.message : 'Torneo non disponibile.')); });
   };
   socket.on(TournamentEvent.Watch, (_: unknown, reply) => tournamentRequest(() =>
     tournaments.watch(socket.id, player.userId, state => socket.emit(TournamentEvent.State, state)), reply));
@@ -429,7 +430,7 @@ io.on('connection', (socket) => {
         (getTwisterByPlayer(id) && !attivoTwister(id, socket.id)))) ||
         (privato && getPrivateTableByPlayer(id) &&
           !gestiClub(id, socket.id))) {
-      socket.emit(ServerEvent.Error, { message: 'Questo posto è attivo su un altro collegamento.', codice: 'POSTO_ALTROVE' });
+      socket.emit(ServerEvent.Error, avviso('Questo posto è attivo su un altro collegamento.'));
       const reply = args.at(-1);
       if (typeof reply === 'function') reply({ ok: false, codice: 'POSTO_ALTROVE' });
       return;
@@ -445,22 +446,20 @@ io.on('connection', (socket) => {
     const esito = esitoArena(arena, await diritti());
     if (esito === 'aperta') return true;
     const message = messaggioArena(arena, esito);
-    socket.emit(ServerEvent.Error, { message, codice: esito });
-    socket.emit(ServerEvent.TableClosed, { reason: message, codice: esito });
+    socket.emit(ServerEvent.Error, avviso(message, esito));
+    socket.emit(ServerEvent.TableClosed, chiusura(message, esito));
     return false;
   };
 
   socket.on(ClientEvent.JoinTable, async (payload: JoinTablePayload) => {
     if (getPrivateTableByPlayer(player.userId)) {
-      socket.emit(ServerEvent.Error, { message: 'Lascia prima il tavolo privato.' });
+      socket.emit(ServerEvent.Error, avviso('Lascia prima il tavolo privato.'));
       return;
     }
     // Un Twister in corso non si può abbandonare: il buy-in è già
     // speso e il piazzamento si decide giocando.
     if (getTwisterByPlayer(player.userId)) {
-      socket.emit(ServerEvent.Error, {
-        message: 'Hai un Twister in corso. Finiscilo prima di sederti al cash.',
-      });
+      socket.emit(ServerEvent.Error, avviso('Hai un Twister in corso. Finiscilo prima di sederti al cash.'));
       return;
     }
 
@@ -494,22 +493,18 @@ io.on('connection', (socket) => {
           : 'Impossibile aprire il tavolo.';
 
       console.error(`Ingresso rifiutato per ${label}:`, error);
-      socket.emit(ServerEvent.Error, { message });
-      socket.emit(ServerEvent.TableClosed, { reason: message });
+      socket.emit(ServerEvent.Error, avviso(message));
+      socket.emit(ServerEvent.TableClosed, chiusura(message));
     }
   });
 
   socket.on(ClientEvent.JoinTwister, async (payload: JoinTwisterPayload) => {
     if (getRoomByPlayer(player.userId)) {
-      socket.emit(ServerEvent.Error, {
-        message: 'Hai un tavolo cash aperto. Lascialo prima di iscriverti.',
-      });
+      socket.emit(ServerEvent.Error, avviso('Hai un tavolo cash aperto. Lascialo prima di iscriverti.'));
       return;
     }
     if (getPrivateTableByPlayer(player.userId)) {
-      socket.emit(ServerEvent.Error, {
-        message: 'Sei seduto a un tavolo privato. Esci prima di iscriverti.',
-      });
+      socket.emit(ServerEvent.Error, avviso('Sei seduto a un tavolo privato. Esci prima di iscriverti.'));
       return;
     }
     if (!getTwisterByPlayer(player.userId) && !(await arenaAmmessa(payload?.arena))) return;
@@ -540,8 +535,8 @@ io.on('connection', (socket) => {
           : 'Impossibile iscriversi al Twister.';
 
       console.error(`Iscrizione al Twister rifiutata per ${label}:`, error);
-      socket.emit(ServerEvent.Error, { message });
-      socket.emit(ServerEvent.TableClosed, { reason: message });
+      socket.emit(ServerEvent.Error, avviso(message));
+      socket.emit(ServerEvent.TableClosed, chiusura(message));
     }
   });
   socket.on(ClientEvent.Action, (payload: ActionPayload) => {
@@ -560,7 +555,7 @@ io.on('connection', (socket) => {
 
     const room = getRoomByPlayer(player.userId);
     if (!room) {
-      socket.emit(ServerEvent.Error, { message: 'Nessun tavolo attivo.' });
+      socket.emit(ServerEvent.Error, avviso('Nessun tavolo attivo.'));
       return;
     }
     room.handleHumanAction(payload?.type, payload?.amount);
@@ -574,7 +569,7 @@ io.on('connection', (socket) => {
 
     const room = getRoomByPlayer(player.userId);
     if (!room) {
-      socket.emit(ServerEvent.Error, { message: 'Nessun tavolo attivo.' });
+      socket.emit(ServerEvent.Error, avviso('Nessun tavolo attivo.'));
       return;
     }
     room.startNextHand();
@@ -585,39 +580,32 @@ io.on('connection', (socket) => {
     // significherebbe un buy-in speso senza piazzamento.
     if (getTwisterByPlayer(player.userId)) {
       if (!dismissTwister(player.userId)) {
-        socket.emit(ServerEvent.Error, {
-          message:
-            'Il Twister si lascia solo alla fine: il buy-in è già ' +
-            'iscritto e il premio dipende dal piazzamento.',
-        });
+        socket.emit(ServerEvent.Error, avviso('Il Twister si lascia solo alla fine: il buy-in è già ' +
+            'iscritto e il premio dipende dal piazzamento.'));
         return;
       }
-      socket.emit(ServerEvent.TableClosed, { reason: 'Twister concluso.' });
+      socket.emit(ServerEvent.TableClosed, chiusura('Twister concluso.'));
       return;
     }
 
     const room = getRoomByPlayer(player.userId);
 
     if (room && !room.canLeave()) {
-      socket.emit(ServerEvent.Error, {
-        message:
-          'Non puoi lasciare il tavolo durante una mano. Passa la mano o aspetta che finisca.',
-      });
+      socket.emit(ServerEvent.Error, avviso('Non puoi lasciare il tavolo durante una mano. Passa la mano o aspetta che finisca.'));
       return;
     }
 
     if (!room) {
-      socket.emit(ServerEvent.Error, { message: 'Nessun posto attivo da lasciare.' });
+      socket.emit(ServerEvent.Error, avviso('Nessun posto attivo da lasciare.'));
       return;
     }
     const returned = await closeRoom(player.userId);
 
     socket.emit(ServerEvent.TableClosed, {
       daVerificare: returned === null,
-      reason:
-        returned === null
-          ? 'Tavolo chiuso. Riaccredito da verificare nei movimenti del wallet.'
-          : `Hai lasciato il tavolo con ${returned.toLocaleString('it-IT')} Z Coins.`,
+      ...(returned === null
+        ? chiusura('Tavolo chiuso. Riaccredito da verificare nei movimenti del wallet.')
+        : chiusura(`Hai lasciato il tavolo con ${returned.toLocaleString('it-IT')} Z Coins.`, undefined, { n: returned })),
     });
   });
 
@@ -633,7 +621,7 @@ io.on('connection', (socket) => {
 
       socket.emit(ServerEvent.RestartFund, {
         granted,
-        message:
+        ...avviso(
           granted > 0
             ? `Fondo di ripartenza: ${granted.toLocaleString('it-IT')} ` +
               `Z Coins accreditati. Lascia il tavolo e rientra per ` +
@@ -641,6 +629,7 @@ io.on('connection', (socket) => {
             : `Fondo non disponibile adesso: si riceve una volta ` +
               `ogni 4 ore, con il saldo sotto la soglia e solo se ` +
               `non sei seduto a un tavolo.`,
+          undefined, granted > 0 ? { n: granted } : undefined),
       });
 
       console.log(`Fondo di ripartenza per ${label}: ${granted}`);
@@ -653,7 +642,7 @@ io.on('connection', (socket) => {
           : 'Impossibile richiedere il fondo adesso.';
 
       console.error(`Fondo di ripartenza fallito per ${label}:`, error);
-      socket.emit(ServerEvent.Error, { message });
+      socket.emit(ServerEvent.Error, avviso(message));
     }
   });
 
@@ -752,7 +741,7 @@ io.on('connection', (socket) => {
     }).catch((error: unknown) => {
       const message = (error as Error).message, codice = codiceDi(error);
       if (rispondi) rispondi({ ok: false, error: message, codice });
-      else socket.emit(ServerEvent.Error, { message, codice });
+      else socket.emit(ServerEvent.Error, avviso(message, codice));
     });
   });
 

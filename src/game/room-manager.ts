@@ -23,6 +23,7 @@ import {
 } from '../wallet/table-session.js';
 import { progressi } from '../journey/progress.js';
 import { ServerEvent } from './protocol.js';
+import { avviso, codificato } from '../messaggi.js';
 import type { PlayerId } from '../engine/index.js';
 import type { Variant } from '../engine/table-types.js';
 
@@ -186,7 +187,8 @@ export async function joinRoom(
         format: variant === 'omaha' ? 'omaha' : 'cash',
       }),
     sendError: (message) =>
-      emitToPlayer(playerId, ServerEvent.Error, { message }),
+      // Un rifiuto del motore che non ha un codice suo resta un'azione rifiutata.
+      emitToPlayer(playerId, ServerEvent.Error, avviso(message, codificato(message).codice ?? 'AZIONE_RIFIUTATA')),
     onHandComplete: ({ won, chipsWon }) => {
       // Non si aspetta l'esito: la mano è già conclusa e il
       // giocatore non deve attendere il database per vederne il

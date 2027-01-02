@@ -226,6 +226,8 @@ export interface ServerErrorPayload {
   message: string;
   /** Codice stabile, da tradurre. Assente nei server precedenti. */
   codice?: string;
+  /** Valori da inserire nel testo tradotto. */
+  parametri?: Record<string, string | number>;
 }
 
 export interface TableClosedPayload {
@@ -245,6 +247,8 @@ export interface TableClosedPayload {
 export interface RestartFundPayload {
   granted: number;
   message: string;
+  codice?: string;
+  parametri?: Record<string, string | number>;
 }
 
 /* ── Messaggi dei tavoli privati ─────────────────────────── */

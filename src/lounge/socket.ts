@@ -4,6 +4,7 @@ import type { Diritti } from '../journey/accesso.js';
 import { comandi, gesti, type Ricevuta, type Board } from './protocol.js';
 import { Avviso, campi, verifica } from './regole.js';
 import { Lounge } from './servizio.js';
+import { codificato } from '../messaggi.js';
 
 type Quadri = Map<string, { elenco: Board; firma: string }>;
 type Utente = {
@@ -189,10 +190,8 @@ export class CanaleLounge {
           const valore = await job(v, l);
           rispondi({ ok: true, valore });
         } catch (e) {
-          rispondi({
-            ok: false,
-            errore: e instanceof Avviso ? e.message : 'Operazione non disponibile. Riprova.',
-          });
+          const errore = e instanceof Avviso ? e.message : 'Operazione non disponibile. Riprova.';
+          rispondi({ ok: false, errore, codice: codificato(errore).codice });
         }
       });
     };

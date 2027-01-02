@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import {createHmac,createHash,randomBytes} from 'node:crypto'
 import {VERSIONE,stima,prezza,esito,type Gara,type Riga} from './modello.js'
 import {sincronizzatore,type Evento,type KV} from './api.js'
+import {codificato} from '../messaggi.js'
 
 type RigaPresa={evento:string;inizio:number;quota:number;mercato:string;versione:string}
 type Selezione=RigaPresa & {titolo:string;nome:string;gruppo:string;esito?:number;stato?:string}
@@ -197,7 +198,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   }
   if(soloCache)base.fonte=ufficiale?"Partite reali non ancora collegate":"Collaudo · solo archivio. Aggiornamenti e pronostici esterni in pausa."
   if(calendario){base.fonte=fonteProva+' · fonti esterne sospese';base.ultimo=t;base.anni=undefined}
-  if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',disponibili:[]}
+  if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',codice:'ODDS_RICARICA',disponibili:[]}
   if(azione==='diagnostica'){
    if(!base.amministratore)throw Error('Accesso riservato')
    return {...base,diagnostica:{alternativa:k.get('oa'),piano:k.get('piano'),consumo:k.get('budget'),stato,leghe:k.get('leghe'),archivio:arch?.report,
@@ -213,7 +214,9 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   if(azione==='calcola'||azione==='conferma'){
    try{risposta=ufficiale&&azione==='conferma'?await ufficiale.conto.esegui(u,()=>ordine(u,d,tempo())):ordine(u,d,t)}catch(e){
     const msg=e instanceof Error?e.message:''
-    risposta={errore:/^(Evento|Ritorno|Saldo|Codice|Seleziona|Pausa|Coefficiente|Rivedi)/.test(msg)?msg:'Operazione non confermata.'}
+    // Il codice è ciò che il client traduce. Una frase senza codice è un guasto interno e non esce.
+    const codice=codificato(msg).codice
+    risposta=codice?{errore:msg,codice}:{errore:'Operazione non confermata.',codice:'ODDS_NON_CONFERMATA'}
    }
    if(azione==='conferma')await salva()
    base.saldo=cassa.leggi(u)

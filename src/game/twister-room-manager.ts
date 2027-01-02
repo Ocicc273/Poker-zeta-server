@@ -38,6 +38,7 @@ import {
 import { progressi } from '../journey/progress.js';
 
 import { ServerEvent } from './protocol.js';
+import { avviso, chiusura, codificato } from '../messaggi.js';
 import type { PlayerId } from '../engine/index.js';
 
 /** Quanto resta viva una partita FINITA, solo per mostrare l'esito. */
@@ -54,7 +55,7 @@ interface ActiveTwister {
   buyIn: number;
   settled: boolean;
   liquidazione?: Promise<void>;
-  ricevuta?: { reason: string; daVerificare: boolean };
+  ricevuta?: ReturnType<typeof chiusura> & { daVerificare: boolean };
   cleanupTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -152,7 +153,8 @@ export async function joinTwister(
         twisterMultiplier: multiplier,
         twisterBuyIn: buyIn,
       }),
-    sendError: (message) => emitToPlayer(playerId, ServerEvent.Error, { message }),
+    sendError: (message) =>
+      emitToPlayer(playerId, ServerEvent.Error, avviso(message, codificato(message).codice ?? 'AZIONE_RIFIUTATA')),
     onFinish: (result) => {
       const entry = games.get(playerId);
       if (!entry || entry.liquidazione) return;
@@ -257,11 +259,11 @@ async function settle(playerId: PlayerId, result: TwisterResult): Promise<void> 
   if (games.get(playerId) !== entry) return;
   entry.ricevuta = {
     daVerificare,
-    reason: daVerificare
-      ? 'Twister concluso. Verifica il risultato nei movimenti del wallet.'
+    ...(daVerificare
+      ? chiusura('Twister concluso. Verifica il risultato nei movimenti del wallet.')
       : premioUmano > 0
-        ? `${result.multiplier}× — hai vinto ${premioUmano.toLocaleString('it-IT')} Z Coins`
-        : `${result.multiplier}× — nessun premio questa volta`,
+        ? chiusura(`${result.multiplier}× — hai vinto ${premioUmano.toLocaleString('it-IT')} Z Coins`, 'TWISTER_VINTO', { x: result.multiplier, n: premioUmano })
+        : chiusura(`${result.multiplier}× — nessun premio questa volta`, 'TWISTER_SENZA_PREMIO', { x: result.multiplier })),
   };
   emitToPlayer(playerId, ServerEvent.TableClosed, entry.ricevuta);
 
