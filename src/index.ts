@@ -1,6 +1,7 @@
 import { avversariLocali } from './config/avversari.js';
 import { ConfermeViaggio } from './journey/rinnovo.js';
-import { dirittiArene, esitoArena, messaggioArena } from './journey/accesso.js';
+import { progressi } from './journey/progress.js';
+import { dirittiArene, esitoArena, messaggioArena, tappaDi } from './journey/accesso.js';
 import { rottaAccessi } from './journey/rotta.js';
 import { authorizeClubMember } from './wallet/table-session.js';
 import { clubStore } from './wallet/club-session.js';
@@ -226,8 +227,8 @@ configureRoomManager(io);
 configureTwisterManager(io);
 configurePrivateRoomManager(io);
 
-const tournaments = new TournamentService(tournamentStore);
-const mtt = new MttService(mttStore);
+const tournaments = new TournamentService(tournamentStore, Date.now, progressi.partita);
+const mtt = new MttService(mttStore, Date.now, progressi.partita);
 const seatGate = new SeatGate();
 // Lo stesso blocco copre l'ingresso da più dispositivi e da modalità diverse.
 const provaLounge = process.env.PZ_LOUNGE_7 === 'economia-test';
@@ -473,6 +474,7 @@ io.on('connection', (socket) => {
         payload?.buyIn,
         payload?.variant,
         payload?.accessId,
+        tappaDi(payload?.arena),
       ));
       if (!socket.connected) detachSocket(player.userId, socket.id);
 
@@ -519,6 +521,7 @@ io.on('connection', (socket) => {
         player.username ?? 'Tu',
         payload?.buyIn,
         payload?.accessId,
+        tappaDi(payload?.arena),
       ));
       if (!socket.connected) detachTwisterSocket(player.userId, socket.id);
 

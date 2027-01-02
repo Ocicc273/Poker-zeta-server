@@ -58,3 +58,4 @@ import '../r3/versione.test.js';
 import '../r3/risorse.test.js';
 import './royale.test.js';
 import './bacheca-pubblica.test.js';
+import './progressi.test.js';

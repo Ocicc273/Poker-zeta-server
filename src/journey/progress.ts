@@ -46,29 +46,49 @@ export interface EventoProgresso {
   twisterWon?: boolean;
   /** 1, 2 o 3. Fuori da questo intervallo non vale niente. */
   tournamentPlace?: number;
+  /** Fiche vinte nella mano, per le statistiche del profilo. */
+  chipsWon?: number;
+  twisterPlayed?: boolean;
+  /** La tappa del Journey, già verificata all'ingresso. Assente fuori dal viaggio. */
+  arena?: string;
 }
 
-async function chiama(evento: EventoProgresso): Promise<Response> {
+/** Una mano fra amici o un tavolo aperto: muove le missioni, non dà XP. */
+export interface FattoMissione {
+  eventId: string;
+  userId: string;
+  metric: 'private_hands_played' | 'private_table_created';
+}
+
+async function chiama(corpo: object): Promise<Response> {
   return fetch(env.PROGRESS_FUNCTION_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'x-match-server-secret': env.MATCH_SERVER_SECRET,
     },
-    body: JSON.stringify({ action: 'progress-event', ...evento }),
+    body: JSON.stringify(corpo),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 }
 
-/**
- * Registra cosa ha fatto un giocatore. Da chiamare senza attendere:
- * la mano è già conclusa e nessuno deve aspettare il database per
- * vederne il risultato.
- */
-export async function inviaProgresso(evento: EventoProgresso): Promise<void> {
+/** I due invii, sostituibili nelle prove senza rete. */
+export const progressi = {
+  /**
+   * Registra cosa ha fatto un giocatore: XP, statistiche e missioni
+   * insieme. Da chiamare senza attendere: la mano è già conclusa e
+   * nessuno deve aspettare il database per vederne il risultato.
+   */
+  partita: (evento: EventoProgresso): Promise<void> =>
+    consegna(evento.eventId, { action: 'progress-event', missions: true, ...evento }),
+  fatto: (fatto: FattoMissione): Promise<void> =>
+    consegna(fatto.eventId, { action: 'mission-fact', ...fatto }),
+};
+
+async function consegna(eventId: string, corpo: object): Promise<void> {
   for (let tentativo = 1; tentativo <= 2; tentativo += 1) {
     try {
-      const risposta = await chiama(evento);
+      const risposta = await chiama(corpo);
 
       if (risposta.ok) return;
 
@@ -78,7 +98,7 @@ export async function inviaProgresso(evento: EventoProgresso): Promise<void> {
       if (risposta.status >= 400 && risposta.status < 500) {
         console.error(
           `Progressione rifiutata (${risposta.status}) per ` +
-            `${evento.eventId}: ${await risposta.text()}`,
+            `${eventId}: ${await risposta.text()}`,
         );
         return;
       }
@@ -87,7 +107,7 @@ export async function inviaProgresso(evento: EventoProgresso): Promise<void> {
       // l'eventId. Si ritenta una volta sola.
       if (tentativo === 2) {
         console.error(
-          `Progressione non consegnata per ${evento.eventId}:`,
+          `Progressione non consegnata per ${eventId}:`,
           error,
         );
         return;

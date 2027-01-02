@@ -154,8 +154,8 @@ test('Amici senza registro: stessi limiti, permessi e conti, nessuna chiamata al
   const manager = await import('../game/club-room-manager.js');
   const { clubMemoria, reteMemoria } = await import('../game/club-memoria.js');
   const { ServerEvent } = await import('../game/protocol.js');
-  const originali = { ...reteMemoria }, missioni = manager.clubEffects.recordMissionEvent, rete = globalThis.fetch;
-  manager.clubEffects.recordMissionEvent = async () => 0;
+  const originali = { ...reteMemoria }, missioni = manager.clubEffects.fatto, rete = globalThis.fetch;
+  manager.clubEffects.fatto = async () => {};
   let chiamate = 0;
   globalThis.fetch = (async () => { chiamate++; throw new Error('Nessuna rete in questa prova'); }) as typeof fetch;
   const aperti: unknown[][] = [], chiusi: string[] = [], membri = new Set<string>([host, luca, anna]);
@@ -239,7 +239,7 @@ test('Amici senza registro: stessi limiti, permessi e conti, nessuna chiamata al
   } finally {
     await manager.stopClubRooms();
     Object.assign(reteMemoria, originali);
-    manager.clubEffects.recordMissionEvent = missioni;
+    manager.clubEffects.fatto = missioni;
     globalThis.fetch = rete;
   }
 });

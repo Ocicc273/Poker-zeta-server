@@ -7,10 +7,12 @@ import { tournamentHandView } from './tournament-room.js';
 import type { MttCommand, MttConfig, MttSummary, MttView } from './mtt-protocol.js';
 
 export type SavedHand = Omit<HandState, 'deck'> & { deck: ReturnType<Deck['snapshot']> };
-export interface MttPlayer { id: string; name: string; stack: number; place: number | null; points: number; }
+export interface MttPlayer { id: string; name: string; stack: number; place: number | null; points: number;
+  /** Ha deciso almeno una volta: chi non si è mai presentato non riceve XP. */ presente?: boolean; }
 export interface MttTable {
   id: string; seats: string[]; dealer: number; hand: SavedHand | null;
   deadline: number | null; version: number; turnKey: string;
+  /** Chi ha agito nella mano in corso. Assente nei checkpoint precedenti. */ agito?: string[]; scaduti?: string[];
 }
 export interface MttSnapshot {
   codec: 1; id: string; config: MttConfig; status: MttSummary['status'];
@@ -93,6 +95,8 @@ export class MttEngine {
       t.version !== a.version || t.hand.toActPlayerId !== userId || !t.seats.includes(userId) ||
       t.deadline === null || now >= t.deadline || a.tournamentId !== this.state.id) throw new Error('Turno scaduto o tavolo cambiato. Attendi lo stato aggiornato.');
     this.updateHand(t, applyAction(this.hand(t)!, { playerId: userId, type: a.type!, amount: a.amount }), now);
+    t.agito = [...new Set([...t.agito ?? [], userId])];
+    this.state.players.find(p => p.id === userId)!.presente = true;
     this.finishRound(now);
   }
   tick(now: number, random?: RandomSource): boolean {
@@ -113,6 +117,7 @@ export class MttEngine {
     let changed = false;
     for (const t of s.tables) if (t.hand && t.deadline !== null && now >= t.deadline) {
       const h = this.hand(t)!;
+      t.scaduti = [...new Set([...t.scaduti ?? [], h.toActPlayerId!])];
       this.updateHand(t, applyAction(h, { playerId: h.toActPlayerId!, type:
         getAvailableActions(h).some(a => a.type === ActionType.Check) ? ActionType.Check : ActionType.Fold }), now);
       changed = true;
@@ -126,6 +131,7 @@ export class MttEngine {
         const hand = runOutForcedAllIn(startHand(`${s.id}:${t.id}:${s.round}`, {
           maxSeats: MAX_SEATS_PRIVATE, variant: 'holdem', structure: 'no-limit', blinds: { smallBlind: bb / 2, bigBlind: bb, ante: 0 },
         }, t.seats.map((id, seat) => ({ playerId: id, seat, stack: s.players.find(p => p.id === id)!.stack })), t.dealer, random));
+        t.agito = []; t.scaduti = [];
         this.updateHand(t, hand, now);
       }
       this.finishRound(now); changed = true;

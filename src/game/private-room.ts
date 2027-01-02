@@ -105,7 +105,7 @@ export interface PrivateRoomOptions {
   /** Avvisa che il tavolo si è svuotato e va chiuso. */
   onEmpty?: () => void;
   /** Esito di una mano, per far avanzare le missioni. */
-  onHandComplete?: (playerId: PlayerId, esito: { won: boolean }) => void;
+  onHandComplete?: (playerId: PlayerId, esito: { won: boolean; mano: number }) => void;
 }
 
 export class PrivateRoom {
@@ -124,6 +124,9 @@ export class PrivateRoom {
   private readonly sendError: PrivateRoomOptions['sendError'];
   private readonly onEmpty?: () => void;
   private readonly onHandComplete?: PrivateRoomOptions['onHandComplete'];
+  /** Chi ha deciso in questa mano e chi ha lasciato decidere al tempo. */
+  private readonly agito = new Set<PlayerId>();
+  private readonly scaduti = new Set<PlayerId>();
 
   private state: HandState | null = null;
   private log: ActionLogEntry[] = [];
@@ -567,6 +570,7 @@ export class PrivateRoom {
       return;
     }
 
+    this.agito.add(playerId);
     this.applicaEDiffondi(playerId, type, amount);
   }
 
@@ -627,15 +631,20 @@ export class PrivateRoom {
   /* ── Missioni ──────────────────────────────────────────── */
 
   private registraMissioni(next: HandState): void {
+    // Una mano lasciata scadere per intero non è giocata.
+    const assenti = new Set([...this.scaduti].filter((id) => !this.agito.has(id)));
+    this.agito.clear();
+    this.scaduti.clear();
     if (!this.onHandComplete) return;
 
     for (const p of next.players) {
-      if (!this.seduti.has(p.playerId)) continue;
+      if (!this.seduti.has(p.playerId) || assenti.has(p.playerId)) continue;
 
       const vinta = next.payouts.find((x) => x.playerId === p.playerId);
       try {
         this.onHandComplete(p.playerId, {
           won: vinta !== undefined && vinta.amount > 0,
+          mano: this.mani,
         });
       } catch (error) {
         // Le missioni non devono poter far cadere una mano.
@@ -786,6 +795,7 @@ export class PrivateRoom {
 
       this.clearTurnTimer();
       this.sendError(atteso, 'Tempo scaduto.', 'TEMPO_SCADUTO');
+      this.scaduti.add(atteso);
       this.applicaEDiffondi(atteso, type);
     } catch (error) {
       console.error(`Timeout fallito nel tavolo ${this.code}:`, error);

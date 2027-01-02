@@ -16,7 +16,7 @@ import type { ActionType } from '../engine/index.js';
 import type { TableView } from './protocol.js';
 import { ServerEvent } from './protocol.js';
 import { clubStore, ClubStoreError } from '../wallet/club-session.js';
-import { recordMissionEvent } from '../wallet/table-session.js';
+import { progressi, type FattoMissione } from '../journey/progress.js';
 import { chipUnits, assertClubConservation, openClubSeat, reloadClubSeat,
   closeClubSeat, ClubGate, type ClubCheckpoint, type ClubOperation } from './club-ledger.js';
 import { accredito, ErroreAmici, leggiTavolo, LIVELLI, messaggi, REGOLE_PRECEDENTI, uuid,
@@ -24,7 +24,7 @@ import { accredito, ErroreAmici, leggiTavolo, LIVELLI, messaggi, REGOLE_PRECEDEN
 import { clubMemoria } from './club-memoria.js';
 
 export const clubPhase3Enabled = process.env.CLUB_PHASE3_ENABLED === 'true';
-export const clubEffects = { recordMissionEvent };
+export const clubEffects = { fatto: (f: FattoMissione) => progressi.fatto(f) };
 /** Dopo questo tempo senza nessuno collegato il tavolo si chiude e libera chi ospita. */
 const VUOTO_MS = 30 * 60_000;
 /** Un'autorizzazione appena letta vale per le azioni di una mano, non per accrediti o gestione. */
@@ -38,7 +38,7 @@ export interface ClubTransport {
 export type ClubCreateRequest = RichiestaTavolo;
 type Ricarica = { attore: string; units: number; requestId: string };
 type Entry = { state: ClubCheckpoint; regole: RegoleTavolo; room: PrivateRoom; gate: ClubGate; baseRake: number;
-  closing: boolean; blocked: boolean; pendingMissions: string[];
+  closing: boolean; blocked: boolean; pendingMissions: FattoMissione[];
   /** Operazioni già salvate da questo processo. Dopo un recupero decide il deposito. */
   viste: Map<string, string>; recuperato: boolean;
   uscite: Map<string, string | undefined>; ricariche: Map<string, Ricarica>;
@@ -192,8 +192,7 @@ function run(entry: Entry, operation: ClubOperation, mutate: () => void): Promis
     try { syncBalances(entry); } catch (error) { entry.blocked = true; throw error; }
     await persist(entry, operation);
     entry.viste.set(operation.id, firma(operation));
-    for (const id of entry.pendingMissions.splice(0))
-      void clubEffects.recordMissionEvent(id, 'private_hands_played', 1);
+    for (const f of entry.pendingMissions.splice(0)) void clubEffects.fatto(f);
     entry.room.resumeCheckpoint();
     if (operation.kind !== 'action' || before.inHand !== entry.state.inHand) publish(entry);
     if (!entry.state.inHand && (entry.uscite.size || entry.ricariche.size)) void fineMano(entry);
@@ -235,7 +234,9 @@ function attach(state: ClubCheckpoint, recuperato: boolean): Entry {
         arena: regole.arena, stackRange: { min: regole.minUnits / 100, max: regole.maxUnits / 100 } },
       privateRakeTotal: view.privateRakeTotal == null ? null : entry.baseRake + view.privateRakeTotal })),
     sendError: (id, message, codice) => emit(id, ServerEvent.Error, { message, codice }),
-    onHandComplete: id => entry.pendingMissions.push(id),
+    // Tavolo, mano e giocatore: dopo un recupero la stessa mano ha lo stesso nome.
+    onHandComplete: (id, { mano }) => entry.pendingMissions.push({
+      eventId: `${state.requestId}:${mano}:${id}`, userId: id, metric: 'private_hands_played' }),
     dispatch: mutate => { void run(entry, { id: randomUUID(), kind: 'hand', actor: state.hostId }, mutate)
       .catch(error => console.error('Timer Club:', error)); },
   });
@@ -299,7 +300,8 @@ export async function createClubRoom(socketId: string, hostId: string, name: str
   const saved = await deposito.create(state, r.requestId);
   const existing = tables.get(saved.code);
   const entry = existing ?? attach(saved, saved.version > 0);
-  if (!existing && saved.version === 0) void clubEffects.recordMissionEvent(hostId, 'private_table_created', 1);
+  if (!existing && saved.version === 0) void clubEffects.fatto({
+    eventId: `${saved.requestId}:aperto`, userId: hostId, metric: 'private_table_created' });
   bind(hostId, socketId);
   entry.room.siediti(hostId, name, 0);
   controllaVuoto(entry);

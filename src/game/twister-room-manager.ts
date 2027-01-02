@@ -35,7 +35,7 @@ import {
   WalletError,
 } from '../wallet/table-session.js';
 
-import { inviaProgresso } from '../journey/progress.js';
+import { progressi } from '../journey/progress.js';
 
 import { ServerEvent } from './protocol.js';
 import type { PlayerId } from '../engine/index.js';
@@ -89,6 +89,8 @@ export async function joinTwister(
   playerName: string,
   requestedBuyIn: unknown,
   accessId?: string,
+  /** La tappa scelta, già ammessa da chi riceve la richiesta. */
+  arena?: string,
 ): Promise<JoinTwisterResult> {
   if (accessId !== undefined && !riferimento(accessId)) throw new WalletError('Ingresso non valido.');
   const existing = games.get(playerId);
@@ -128,8 +130,16 @@ export async function joinTwister(
     );
   }
 
+  let mani = 0;
   const options: TwisterRoomOptions = {
     roomId: `twister-${playerId}`,
+    // Ogni mano vale come al cash. Le fiche sono da torneo e non
+    // entrano nelle statistiche delle Z-Coins vinte.
+    onHandComplete: ({ won }) => {
+      mani += 1;
+      void progressi.partita({ eventId: `${sessionId}-m${mani}`, userId: playerId, mode: 'twister',
+        handsPlayed: 1, handsWon: won ? 1 : 0, arena });
+    },
     humanPlayerId: playerId,
     humanName: playerName,
     buyIn,
@@ -189,13 +199,13 @@ async function settle(playerId: PlayerId, result: TwisterResult): Promise<void> 
   const premioUmano =
     result.prizes.find((p) => p.playerId === playerId)?.zCoins ?? 0;
 
-  // PZ Journey. Il Twister è una partita sola, non una serie di
-  // mani: l'evento è uno e si manda qui, dove si sa se ha vinto.
-  // L'identificatore è la sessione, che si liquida una volta sola.
-  void inviaProgresso({
+  // PZ Journey. L'esito della partita è un evento a parte dalle sue
+  // mani: l'identificatore è la sessione, che si liquida una volta sola.
+  void progressi.partita({
     eventId: `${entry.sessionId}-twister`,
     userId: playerId,
     mode: 'twister',
+    twisterPlayed: true,
     twisterWon: premioUmano > 0,
   });
 

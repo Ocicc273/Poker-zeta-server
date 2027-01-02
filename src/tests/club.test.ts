@@ -29,8 +29,8 @@ test('Club: un rifiuto definitivo non viene ritentato né conferma chips non sal
   process.env.CLUB_PHASE3_ENABLED='true';
   const manager=await import('../game/club-room-manager.js');
   const {clubStore,ClubStoreError}=await import('../wallet/club-session.js');
-  const original={...clubStore}, originalMission=manager.clubEffects.recordMissionEvent;
-  manager.clubEffects.recordMissionEvent=async()=>0;
+  const original={...clubStore}, originalMission=manager.clubEffects.fatto;
+  manager.clubEffects.fatto=async()=>{};
   const host=randomUUID(),club=randomUUID(),requestId=randomUUID();
   let saved:ClubCheckpoint|undefined, commits=0, rejectCommit=true;
   let displayed=0;
@@ -72,7 +72,7 @@ test('Club: un rifiuto definitivo non viene ritentato né conferma chips non sal
   }finally{
     await manager.stopClubRooms();
     Object.assign(clubStore,original);
-    manager.clubEffects.recordMissionEvent=originalMission;
+    manager.clubEffects.fatto=originalMission;
   }
 });
 test('Club: quattro stack, ricariche additive e risultato netto', () => {
@@ -137,9 +137,9 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
   process.env.MATCH_SERVER_SECRET='test-only-not-a-production-secret';
   process.env.CLUB_PHASE3_ENABLED='true';
   const manager=await import('../game/club-room-manager.js');
-  const originalMissionRecorder=manager.clubEffects.recordMissionEvent;
+  const originalMissionRecorder=manager.clubEffects.fatto;
   let missionCount=0;
-  manager.clubEffects.recordMissionEvent=async()=>{missionCount++;return 0;};
+  manager.clubEffects.fatto=async()=>{missionCount++;};
   const { clubStore }=await import('../wallet/club-session.js');
   const { ActionType }=await import('../engine/index.js');
   const { ServerEvent }=await import('../game/protocol.js');
@@ -262,6 +262,6 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
   } finally {
     await manager.stopClubRooms();
     Object.assign(clubStore,originals);
-    manager.clubEffects.recordMissionEvent=originalMissionRecorder;
+    manager.clubEffects.fatto=originalMissionRecorder;
   }
 });

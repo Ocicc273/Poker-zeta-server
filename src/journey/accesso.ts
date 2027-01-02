@@ -18,6 +18,9 @@ export type EsitoArena = 'aperta' | 'ARENA_BLOCCATA' | 'ARENA_NON_VERIFICABILE' 
 
 export const nota = (id: unknown): id is ArenaId => typeof id === 'string' && Object.hasOwn(soglie, id);
 
+/** La tappa da segnare sulle mani: soltanto una del viaggio, mai la Lounge o un nome inventato. */
+export const tappaDi = (id: unknown): ArenaId | undefined => nota(id) ? id : undefined;
+
 export function esitoArena(id: unknown, diritti: Diritti | null): EsitoArena {
   if (!nota(id)) return 'ARENA_SCONOSCIUTA';
   // La prima tappa è di tutti, anche se il portafoglio non risponde.

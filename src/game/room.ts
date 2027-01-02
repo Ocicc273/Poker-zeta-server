@@ -133,6 +133,8 @@ export class Room {
   private turnTimer: ReturnType<typeof setTimeout> | null = null;
   private turnDeadline: number | null = null;
   private closed = false;
+  /** Il giocatore ha deciso almeno una volta in questa mano, o il tempo ha deciso per lui. */
+  private presenza = { agito: false, scaduto: false };
 
   /**
    * Rake trattenuto da questa stanza dall'apertura.
@@ -384,6 +386,7 @@ export class Room {
       return;
     }
 
+    this.presenza.agito = true;
     this.applyAndBroadcast(this.humanId, type, amount);
     this.scheduleBotTurn();
   }
@@ -438,7 +441,11 @@ export class Room {
       // Le missioni avanzano solo se il giocatore ha davvero preso
       // parte alla mano: chi è a zero fiche resta fuori dai
       // partecipanti e non deve maturare progresso.
-      const inMano = next.players.some((p) => p.playerId === this.humanId);
+      // Una mano lasciata scadere per intero non è giocata: chi si
+      // allontana dal tavolo non matura XP né missioni.
+      const inMano = next.players.some((p) => p.playerId === this.humanId) &&
+        (this.presenza.agito || !this.presenza.scaduto);
+      this.presenza = { agito: false, scaduto: false };
       if (inMano && this.onHandComplete) {
         const vinta = next.payouts.find((p) => p.playerId === this.humanId);
         try {
@@ -531,6 +538,7 @@ export class Room {
 
       this.clearTurnTimer();
       this.sendError('Tempo scaduto.');
+      this.presenza.scaduto = true;
       this.applyAndBroadcast(this.humanId, type);
       this.scheduleBotTurn();
     } catch (error) {

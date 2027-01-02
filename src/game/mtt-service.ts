@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { MttEngine, newTournament, type MttSnapshot } from './mtt-engine.js';
 import type { MttCommand, MttState } from './mtt-protocol.js';
 import type { MttRecord, MttStore } from '../wallet/mtt.js';
+import { eventiTorneo } from './mtt-progressi.js';
+import type { EventoProgresso } from '../journey/progress.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 type Watch = { user: string; selected: string | null; admin: boolean; send: (s: MttState) => void };
@@ -16,7 +18,15 @@ export class MttService {
   private closed = false;
   private refreshAt = -Infinity;
   private refreshing: Promise<void> | null = null;
-  constructor(private readonly store: MttStore, private readonly now = Date.now) {}
+  constructor(private readonly store: MttStore, private readonly now = Date.now,
+    private readonly progresso: (e: EventoProgresso) => unknown = () => {}) {}
+
+  /** Adotta un checkpoint salvato e segnala ciò che vi si è concluso. Prima del salvataggio non vale niente. */
+  private adotta(e: Entry, record: MttRecord): void {
+    const prima = e.record.snapshot;
+    e.record = record;
+    for (const evento of eventiTorneo(prima, record.snapshot)) void this.progresso(evento);
+  }
 
   // Ricontrollare il posto dopo ogni bilanciamento. Un'iscrizione o un
   // ruolo di amministratore non danno accesso al tavolo di altri utenti.
@@ -70,12 +80,12 @@ export class MttService {
     const record = await this.store<MttRecord>('acquire', { id: e.record.id, owner: this.owner });
     if (record.epoch !== e.record.epoch || record.owner !== e.record.owner) e.recover = record.snapshot.status === 'running';
     if (record.snapshot.status !== 'running') e.recover = false;
-    e.record = record;
+    this.adotta(e, record);
   }
   private async flush(e: Entry): Promise<void> {
     if (!e.pending) return;
     try {
-      e.record = await this.store<MttRecord>('commit', e.pending);
+      this.adotta(e, await this.store<MttRecord>('commit', e.pending));
       e.pending = undefined; e.error = undefined;
     } catch (error) {
       // Rifiuto certo (conflitto/lease): niente retry infinito del vecchio comando.
