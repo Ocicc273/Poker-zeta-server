@@ -1142,7 +1142,9 @@ var tempiL2 = {
   roulette: 15e3,
   decisione: 18e3,
   ruota: 3e3,
-  risultati: 2e3
+  risultati: 2e3,
+  // Due mani, due risultati da leggere.
+  divise: 5e3
 };
 function verificaPosta(t, gioco) {
   return typeof t === "number" && Number.isSafeInteger(t) && t <= limiti[gioco] && (gioco === "blackjack" ? t >= 2 && t % 2 === 0 : gioco === "roulette" ? t > 0 : gioco === "libro" ? t >= 100 && t % 20 === 0 : posta.some((n) => n === t));
@@ -3196,14 +3198,24 @@ function flusso() {
 
 // src/features/vault/tavolo.ts
 var stessoRango = (carte) => carte.length === 2 && carte[0] % 13 === carte[1] % 13;
+function ostacolo(p, posta2) {
+  const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + posta2;
+  if (dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) > limiti.esposizione) return "limite";
+  if (!incassoSicuro(p.punti, posta2, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0)))
+    return "saldo";
+}
+function divisione(p, n) {
+  const m = p.mani[n];
+  if (!m || m.stop || p.mani.length !== 1 || !stessoRango(m.carte)) return;
+  return { costo: m.posta, manca: Math.max(0, m.posta - p.punti), motivo: ostacolo(p, m.posta) };
+}
 function opzioni(p, n) {
   const m = p.mani[n];
   if (!m || m.stop || m.carte.length < 2 || totale(m.carte) >= 21) return [];
   const a = ["Carta", "Stai"];
-  const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + m.posta;
-  if (m.carte.length === 2 && dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) <= limiti.esposizione && incassoSicuro(p.punti, m.posta, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0))) {
+  if (m.carte.length === 2 && !ostacolo(p, m.posta)) {
     a.push("Raddoppia");
-    if (p.mani.length === 1 && stessoRango(m.carte)) a.push("Dividi");
+    if (divisione(p, n)) a.push("Dividi");
   }
   return a;
 }
@@ -3325,7 +3337,7 @@ function esiti2(t, ora) {
   t.fase = "risultati";
   t.turno = void 0;
   if (t.uscito !== void 0) t.inizio = ora;
-  t.scade = ora + tempiL2.risultati;
+  t.scade = ora + (t.posti.some((p) => p.mani.length > 1) ? tempiL2.divise : tempiL2.risultati);
   const banco = totale(t.banco), bj = banco === 21 && t.banco.length === 2;
   for (const p of t.posti) {
     const prima = p.punti;
@@ -3549,7 +3561,11 @@ function gioca(t, p, m, ora) {
 }
 var riepilogo = (p) => descrivi(p.lati);
 var impegno = (p) => (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) + [...p.mani, ...p.puntate].reduce((s, m) => s + m.posta, 0);
-var momento = (t) => t.fase === "attesa" || t.fase === "puntate" ? "puntate/" + (t.fase === "attesa" ? t.giro + 1 : t.giro) : [t.fase, t.giro, t.turno, t.mano].join("/");
+var momento = (t, u) => {
+  const p = t.posti.find((g) => g.alias === u);
+  const quando = t.fase === "attesa" || t.fase === "puntate" ? ["puntate", t.fase === "attesa" ? t.giro + 1 : t.giro] : [t.fase, t.giro, t.turno, t.mano];
+  return JSON.stringify([quando, p?.mani, p?.puntate, p?.lati]);
+};
 function sala(db, c, id2) {
   db.exec(`CREATE TABLE IF NOT EXISTS l2_ripeti (
     utente TEXT NOT NULL, tavolo TEXT NOT NULL, dati TEXT NOT NULL,
@@ -3562,6 +3578,11 @@ function sala(db, c, id2) {
   for (const p of attuale2.posti) {
     p.online = false;
     p.assente ??= Date.now();
+  }
+  const recenti = [attuale2];
+  function rivista(rev, u) {
+    const visto = recenti.find((t) => t.rev === rev);
+    return visto && momento(visto, u) === momento(attuale2, u) ? attuale2.rev : void 0;
   }
   function modifica(fn, ora = Date.now(), azione2, estrai) {
     const t = structuredClone(attuale2);
@@ -3650,7 +3671,11 @@ function sala(db, c, id2) {
       salva.run(id2, JSON.stringify(t));
       return "ok";
     });
-    if (risultato === "ok") attuale2 = t;
+    if (risultato === "ok") {
+      attuale2 = t;
+      recenti.push(t);
+      if (recenti.length > 24) recenti.shift();
+    }
     return risultato;
   }
   return {
@@ -3661,6 +3686,7 @@ function sala(db, c, id2) {
     get stato() {
       return attuale2;
     },
+    rivista,
     modifica
   };
 }
@@ -3800,14 +3826,9 @@ function tavoli(io, db, chiave, c, conferma) {
       if (ora - ultima < 180) return rispondi("attesa");
       ultima = ora;
       try {
-        const visto = x.stato.rev, istante = momento(x.stato);
         const r2 = await c.esegui(
           u,
-          () => x.modifica(() => false, Date.now(), {
-            u,
-            m,
-            ...m?.rev === visto && momento(x.stato) === istante && { rev: x.stato.rev }
-          })
+          () => x.modifica(() => false, Date.now(), { u, m, rev: x.rivista(m?.rev, u) })
         );
         if (r2 === "ok" || r2 === "duplicata") {
           if (!await confermato(x)) return rispondi("servizio");
