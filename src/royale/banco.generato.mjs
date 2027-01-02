@@ -840,16 +840,27 @@ var XP_TABLE = [
   21600
   // 16  → esce da Taranto, si aggancia alla formula
 ];
-var XP_K = 90;
+var XP_BASE = 2880;
+var XP_PASSO = 14;
+function xpForLevel(level) {
+  if (level <= 1) return 0;
+  if (level <= XP_TABLE.length) return XP_TABLE[level - 1];
+  const n = level - XP_TABLE.length;
+  return XP_TABLE[XP_TABLE.length - 1] + XP_BASE * n + XP_PASSO / 2 * n * (n - 1);
+}
 function levelFromXp(xp) {
   if (xp < XP_TABLE[1]) return 1;
-  for (let l = XP_TABLE.length; l >= 2; l--) {
-    if (xp >= XP_TABLE[l - 1]) {
-      if (l < XP_TABLE.length) return l;
-      break;
-    }
+  const ultimo = XP_TABLE.length;
+  if (xp < XP_TABLE[ultimo - 1]) {
+    let l2 = ultimo - 1;
+    while (xp < XP_TABLE[l2 - 1]) l2--;
+    return l2;
   }
-  return Math.floor((1 + Math.sqrt(1 + 4 * xp / XP_K)) / 2);
+  const h = XP_PASSO / 2, b = XP_BASE - h;
+  let l = ultimo + Math.floor((-b + Math.sqrt(b * b + 4 * h * (xp - XP_TABLE[ultimo - 1]))) / (2 * h));
+  while (xpForLevel(l + 1) <= xp) l++;
+  while (xpForLevel(l) > xp) l--;
+  return l;
 }
 
 // src/features/players/collection.ts
