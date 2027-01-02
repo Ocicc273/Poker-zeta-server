@@ -1,5 +1,5 @@
 import {calendarioProva,fonteProva,garaProva,listinoProva} from './calendario-r3.js'
-import {garaPZ,fontePZ,risultatoPZ,lavagna,palinsesto,type EventoPZ} from './virtuali.js'
+import {garaPZ,fontePZ,risultatoPZ,lavagna,palinsesto,tabellone,type EventoPZ} from './virtuali.js'
 import {alternativa,listinoOA} from './alternativa.js'
 import {riserva} from './scelta.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -250,15 +250,18 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  async function ciclo(){
    try{if(!soloCache){await aut();await oa(tempo(),riservata())}}finally{if(aggiornaSchede())await salva()}
  }
- return {consulta,ciclo,k,aggiornaSchede}
+ // Solo lettura: nessun conto aperto, nessuna schedina liquidata da chi guarda.
+ const sala=()=>{const t=tempo();return tabellone(virtuali(t).eventi,t)}
+ return {consulta,sala,ciclo,k,aggiornaSchede}
 }
-export function collega(sport:{consulta:unknown;aggiorna:()=>Promise<void>},cassa:Cassa,volume:{file:string;chiave:string},salva:()=>Promise<void>,soloCache=false){
+export function collega(sport:{consulta:unknown;sala?:unknown;aggiorna:()=>Promise<void>},cassa:Cassa,volume:{file:string;chiave:string},salva:()=>Promise<void>,soloCache=false){
  const id=process.env.PZ_ADMIN_USER_ID?.toLowerCase()
  const admin=id&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)?createHmac('sha256',volume.chiave).update('pz7/persona/'+id).digest('hex').slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5'):''
  const db=new DatabaseSync(volume.file)
  const s=servizio(db,cassa,salva,admin,process.env.API_FOOTBALL_KEY?.trim()??'',Date.now,soloCache)
  const precedente=sport.aggiorna.bind(sport)
  sport.consulta=s.consulta
+ sport.sala=s.sala
  let inCorso:Promise<void>|undefined
  sport.aggiorna=()=>inCorso??=Promise.all([soloCache?undefined:precedente(),s.ciclo()]).then(()=>{}).finally(()=>{inCorso=undefined})
  return async()=>{await inCorso?.catch(()=>{});db.close()}

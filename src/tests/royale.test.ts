@@ -397,6 +397,46 @@ test('Royale · schedine virtuali: conferma ripetuta, riavvio, esito pagato una 
   }
 });
 
+test('Royale · chi guarda il maxischermo non apre conti, e al via il mercato è già chiuso', async () => {
+  const avvio = Math.ceil(Date.now() / 180_000) * 180_000;
+  mock.timers.enable({ apis: ['Date'], now: avvio - 3000 });
+  try {
+    const u = await registro.nuovo();
+    const lette: string[] = [];
+    const x = await sala(registro, (p) => new Proxy(p, { get: (o, k: keyof PonteRoyale) => (...a: unknown[]) => { lette.push(k); return (o[k] as (...a: unknown[]) => unknown)(...a); } }));
+    await calma(() => x.s.pronto());
+    lette.length = 0;
+    assert.equal((await x.chiedi('permesso/sala', 'falso', null)).stato, 401);
+    assert.equal((await x.chiedi('permesso/sala', u, null, 'https://altro.lovable.app')).stato, 403);
+    const prima = await x.chiedi('permesso/sala', u, null);
+    assert.equal(prima.stato, 200);
+    assert.deepEqual(Object.keys(prima.v).sort(), ['eventi', 'ora']);
+    assert.ok(!/saldo|account|storico|mercati|quota|forma/.test(JSON.stringify(prima.v)));
+    assert.deepEqual(lette, [], 'la visione non legge il portafoglio');
+    assert.equal(x.s.impegnato(u), false);
+    const prossima = prima.v.eventi.find((e: any) => e.inizio === avvio);
+    assert.ok(prossima && !prossima.diretta);
+
+    // La schedina si compila prima del via e si conferma tardi: il server la rifiuta
+    // nello stesso istante in cui la sequenza diventa pubblica.
+    const vista = (await x.chiedi('permesso/pronostici', u, { pz: 1, virtuali: true })).v;
+    const e = vista.eventi.find((e: any) => e.id === prossima.id), m = e.mercati[0];
+    const d = { pz: 1, virtuali: true, id: randomUUID(), posta: 1000, righe: [{ evento: e.id, mercato: m.id, quota: m.quota, inizio: e.inizio, versione: e.versione }] };
+    const p = (await x.chiedi('permesso/pronostici', u, { ...d, azione: 'calcola' })).v.preventivo;
+    assert.ok(p);
+    mock.timers.setTime(avvio);
+    const inOnda = (await x.chiedi('permesso/sala', u, null)).v.eventi.find((e: any) => e.stato === 'In corso');
+    assert.equal(inOnda.id, prossima.id);
+    assert.ok(inOnda.diretta.fine > avvio);
+    const tardi = (await x.chiedi('permesso/pronostici', u, { ...d, azione: 'conferma', consenso: true, lordo: p.lordo })).v;
+    assert.ok(tardi.errore && !tardi.ricevuta);
+    assert.equal(await registro.saldo(u), dotazione);
+    await x.ferma();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test('Royale · Zeta Bet: quote dalle partite salvate, riavvio, esito verificato pagato una volta', async () => {
   const ora = Date.now(), giorno = 86_400_000;
   // Partite inventate per questa prova soltanto: non entrano mai nel prodotto.

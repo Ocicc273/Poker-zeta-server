@@ -2531,6 +2531,8 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
         pausa: c.pausa(u)
       };
     },
+    // Il palinsesto dei virtuali appartiene al servizio Odds, che lo collega qui.
+    sala: void 0,
     async aggiorna() {
       if (fermo || !aperti.get()) return;
       const ora = tempo(), attese = /* @__PURE__ */ new Set();
@@ -7224,6 +7226,9 @@ function richiesta(url, corpo) {
       return { tipo: "vault" };
     case "/permesso/pronostici":
       return { tipo: "pronostici", dati: v };
+    case "/permesso/sala":
+      if (v !== null) throw Error();
+      return { tipo: "sala" };
     case "/permesso/gioco":
       return { tipo: "gioco", dati: v };
     case "/permesso/estratto":
@@ -7324,6 +7329,9 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
       const ctx = await utente(token).catch(() => null);
       if (!ctx) return fine(401);
       switch (t.tipo) {
+        // Il maxischermo della Virtual Arena: nessun conto viene aperto o letto.
+        case "sala":
+          return chiudi2.sportL2?.sala ? fine(200, chiudi2.sportL2.sala()) : fine(404);
         case "vault":
         case "pronostici":
         case "gioco":

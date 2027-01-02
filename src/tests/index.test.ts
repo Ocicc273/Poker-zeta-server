@@ -52,6 +52,7 @@ import './avvio-archivio7.test.js';
 import './ripresa-tris.test.js';
 import './visita.test.js';
 import '../odds/virtuali-serie.test.js';
+import '../odds/tabellone.test.js';
 import '../odds/calendario-r3.test.js';
 import '../r3/filmati.test.js';
 import '../r3/versione.test.js';
