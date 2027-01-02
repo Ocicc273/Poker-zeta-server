@@ -27,9 +27,9 @@ import { clubStore } from './wallet/club-session.js';
 import { canaleGesti } from './game/gesti.js';
 import { gestiClub } from './game/club-room-manager.js';
 import { ErroreAmici, SALA_LOUNGE, codiceDi } from './game/amici.js';
-import { attivoTwister, rientraTwister, gestiTwister } from './game/twister-room-manager.js';
+import { attivoTwister, rientraTwister, gestiTwister, postoTwister } from './game/twister-room-manager.js';
 import { rientro } from './game/rientro.js';
-import { attivoCash, rientraCash, gestiCash } from './game/room-manager.js';
+import { attivoCash, rientraCash, gestiCash, postoCash } from './game/room-manager.js';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { actClub, startClub, leaveClub, reloadClub, assignClub, closeClub, removeFromClub,
@@ -46,6 +46,7 @@ import { collaudo } from './lounge/archivio.js';
 import { Avviso } from './lounge/regole.js';
 import { Lounge } from './lounge/servizio.js';
 import { CanaleLounge } from './lounge/socket.js';
+import { CanaleBacheca, EventoBacheca } from './lounge/pubblica.js';
 import { SeatGate } from './game/seat-gate.js';
 import { verifyAccessToken } from './auth/verify-token.js';
 import { randomUUID } from 'node:crypto';
@@ -255,6 +256,16 @@ const lounge = provaLounge || process.env.PZ_LOUNGE_7 === 'practice'
       return job();
     }),
   })) : null;
+// Bacheca della Poker Lounge sul sito: i tavoli pubblici di questo processo.
+const bachecaPubblica = new CanaleBacheca((id) => ({
+  chiuso: shuttingDown,
+  cash: postoCash(id),
+  twister: postoTwister(id),
+  privato: !!getPrivateTableByPlayer(id) || !!clubRoomByPlayer(id),
+  altroTorneo: tournaments.hasPlayer(id),
+  eventi: mtt.riassunto(id),
+}));
+setInterval(() => bachecaPubblica.giro(), 2_000).unref();
 let tournamentTickPending = false;
 const tournamentTimer = setInterval(() => {
   if (tournamentTickPending) return;
@@ -388,6 +399,11 @@ io.on('connection', (socket) => {
   socket.on(TournamentEvent.Next, (payload, reply) => tournamentRequest(() => tournaments.next(payload?.id), reply));
   socket.on(TournamentEvent.Action, (payload: TournamentAction, reply) => tournamentRequest(() => tournaments.action(player.userId, payload), reply));
 
+  socket.on(EventoBacheca.chiedi, (reply?: unknown) => {
+    const righe = bachecaPubblica.osserva(socket.id, player.userId, (r) => socket.emit(EventoBacheca.stato, r));
+    if (typeof reply === 'function') reply({ ok: true, righe });
+  });
+
   // Non si consulta mai il wallet per riprendere una sessione.
   socket.on(ClientEvent.ResumeSeat, (req: unknown, reply?: (esito: 'ok' | 'wait' | 'gone') => void) => {
     if (typeof reply !== 'function') return;
@@ -423,7 +439,8 @@ io.on('connection', (socket) => {
   // Un nuovo ingresso in un'arena passa prima dal controllo di livello,
   // acquisto o titolare. Chi ha già un posto lo riprende e non arriva qui.
   const arenaAmmessa = async (arena: unknown): Promise<boolean> => {
-    if (arena === undefined) return true;
+    // La Poker Lounge è di tutti, come l'assenza di una scelta.
+    if (arena === undefined || arena === SALA_LOUNGE) return true;
     const esito = esitoArena(arena, await diritti());
     if (esito === 'aperta') return true;
     const message = messaggioArena(arena, esito);
@@ -746,6 +763,7 @@ io.on('connection', (socket) => {
 
   socket.on('disconnect', (reason) => {
     tournaments.disconnect(socket.id);
+    bachecaPubblica.lascia(socket.id);
     // Nessun riaccredito qui: il tavolo cash resta in attesa, e
     // solo se il giocatore non torna verrà chiuso dal timer di
     // abbandono. Nel Twister non stacca niente: la partita

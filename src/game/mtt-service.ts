@@ -154,6 +154,12 @@ export class MttService {
         .sort((a,b) => b.scheduledAt - a.scheduledAt),
       selected: e ? new MttEngine(e.record.snapshot).view(user, e.record.revision, this.now(), connected) : null };
   }
+  /** Per la bacheca della Lounge: eventi vivi, letti dalla memoria del servizio. */
+  riassunto(user: string) {
+    return { pronti: this.ready && !this.closed, elenco: [...this.entries.values()]
+      .filter(e => ['waiting', 'running'].includes(e.record.snapshot.status))
+      .map(e => new MttEngine(e.record.snapshot).summary(user, e.record.revision)) };
+  }
   private broadcast(): void { for (const w of this.watches.values()) w.send(this.state(w.user, w.selected, w.admin)); }
   async shutdown(): Promise<void> {
     this.closed = true;

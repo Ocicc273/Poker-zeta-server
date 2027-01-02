@@ -280,6 +280,12 @@ export function getTwisterByPlayer(playerId: PlayerId): TwisterRoom | undefined 
   return games.get(playerId)?.room;
 }
 
+/** La partita da finire. Una già liquidata mostra solo l'esito e non occupa il posto. */
+export function postoTwister(playerId: PlayerId): { buyIn: number } | null {
+  const partita = games.get(playerId);
+  return partita && !partita.settled ? { buyIn: partita.buyIn } : null;
+}
+
 export function activeTwisterCount(): number {
   let count = 0;
   for (const entry of games.values()) {

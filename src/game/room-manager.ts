@@ -350,6 +350,12 @@ export function getRoomByPlayer(playerId: PlayerId): Room | undefined {
   return rooms.get(playerId)?.room;
 }
 
+/** Il posto cash del giocatore, per la bacheca della Lounge. */
+export function postoCash(playerId: PlayerId): { variant: Variant; buyIn: number } | null {
+  const posto = rooms.get(playerId);
+  return posto ? { variant: posto.variant, buyIn: posto.buyIn } : null;
+}
+
 export function activeRoomCount(): number {
   return rooms.size;
 }
