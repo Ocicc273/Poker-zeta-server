@@ -170,7 +170,7 @@ export function prezza(t:Tasso,sequenza=false){
     if(e<0)l-=v*e/2
    }
   }
-  const quota=Math.round(1000*(1+l/w))
+  const quota=Math.floor(1000*(1+l/w)+1e-6) // Mai a favore di chi gioca: si arrotonda per difetto.
   if(w>0&&quota>1000&&quota<=1000000)righe.push({...r,quota,probabilita:w,rimborso:Math.max(0,1-w-l)})
  }
  return righe

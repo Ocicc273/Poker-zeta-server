@@ -64,6 +64,21 @@ const IRRESISTIBLE_PRICE = 0.12;
  */
 const COMMIT_STRENGTH_BAR = 0.55;
 
+/**
+ * Prima del flop due carte sole valgono meno di quanto dica il loro
+ * numero: per giocarsi tutto servono 77 o meglio, oppure AK.
+ */
+const PREFLOP_COMMIT_BAR = 0.72;
+
+/**
+ * Ogni rilancio chiede più forza del precedente. La soglia cresce con
+ * la parte di stack già in discussione: senza questo limite due bot con
+ * mani discrete si rilanciavano addosso fino all'all-in quasi a ogni
+ * mano, e chi aspettava una coppia alta vinceva sempre.
+ */
+const ESCALATION = 1.2;
+const MAX_RAISE_BAR = 0.9;
+
 /* ────────────────────────────────────────────────────────────
    VALUTAZIONE DELLA FORZA
    ──────────────────────────────────────────────────────────── */
@@ -144,12 +159,9 @@ function postflopStrength(holeCards: readonly Card[], community: readonly Card[]
 
   if (isOmaha && community.length < 3) return preflopStrength(holeCards);
 
-  const all = isOmaha
-    ? (() => {
-        const best = evaluateOmahaHand(holeCards, community);
-        return [...best.usedHoleCards, ...best.usedCommunityCards];
-      })()
-    : [...holeCards, ...community];
+  const best = isOmaha ? evaluateOmahaHand(holeCards, community) : null;
+  const mine = best ? best.usedHoleCards : holeCards;
+  const all = [...mine, ...(best ? best.usedCommunityCards : community)];
 
   if (all.length < 5) return preflopStrength(holeCards);
 
@@ -171,12 +183,17 @@ function postflopStrength(holeCards: readonly Card[], community: readonly Card[]
     [HandCategory.RoyalFlush]: 1,
   };
 
-  let strength = byCategory[rank.category];
+  const strength = byCategory[rank.category];
 
-  // Con una sola coppia conta molto quale: coppia di assi vale
-  // assai più di coppia di due.
-  if (rank.category === HandCategory.Pair && rank.strength[1] !== undefined) {
-    strength += ((rank.strength[1] - 2) / 12) * 0.15;
+  // Una coppia tutta sul tavolo ce l'hanno anche gli altri: contano
+  // solo le coppie formate con almeno una carta propria.
+  if (rank.category === HandCategory.Pair || rank.category === HandCategory.TwoPair) {
+    const own = mine
+      .map((c) => c.value)
+      .filter((v) => all.filter((c) => c.value === v).length === 2);
+    const pairs = new Set(own).size;
+    if (pairs === 0) return byCategory[HandCategory.HighCard];
+    if (pairs === 1) return byCategory[HandCategory.Pair] + ((own[0]! - 2) / 12) * 0.15;
   }
 
   return Math.min(1, strength);
@@ -266,9 +283,6 @@ export function decideBotAction(context: BotDecisionContext): PlayerAction {
   const price =
     effectiveCall > 0 ? effectiveCall / (potSize + effectiveCall) : 0;
 
-  // Chiamare significa restare senza fiche?
-  const wouldBeAllIn = effectiveCall >= stack;
-
   /* ── Prezzo irrisorio: si entra a prescindere ───────────── */
   if (price <= IRRESISTIBLE_PRICE) {
     const action = commit();
@@ -276,7 +290,9 @@ export function decideBotAction(context: BotDecisionContext): PlayerAction {
   }
 
   /* ── Mano molto forte: si rilancia ──────────────────────── */
-  if (strength >= thresholds.raiseThreshold && raiseAction) {
+  const atStake = Math.min(1, effectiveCall / Math.max(1, stack));
+  const raiseBar = Math.min(MAX_RAISE_BAR, thresholds.raiseThreshold + atStake * ESCALATION);
+  if (strength >= raiseBar && raiseAction) {
     const target = computeBetTarget(raiseAction, potSize + toCall, thresholds.betSizing);
     return { type: raiseAction.type, playerId, amount: target };
   }
@@ -293,7 +309,9 @@ export function decideBotAction(context: BotDecisionContext): PlayerAction {
   if (strength >= adjustedThreshold) {
     // Impegnare tutto lo stack richiede un motivo in più: qui il
     // prezzo non è irrisorio e perdere significa uscire dal tavolo.
-    if (!wouldBeAllIn || strength >= COMMIT_STRENGTH_BAR) {
+    const bar = context.street === Street.Preflop ? PREFLOP_COMMIT_BAR : COMMIT_STRENGTH_BAR;
+    // Metà stack o più conta già come giocarsi tutto.
+    if (atStake < 0.5 || strength >= bar) {
       const action = commit();
       if (action) return action;
     }

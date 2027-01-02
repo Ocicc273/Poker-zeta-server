@@ -187,3 +187,71 @@ test('bot: la puntata resta dentro i limiti dichiarati dal motore', () => {
     assert.ok(decision.amount <= 300, 'importo sopra il massimo legale');
   }
 });
+
+test('bot: la stessa mano discreta non rilancia all’infinito', () => {
+  // Una coppia di 5 può aprire. Contro un rilancio che vale mezzo
+  // stack non rilancia ancora: lascia la mano.
+  const decision = decideBotAction({
+    playerId: 'bot-1',
+    profile: 'loose',
+    holeCards: [card('5c'), card('5d')],
+    communityCards: [],
+    street: Street.Preflop,
+    available: [
+      { type: ActionType.Fold },
+      { type: ActionType.Call },
+      { type: ActionType.Raise, minAmount: 5_000, maxAmount: 6_000 },
+    ],
+    toCall: 2_800,
+    potSize: 3_600,
+    stack: 5_000,
+  });
+
+  assert.equal(decision.type, ActionType.Fold);
+});
+
+test('bot: una coppia tutta sul tavolo non vale una puntata', () => {
+  const base = {
+    playerId: 'bot-2',
+    profile: 'loose' as const,
+    communityCards: [card('Kc'), card('Kd'), card('7h'), card('2s')],
+    street: Street.Turn,
+    available: [
+      { type: ActionType.Fold },
+      { type: ActionType.Call },
+      { type: ActionType.Raise, minAmount: 800, maxAmount: 5_000 },
+    ] as AvailableAction[],
+    toCall: 400,
+    potSize: 800,
+    stack: 5_000,
+  };
+
+  assert.equal(
+    decideBotAction({ ...base, holeCards: [card('9c'), card('4d')] }).type,
+    ActionType.Fold,
+  );
+  // Con una coppia propria invece resta in mano.
+  assert.notEqual(
+    decideBotAction({ ...base, holeCards: [card('7c'), card('Ad')] }).type,
+    ActionType.Fold,
+  );
+});
+
+test('bot: con gli assi rilancia e si gioca tutto', () => {
+  const decision = decideBotAction({
+    playerId: 'bot-3',
+    profile: 'tight',
+    holeCards: MANO_OTTIMA,
+    communityCards: [],
+    street: Street.Preflop,
+    available: [
+      { type: ActionType.Fold },
+      { type: ActionType.AllIn, minAmount: 5_000, maxAmount: 5_000 },
+    ],
+    toCall: 5_000,
+    potSize: 6_000,
+    stack: 5_000,
+  });
+
+  assert.equal(decision.type, ActionType.AllIn);
+});
