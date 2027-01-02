@@ -225,13 +225,13 @@ export interface TableView {
 export interface ServerErrorPayload {
   message: string;
   /** Codice stabile, da tradurre. Assente nei server precedenti. */
-  code?: string;
+  codice?: string;
 }
 
 export interface TableClosedPayload {
   reason: string;
   /** Codice stabile, da tradurre. Assente nei server precedenti. */
-  code?: string;
+  codice?: string;
 }
 
 /**

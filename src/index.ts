@@ -343,13 +343,13 @@ io.on('connection', (socket) => {
       getTwisterByPlayer(player.userId) || getPrivateTableByPlayer(player.userId)) throw new Error('Chiudi il tavolo attuale prima di iscriverti.');
     await job();
   }));
-  const clubRequest = (job: () => Promise<unknown>, reply?: (result: { ok: boolean; error?: string; code?: string; data?: unknown }) => void) => {
+  const clubRequest = (job: () => Promise<unknown>, reply?: (result: { ok: boolean; error?: string; codice?: string; data?: unknown }) => void) => {
     void job().then(data => { if (typeof reply === 'function') reply({ ok: true, data }); }).catch((error: unknown) => {
       const message = error instanceof Error ? error.message : 'Operazione Club non riuscita.';
-      const code = codiceDi(error);
+      const codice = codiceDi(error);
       // Chi aspetta una risposta la riceve lì: un solo avviso per errore.
-      if (typeof reply === 'function') reply({ ok: false, error: message, code });
-      else socket.emit(ServerEvent.Error, { message, code });
+      if (typeof reply === 'function') reply({ ok: false, error: message, codice });
+      else socket.emit(ServerEvent.Error, { message, codice });
     });
   };
   socket.on('client:club-reload', (p, reply) => clubRequest(() =>
@@ -410,11 +410,11 @@ io.on('connection', (socket) => {
       event === ClientEvent.LeavePrivateTable || event === ClientEvent.RechargePlayer;
     if ((classico && ((getRoomByPlayer(id) && !attivoCash(id, socket.id)) ||
         (getTwisterByPlayer(id) && !attivoTwister(id, socket.id)))) ||
-        (privato && (getPrivateTableByPlayer(id) || clubRoomByPlayer(id)) &&
+        (privato && getPrivateTableByPlayer(id) &&
           !gestiClub(id, socket.id))) {
-      socket.emit(ServerEvent.Error, { message: 'Questo posto è attivo su un altro collegamento.' });
+      socket.emit(ServerEvent.Error, { message: 'Questo posto è attivo su un altro collegamento.', codice: 'POSTO_ALTROVE' });
       const reply = args.at(-1);
-      if (typeof reply === 'function') reply({ ok: false });
+      if (typeof reply === 'function') reply({ ok: false, codice: 'POSTO_ALTROVE' });
       return;
     }
     next();
@@ -433,7 +433,7 @@ io.on('connection', (socket) => {
   };
 
   socket.on(ClientEvent.JoinTable, async (payload: JoinTablePayload) => {
-    if (getPrivateTableByPlayer(player.userId) || clubRoomByPlayer(player.userId)) {
+    if (getPrivateTableByPlayer(player.userId)) {
       socket.emit(ServerEvent.Error, { message: 'Lascia prima il tavolo privato.' });
       return;
     }
@@ -652,7 +652,7 @@ io.on('connection', (socket) => {
       socket.emit('server:club-tables', clubTableSummaries(clubId));
       if (nuovo) socket.to('club:' + clubId).emit('server:club-tables-changed');
     } catch {
-      socket.emit(ServerEvent.Error, { message: 'Accesso club non autorizzato.', code: 'CLUB_NON_AUTORIZZATO' });
+      socket.emit(ServerEvent.Error, { message: 'Accesso club non autorizzato.', codice: 'CLUB_NON_AUTORIZZATO' });
     }
   });
   // Chi lascia la pagina del club non risulta più presente.
@@ -662,9 +662,13 @@ io.on('connection', (socket) => {
 
   /* ── Tavoli privati ────────────────────────────────────── */
 
+  // Nessuna lettura del portafoglio: conta soltanto un posto occupato altrove.
+  const altroPosto = () => !!getRoomByPlayer(player.userId) || !!getTwisterByPlayer(player.userId) ||
+    !!lounge?.sala.ha(player.userId) || tournaments.hasPlayer(player.userId) || mtt.hasPlayer(player.userId);
+
   socket.on(ClientEvent.CreatePrivateTable, async (payload: CreatePrivateTablePayload) => {
     try {
-      if (getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId)) throw new ErroreAmici('GIA_SEDUTO');
+      if (altroPosto()) throw new ErroreAmici('GIA_SEDUTO');
       const code = await enterNonTournament(player.userId, () => createPrivateTable(
         socket.id,
         player.userId,
@@ -687,14 +691,14 @@ io.on('connection', (socket) => {
       const noto = error instanceof ErroreAmici || error instanceof WalletError;
       socket.emit(ServerEvent.Error, {
         message: noto ? (error as Error).message : 'Impossibile aprire il tavolo adesso.',
-        code: codiceDi(error) ?? 'APERTURA_NON_RIUSCITA',
+        codice: codiceDi(error) ?? 'APERTURA_NON_RIUSCITA',
       });
     }
   });
 
   socket.on(ClientEvent.JoinPrivateTable, async (payload: JoinPrivateTablePayload) => {
     try {
-      if (getRoomByPlayer(player.userId) || getTwisterByPlayer(player.userId)) throw new ErroreAmici('GIA_SEDUTO');
+      if (altroPosto()) throw new ErroreAmici('GIA_SEDUTO');
       await enterNonTournament(player.userId, () => joinPrivateTable(
         socket.id,
         payload?.code,
@@ -708,7 +712,7 @@ io.on('connection', (socket) => {
       const noto = error instanceof ErroreAmici || error instanceof WalletError;
       socket.emit(ServerEvent.Error, {
         message: noto ? (error as Error).message : 'Impossibile entrare nel tavolo.',
-        code: codiceDi(error) ?? 'INGRESSO_NON_RIUSCITO',
+        codice: codiceDi(error) ?? 'INGRESSO_NON_RIUSCITO',
       });
     }
   });
@@ -720,15 +724,15 @@ io.on('connection', (socket) => {
   });
 
   // A mano aperta l'uscita resta prenotata: `pending` lo dice al client.
-  socket.on(ClientEvent.LeavePrivateTable, (reply?: (result: { ok: boolean; pending?: boolean; error?: string; code?: string }) => void) => {
+  socket.on(ClientEvent.LeavePrivateTable, (reply?: (result: { ok: boolean; pending?: boolean; error?: string; codice?: string }) => void) => {
     const rispondi = typeof reply === 'function' ? reply : undefined;
     void leaveClub(player.userId).then(esito => {
-      if (!esito) socket.emit(ServerEvent.TableClosed, { reason: 'Nessun tavolo attivo.', code: 'USCITA' });
+      if (!esito) socket.emit(ServerEvent.TableClosed, { reason: 'Nessun tavolo attivo.', codice: 'USCITA' });
       rispondi?.({ ok: true, pending: esito === 'prenotata' });
     }).catch((error: unknown) => {
-      const message = (error as Error).message, code = codiceDi(error);
-      if (rispondi) rispondi({ ok: false, error: message, code });
-      else socket.emit(ServerEvent.Error, { message, code });
+      const message = (error as Error).message, codice = codiceDi(error);
+      if (rispondi) rispondi({ ok: false, error: message, codice });
+      else socket.emit(ServerEvent.Error, { message, codice });
     });
   });
 

@@ -58,7 +58,7 @@ function emit(userId: string, event: string, data: unknown) {
   if (socket) io?.to(socket).emit(event, data);
 }
 const avvisa = (userId: string, code: CodiceAmici) =>
-  emit(userId, ServerEvent.Error, { message: messaggi[code], code });
+  emit(userId, ServerEvent.Error, { message: messaggi[code], codice: code });
 function bind(userId: string, socketId: string) {
   const previous = sockets.get(userId);
   sockets.set(userId, socketId);
@@ -234,7 +234,7 @@ function attach(state: ClubCheckpoint, recuperato: boolean): Entry {
       privateTable: view.privateTable && { ...view.privateTable, clubId: state.clubId, tableName: state.tableName,
         arena: regole.arena, stackRange: { min: regole.minUnits / 100, max: regole.maxUnits / 100 } },
       privateRakeTotal: view.privateRakeTotal == null ? null : entry.baseRake + view.privateRakeTotal })),
-    sendError: (id, message, code) => emit(id, ServerEvent.Error, { message, code }),
+    sendError: (id, message, codice) => emit(id, ServerEvent.Error, { message, codice }),
     onHandComplete: id => entry.pendingMissions.push(id),
     dispatch: mutate => { void run(entry, { id: randomUUID(), kind: 'hand', actor: state.hostId }, mutate)
       .catch(error => console.error('Timer Club:', error)); },
@@ -418,8 +418,8 @@ async function alza(entry: Entry, userId: string, by?: string) {
     if (entry.room.giocatoriSeduti() === 0) entry.state.closed = true;
   });
   emit(userId, ServerEvent.TableClosed, by
-    ? { reason: 'Chi gestisce il tavolo ha chiuso il tuo posto. Stack finale registrato.', code: 'ALZATO_DAL_GESTORE' }
-    : { reason: 'Stack finale registrato automaticamente.', code: 'USCITA' });
+    ? { reason: 'Chi gestisce il tavolo ha chiuso il tuo posto. Stack finale registrato.', codice: 'ALZATO_DAL_GESTORE' }
+    : { reason: 'Stack finale registrato automaticamente.', codice: 'USCITA' });
   players.delete(userId);
   sockets.delete(userId);
   if (entry.state.closed) {
@@ -473,7 +473,7 @@ async function finishClose(entry: Entry, actor: string): Promise<boolean> {
     entry.room.close();
     if (entry.vuoto) clearTimeout(entry.vuoto);
     for (const id of entry.room.playerIds()) {
-      emit(id, ServerEvent.TableClosed, { reason: 'Tavolo chiuso. Stack finali registrati automaticamente.', code: 'TAVOLO_CHIUSO' });
+      emit(id, ServerEvent.TableClosed, { reason: 'Tavolo chiuso. Stack finali registrati automaticamente.', codice: 'TAVOLO_CHIUSO' });
       players.delete(id); sockets.delete(id);
     }
     tables.delete(entry.state.code);

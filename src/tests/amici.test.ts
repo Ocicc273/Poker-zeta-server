@@ -225,7 +225,7 @@ test('Amici senza registro: stessi limiti, permessi e conti, nessuna chiamata al
     await new Promise(r => setTimeout(r, 60));
     const dopo = manager.clubRoomByCode(code)!;
     assert.equal(dopo.eSeduto(luca), false);
-    assert(eventi.some(([, e, d]) => e === ServerEvent.TableClosed && d.code === 'ALZATO_DAL_GESTORE'));
+    assert(eventi.some(([, e, d]) => e === ServerEvent.TableClosed && d.codice === 'ALZATO_DAL_GESTORE'));
     const somma = (chi: { stack: number }[]) => chi.reduce((n, p) => n + p.stack, 0);
     const stackAnna = dopo.accountingStacks().find(s => s.playerId === anna)!.stack;
     assert(stackAnna >= 17900 && stackAnna <= 18100, 'ricarica applicata a fine mano');

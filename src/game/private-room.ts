@@ -142,7 +142,8 @@ export class PrivateRoom {
   private closed = false;
   private rakeCollected = 0;
   private startRequested = false;
-  private revision = 0;
+  // Parte dall'orologio: dopo un riavvio i client riconoscono come nuove le viste del tavolo ripreso.
+  private revision = Date.now();
   private checkpointHeld = false;
   private readonly dispatch?: (operation: () => void) => void;
   private readonly chipScale: number;
