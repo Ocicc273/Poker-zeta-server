@@ -4,7 +4,7 @@
  * Questi test proteggono un numero: il rake del Twister. Se
  * qualcuno modifica un peso senza rifare i conti, il deploy si
  * ferma qui invece di andare in produzione con un formato che
- * regala Z-Coins.
+ * regala Z Coins.
  */
 
 import { test } from 'node:test';
@@ -38,8 +38,8 @@ test('twister: il rake effettivo è il 6%', () => {
 
 test('twister: il rake resta positivo — il formato non crea fiche', () => {
   // Invariante economico: se questo cade, ogni partita immette
-  // Z-Coins nel sistema invece di toglierne.
-  assert.ok(effectiveRake() > 0, 'il Twister sta creando Z-Coins');
+  // Z Coins nel sistema invece di toglierne.
+  assert.ok(effectiveRake() > 0, 'il Twister sta creando Z Coins');
 });
 
 test('twister: i pesi sono interi positivi e i moltiplicatori crescenti', () => {

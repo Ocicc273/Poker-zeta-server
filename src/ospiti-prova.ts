@@ -238,6 +238,8 @@ export function salaOspiti(
           });
         case "/visita/gioco":
           return fine(200, solo.richiesta(v.id, dati));
+        case "/visita/sala":
+          return fine(200, sport.sala());
         case "/visita/pronostici":
           return fine(200, await sport.consulta(v.id, dati));
         default:

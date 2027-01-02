@@ -1,6 +1,6 @@
 import { BOT_THINK_MS } from '../game/bot-config.js';
 import { riservato, inSala, sostituibili } from './avversari.js';
-import { soglie } from '../journey/tappe.js';
+import { esitoArena, messaggioArena, type Diritti } from '../journey/accesso.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { arrivi, pubbliche, registriVolatili, type Registro, type Riga } from './circuito.js';
 import { autorizzato } from './inviti.js';
@@ -378,7 +378,7 @@ export class Lounge {
     io: Persona,
     q: Richiesta,
     attivo = () => true,
-    progresso?: () => Promise<number | null>,
+    diritti?: () => Promise<Diritti | null>,
   ): Promise<string> {
     verifica(!riservato(io.id));
     verifica(
@@ -442,19 +442,19 @@ export class Lounge {
     if (!ingresso) return esegui();
     const entra = async () => {
       // La verifica non occupa la coda del banco e non ferma una mano altrui.
-      // Solo un nuovo host deve aver raggiunto la tappa. Un invito non promuove.
-      if (nuovo && this.opzioni.viaggio && q.regole.arena !== banchi[q.regole.numero]) {
+      // Arena per livello o acquisto: la deve avere l'host che apre e chi sceglie da solo
+      // un tavolo pubblico. Con il codice dell'host si entra in quel tavolo e basta.
+      const s = nuovo ? undefined : this.perId(q.id);
+      const r = nuovo ? q.regole : s?.regole;
+      const invitato = !!s && !nuovo && (s.regole.privata || s.regole.soloInvitati || q.codice === s.codice);
+      if (r && this.opzioni.viaggio && !invitato && r.arena !== banchi[r.numero]) {
         const fatta = ricevuta();
         if (fatta) return fatta;
-        verifica(attivo() && !this.inPausa && !this.ha(io.id), 'Controlla il tuo posto prima di creare.');
-        const diritto = soglie[q.regole.arena as keyof typeof soglie];
-        if (diritto.xp > 0) {
-          const xp = await progresso?.();
-          verifica(
-            typeof xp === 'number' && Number.isSafeInteger(xp) && xp >= 0,
-            'Progresso non verificabile. Riprova o scegli Zeta Nexus.',
-          );
-          verifica(xp >= diritto.xp, 'Per creare qui raggiungi il livello ' + diritto.livello + '.');
+        verifica(attivo() && !this.inPausa && !this.ha(io.id), 'Controlla il tuo posto prima di entrare.');
+        const { arena } = r;
+        if (esitoArena(arena, null) !== 'aperta') {
+          const esito = esitoArena(arena, (await diritti?.()) ?? null);
+          verifica(esito === 'aperta', messaggioArena(arena, esito));
         }
       }
       return esegui();

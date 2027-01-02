@@ -1,82 +1,34 @@
-// src/features/players/unlock-path.ts
-var destinations = {
-  "ocicc": "taranto",
-  "goblin": "lounge-bar",
-  "butler": "montecarlo",
-  "centurion": "roma",
-  "mime": "parigi",
-  "bouncer": "berlino",
-  "giarack-street": "taranto",
-  "shyvana": "arena-z",
-  "krypt": "berlino",
-  "el-muerto-pz": "citta-messico",
-  "big-bear": "amsterdam",
-  "zen": "tokyo",
-  "crokz": "sydney",
-  "golem": "praga",
-  "zico": "rio",
-  "mokko": "seoul",
-  "zayra": "santiago",
-  "don-kong": "new-york",
-  "black-jackal": "singapore",
-  "tricky": "dubai",
-  "jack-frost": "londra",
-  "tutank-z": "il-cairo",
-  "nyxie": "melbourne",
-  "olivia": "barcellona",
-  "jawz": "gold-coast",
-  "bunny-vice": "miami",
-  "rott-khan": "istanbul",
-  "amorix": "atene",
-  "olympia": "atene",
-  "emeralda": "dublino",
-  "lucky-jack": "dublino",
-  "aurex": "il-cairo",
-  "royz": "pz-arena",
-  "maestro": "vienna",
-  "skully": "macao",
-  "froggz": "bangkok",
-  "neuro": "tokyo",
-  "cypher": "hong-kong",
-  "krazy": "las-vegas",
-  "toxik": "shanghai",
-  "capitan-z": "lisbona",
-  "vyxen": "madrid",
-  "don-banana": "buenos-aires",
-  "bluffo": "budapest",
-  "maritza": "citta-messico",
-  "zahir": "mumbai",
-  "boomz": "los-angeles",
-  "queenz": "pz-arena"
-};
-var starters = ["giarack", "zena"];
-var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
-var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
-var artOnly = {
-  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
-  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
-  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
-  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
-  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
-  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
-  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
-};
-
-// src/features/players/nomi.ts
-var nomiModelli = {
-  phantom: "Hush",
-  boss: "Vito Capone",
-  "don-banana": "Chiquito Bandido",
-  bouncer: "Krauss",
-  butler: "Beaumont",
-  centurion: "Cassio",
-  zico: "Ziko",
-  slayz: "Slayz",
-  goblin: "Vex",
-  purple: "Zun Zun"
-};
-function modelloRitirato(id2) {
-  return typeof id2 === "string" && id2.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id2.trim());
+// src/i18n/nucleo.ts
+var predefinita = "en";
+var biscotto = "pz_lingua";
+function valida(v) {
+  return v === "en" || v === "it" ? v : void 0;
+}
+function daCookie(testo) {
+  return valida(/(?:^|;\s*)pz_lingua=(\w+)/.exec(testo ?? "")?.[1]);
+}
+var ricevuta = () => valida(globalThis.__pzLingua);
+var attuale = ricevuta() ?? (typeof document === "undefined" ? void 0 : daCookie(document.cookie)) ?? predefinita;
+var ascolto = /* @__PURE__ */ new Set();
+function applicaLingua(l) {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = l;
+    try {
+      document.cookie = `${biscotto}=${l}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+    }
+  }
+  if (l === attuale) return;
+  attuale = l;
+  ascolto.forEach((fn) => fn());
+}
+if (typeof window !== "undefined")
+  window.addEventListener("pz:lingua", () => {
+    const l = ricevuta();
+    if (l) applicaLingua(l);
+  });
+function testi(en, it) {
+  return { en, it };
 }
 
 // src/lib/journey.ts
@@ -835,21 +787,27 @@ var XP_TABLE = [
   21600
   // 16  → esce da Taranto, si aggancia alla formula
 ];
-var XP_K = 90;
+var XP_BASE = 2880;
+var XP_PASSO = 14;
 function xpForLevel(level) {
   if (level <= 1) return 0;
   if (level <= XP_TABLE.length) return XP_TABLE[level - 1];
-  return XP_K * level * (level - 1);
+  const n = level - XP_TABLE.length;
+  return XP_TABLE[XP_TABLE.length - 1] + XP_BASE * n + XP_PASSO / 2 * n * (n - 1);
 }
 function levelFromXp(xp) {
   if (xp < XP_TABLE[1]) return 1;
-  for (let l = XP_TABLE.length; l >= 2; l--) {
-    if (xp >= XP_TABLE[l - 1]) {
-      if (l < XP_TABLE.length) return l;
-      break;
-    }
+  const ultimo = XP_TABLE.length;
+  if (xp < XP_TABLE[ultimo - 1]) {
+    let l2 = ultimo - 1;
+    while (xp < XP_TABLE[l2 - 1]) l2--;
+    return l2;
   }
-  return Math.floor((1 + Math.sqrt(1 + 4 * xp / XP_K)) / 2);
+  const h = XP_PASSO / 2, b2 = XP_BASE - h;
+  let l = ultimo + Math.floor((-b2 + Math.sqrt(b2 * b2 + 4 * h * (xp - XP_TABLE[ultimo - 1]))) / (2 * h));
+  while (xpForLevel(l + 1) <= xp) l++;
+  while (xpForLevel(l) > xp) l--;
+  return l;
 }
 function levelProgress(xp) {
   const level = levelFromXp(xp);
@@ -870,6 +828,87 @@ var XP_AWARDS = {
   missionClaimed: 150,
   cityCompleted: 500
 };
+
+// src/features/players/unlock-path.ts
+var destinations = {
+  "ocicc": "taranto",
+  "goblin": "lounge-bar",
+  "butler": "montecarlo",
+  "centurion": "roma",
+  "mime": "parigi",
+  "bouncer": "berlino",
+  "giarack-street": "taranto",
+  "shyvana": "arena-z",
+  "krypt": "berlino",
+  "el-muerto-pz": "citta-messico",
+  "big-bear": "amsterdam",
+  "zen": "tokyo",
+  "crokz": "sydney",
+  "golem": "praga",
+  "zico": "rio",
+  "mokko": "seoul",
+  "zayra": "santiago",
+  "don-kong": "new-york",
+  "black-jackal": "singapore",
+  "tricky": "dubai",
+  "jack-frost": "londra",
+  "tutank-z": "il-cairo",
+  "nyxie": "melbourne",
+  "olivia": "barcellona",
+  "jawz": "gold-coast",
+  "bunny-vice": "miami",
+  "rott-khan": "istanbul",
+  "amorix": "atene",
+  "olympia": "atene",
+  "emeralda": "dublino",
+  "lucky-jack": "dublino",
+  "aurex": "il-cairo",
+  "royz": "pz-arena",
+  "maestro": "vienna",
+  "skully": "macao",
+  "froggz": "bangkok",
+  "neuro": "tokyo",
+  "cypher": "hong-kong",
+  "krazy": "las-vegas",
+  "toxik": "shanghai",
+  "capitan-z": "lisbona",
+  "vyxen": "madrid",
+  "don-banana": "buenos-aires",
+  "bluffo": "budapest",
+  "maritza": "citta-messico",
+  "zahir": "mumbai",
+  "boomz": "los-angeles",
+  "queenz": "pz-arena"
+};
+var starters = ["giarack", "zena"];
+var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
+var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
+var artOnly = {
+  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
+  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
+  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
+  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
+  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
+  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
+  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
+};
+
+// src/features/players/nomi.ts
+var nomiModelli = {
+  phantom: "Hush",
+  boss: "Vito Capone",
+  "don-banana": "Chiquito Bandido",
+  bouncer: "Krauss",
+  butler: "Beaumont",
+  centurion: "Cassio",
+  zico: "Ziko",
+  slayz: "Slayz",
+  goblin: "Vex",
+  purple: "Zun Zun"
+};
+function modelloRitirato(id2) {
+  return typeof id2 === "string" && id2.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id2.trim());
+}
 
 // src/features/players/collection.ts
 function reward(city) {
@@ -952,6 +991,20 @@ var roster = Object.fromEntries(models.map((id2) => [id2, catalogo[id2]]));
 var personaggiDi = (city) => personaggi.filter((id2) => catalogo[id2].stop?.city === city);
 var viaggio = JOURNEY_STOPS.flatMap((s) => personaggiDi(s.id));
 var vetrina = [...starters, ...viaggio, ...premium];
+var parole = testi(
+  {
+    livello: (n) => `Free at level ${n}`,
+    iniziale: "Included from the start",
+    speciale: "Special edition",
+    archivio: "Archive edition"
+  },
+  {
+    livello: (n) => `Gratis al livello ${n}`,
+    iniziale: "Incluso da subito",
+    speciale: "Edizione speciale",
+    archivio: "Edizione d’archivio"
+  }
+);
 var storici = new Map(Object.entries({
   ...aliases,
   sentinel: "ocicc",
@@ -1089,7 +1142,9 @@ var tempiL2 = {
   roulette: 15e3,
   decisione: 18e3,
   ruota: 3e3,
-  risultati: 2e3
+  risultati: 2e3,
+  // Due mani, due risultati da leggere.
+  divise: 5e3
 };
 function verificaPosta(t, gioco) {
   return typeof t === "number" && Number.isSafeInteger(t) && t <= limiti[gioco] && (gioco === "blackjack" ? t >= 2 && t % 2 === 0 : gioco === "roulette" ? t > 0 : gioco === "libro" ? t >= 100 && t % 20 === 0 : posta.some((n) => n === t));
@@ -1858,7 +1913,7 @@ function contoL2(db) {
   const usa = db.prepare(
     "UPDATE prova_credito SET saldo=saldo-?+?,revisione=revisione+1 WHERE utente=? AND saldo>=?"
   );
-  const ricevuta = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
+  const ricevuta2 = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
   const verifica2 = db.prepare("SELECT causale FROM l2_ricevute WHERE utente=? AND operazione=?");
   const storico = db.prepare(
     "SELECT operazione, gioco, istante, addebito, accredito, saldo, causale FROM l2_ricevute WHERE utente=? ORDER BY istante DESC,rowid DESC LIMIT 40"
@@ -1878,7 +1933,7 @@ function contoL2(db) {
       throw Error("Saldo di prova insufficiente");
     if ((costo || ritorno) && usa.run(costo, ritorno, u, costo).changes !== 1)
       throw Error("Operazione non confermata");
-    ricevuta.run(u, key, gioco, ora, costo, ritorno, prima - costo + ritorno, nota);
+    ricevuta2.run(u, key, gioco, ora, costo, ritorno, prima - costo + ritorno, nota);
     return prima - costo + ritorno;
   }
   function transazione(azione2) {
@@ -2476,6 +2531,8 @@ function mercato(db, c, conferma, provider = fonte(), tempo = Date.now) {
         pausa: c.pausa(u)
       };
     },
+    // Il palinsesto dei virtuali appartiene al servizio Odds, che lo collega qui.
+    sala: void 0,
     async aggiorna() {
       if (fermo || !aperti.get()) return;
       const ora = tempo(), attese = /* @__PURE__ */ new Set();
@@ -2577,16 +2634,16 @@ function guardaroba(db) {
     "UPDATE equipaggiato SET modello=?, versione=versione+1 WHERE alias=? AND versione=?"
   );
   return (alias, disponibili, richiesta2) => {
-    const attuale = leggi.get(alias);
-    const versione2 = Number(attuale?.versione ?? 0);
-    const modello = equipped(attuale?.modello, disponibili);
+    const attuale2 = leggi.get(alias);
+    const versione2 = Number(attuale2?.versione ?? 0);
+    const modello = equipped(attuale2?.modello, disponibili);
     if (richiesta2 === null) return { versione: versione2, modello };
     if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
     const r2 = richiesta2;
     const id2 = r2.modello === null ? null : idPersonaggio(r2.modello);
     if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || id2 !== null && (!isModel(id2) || !disponibili.includes(id2)))
       throw Error();
-    if (id2 === modello && attuale) return { versione: versione2, modello };
+    if (id2 === modello && attuale2) return { versione: versione2, modello };
     if (r2.versione !== versione2) return { versione: versione2, modello, conflitto: true };
     const v = id2 ?? "";
     const esito = versione2 ? cambia.run(v, alias, versione2) : inserisci.run(alias, v);
@@ -2601,18 +2658,18 @@ function verificaContinua(socket, accetta2, ora = Date.now) {
   let scadenza2 = ora() + durata2;
   let prossimo2 = scadenza2 - 45e3;
   let inCorso = false;
-  const valida2 = () => socket.connected && ora() < scadenza2;
+  const valida3 = () => socket.connected && ora() < scadenza2;
   async function controlla() {
     inCorso = true;
     try {
       const codice2 = crypto.randomUUID();
       const risposta = await socket.timeout(1e4).emitWithAck(CONFERMA, codice2);
-      if (!valida2() || typeof risposta !== "string") return;
+      if (!valida3() || typeof risposta !== "string") return;
       if (!await accetta2(risposta, codice2)) {
         scadenza2 = 0;
         return;
       }
-      if (!valida2()) return;
+      if (!valida3()) return;
       scadenza2 = ora() + durata2;
       prossimo2 = scadenza2 - 45e3;
     } catch {
@@ -2621,14 +2678,14 @@ function verificaContinua(socket, accetta2, ora = Date.now) {
     }
   }
   function verifica2() {
-    if (!valida2()) return false;
+    if (!valida3()) return false;
     if (!inCorso && ora() >= prossimo2) {
       prossimo2 = ora() + 26e3;
       void controlla();
     }
     return true;
   }
-  return { valida: valida2, verifica: verifica2 };
+  return { valida: valida3, verifica: verifica2 };
 }
 
 // servizi/plaza/album.ts
@@ -3143,14 +3200,24 @@ function flusso() {
 
 // src/features/vault/tavolo.ts
 var stessoRango = (carte) => carte.length === 2 && carte[0] % 13 === carte[1] % 13;
+function ostacolo(p, posta2) {
+  const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + posta2;
+  if (dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) > limiti.esposizione) return "limite";
+  if (!incassoSicuro(p.punti, posta2, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0)))
+    return "saldo";
+}
+function divisione(p, n) {
+  const m = p.mani[n];
+  if (!m || m.stop || p.mani.length !== 1 || !stessoRango(m.carte)) return;
+  return { costo: m.posta, manca: Math.max(0, m.posta - p.punti), motivo: ostacolo(p, m.posta) };
+}
 function opzioni(p, n) {
   const m = p.mani[n];
   if (!m || m.stop || m.carte.length < 2 || totale(m.carte) >= 21) return [];
   const a = ["Carta", "Stai"];
-  const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + m.posta;
-  if (m.carte.length === 2 && dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) <= limiti.esposizione && incassoSicuro(p.punti, m.posta, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0))) {
+  if (m.carte.length === 2 && !ostacolo(p, m.posta)) {
     a.push("Raddoppia");
-    if (p.mani.length === 1 && stessoRango(m.carte)) a.push("Dividi");
+    if (divisione(p, n)) a.push("Dividi");
   }
   return a;
 }
@@ -3272,7 +3339,7 @@ function esiti2(t, ora) {
   t.fase = "risultati";
   t.turno = void 0;
   if (t.uscito !== void 0) t.inizio = ora;
-  t.scade = ora + tempiL2.risultati;
+  t.scade = ora + (t.posti.some((p) => p.mani.length > 1) ? tempiL2.divise : tempiL2.risultati);
   const banco = totale(t.banco), bj = banco === 21 && t.banco.length === 2;
   for (const p of t.posti) {
     const prima = p.punti;
@@ -3474,19 +3541,19 @@ function gioca(t, p, m, ora) {
   } else {
     if (t.fase !== "turno" || p.posto !== t.turno || !opzioni(p, t.mano).includes(m.tipo))
       return false;
-    const mano = p.mani[t.mano], pesca = () => t.mazzo.pop();
+    const mano2 = p.mani[t.mano], pesca = () => t.mazzo.pop();
     if (m.tipo === "Dividi") {
-      p.punti -= mano.posta;
-      mano.stop = mano.carte[0] % 13 === 0;
-      p.mani.push({ posta: mano.posta, stop: mano.stop, carte: [mano.carte.pop(), pesca()] });
-      mano.carte.push(pesca());
+      p.punti -= mano2.posta;
+      mano2.stop = mano2.carte[0] % 13 === 0;
+      p.mani.push({ posta: mano2.posta, stop: mano2.stop, carte: [mano2.carte.pop(), pesca()] });
+      mano2.carte.push(pesca());
     } else {
       if (m.tipo === "Raddoppia") {
-        p.punti -= mano.posta;
-        mano.posta *= 2;
+        p.punti -= mano2.posta;
+        mano2.posta *= 2;
       }
-      if (m.tipo !== "Stai") mano.carte.push(pesca());
-      mano.stop = m.tipo !== "Carta";
+      if (m.tipo !== "Stai") mano2.carte.push(pesca());
+      mano2.stop = m.tipo !== "Carta";
     }
     prossimo(t, ora, pesca);
   }
@@ -3496,7 +3563,11 @@ function gioca(t, p, m, ora) {
 }
 var riepilogo = (p) => descrivi(p.lati);
 var impegno = (p) => (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) + [...p.mani, ...p.puntate].reduce((s, m) => s + m.posta, 0);
-var momento = (t) => t.fase === "attesa" || t.fase === "puntate" ? "puntate/" + (t.fase === "attesa" ? t.giro + 1 : t.giro) : [t.fase, t.giro, t.turno, t.mano].join("/");
+var momento = (t, u) => {
+  const p = t.posti.find((g) => g.alias === u);
+  const quando = t.fase === "attesa" || t.fase === "puntate" ? ["puntate", t.fase === "attesa" ? t.giro + 1 : t.giro] : [t.fase, t.giro, t.turno, t.mano];
+  return JSON.stringify([quando, p?.mani, p?.puntate, p?.lati]);
+};
 function sala(db, c, id2) {
   db.exec(`CREATE TABLE IF NOT EXISTS l2_ripeti (
     utente TEXT NOT NULL, tavolo TEXT NOT NULL, dati TEXT NOT NULL,
@@ -3505,13 +3576,18 @@ function sala(db, c, id2) {
   const precedente = db.prepare("SELECT dati FROM l2_ripeti WHERE utente=? AND tavolo=?");
   const r2 = db.prepare("SELECT dati FROM l2_tavoli WHERE id=?").get(id2);
   const salva = db.prepare("INSERT OR REPLACE INTO l2_tavoli VALUES(?,?)");
-  let attuale = r2 ? JSON.parse(String(r2.dati)) : crea(id2);
-  for (const p of attuale.posti) {
+  let attuale2 = r2 ? JSON.parse(String(r2.dati)) : crea(id2);
+  for (const p of attuale2.posti) {
     p.online = false;
     p.assente ??= Date.now();
   }
+  const recenti = [attuale2];
+  function rivista(rev, u) {
+    const visto = recenti.find((t) => t.rev === rev);
+    return visto && momento(visto, u) === momento(attuale2, u) ? attuale2.rev : void 0;
+  }
   function modifica(fn, ora = Date.now(), azione2, estrai) {
-    const t = structuredClone(attuale);
+    const t = structuredClone(attuale2);
     const risultato = c.transazione(() => {
       const prima = /* @__PURE__ */ new Map();
       for (const p of t.posti) {
@@ -3560,7 +3636,7 @@ function sala(db, c, id2) {
           }));
         }
       } else if (!fn(t) && !scadenza(t, ora, estrai)) return "invariata";
-      const chiusura = t.fase === "risultati" && attuale.fase !== "risultati";
+      const chiusura = t.fase === "risultati" && attuale2.fase !== "risultati";
       for (const p of t.posti) {
         const u = p.alias, io = azione2?.u === u, spesa = io ? costo : 0;
         const delta2 = p.punti - (prima.get(u) ?? p.punti);
@@ -3569,7 +3645,7 @@ function sala(db, c, id2) {
             esposto: chiusura ? void 0 : impegno(p),
             rimborso: ["Annulla", "Cancella"].includes(azione2.m.tipo)
           });
-        if (t.fase === "ruota" && attuale.fase !== "ruota" && p.puntate.length) {
+        if (t.fase === "ruota" && attuale2.fase !== "ruota" && p.puntate.length) {
           ricorda.run(u, id2, JSON.stringify({
             tavolo: id2,
             edizione: edizionePanno,
@@ -3597,7 +3673,11 @@ function sala(db, c, id2) {
       salva.run(id2, JSON.stringify(t));
       return "ok";
     });
-    if (risultato === "ok") attuale = t;
+    if (risultato === "ok") {
+      attuale2 = t;
+      recenti.push(t);
+      if (recenti.length > 24) recenti.shift();
+    }
     return risultato;
   }
   return {
@@ -3606,8 +3686,9 @@ function sala(db, c, id2) {
       return row ? JSON.parse(String(row.dati)) : void 0;
     },
     get stato() {
-      return attuale;
+      return attuale2;
     },
+    rivista,
     modifica
   };
 }
@@ -3747,14 +3828,9 @@ function tavoli(io, db, chiave, c, conferma) {
       if (ora - ultima < 180) return rispondi("attesa");
       ultima = ora;
       try {
-        const visto = x.stato.rev, istante = momento(x.stato);
         const r2 = await c.esegui(
           u,
-          () => x.modifica(() => false, Date.now(), {
-            u,
-            m,
-            ...m?.rev === visto && momento(x.stato) === istante && { rev: x.stato.rev }
-          })
+          () => x.modifica(() => false, Date.now(), { u, m, rev: x.rivista(m?.rev, u) })
         );
         if (r2 === "ok" || r2 === "duplicata") {
           if (!await confermato(x)) return rispondi("servizio");
@@ -3828,7 +3904,7 @@ function esatte(o, ...chiavi) {
 function virtualeValido(disciplina, selezione, valore) {
   return typeof disciplina === "string" && Object.hasOwn(virtuali, disciplina) && typeof selezione === "number" && Number.isSafeInteger(selezione) && selezione >= 0 && selezione < virtuali[disciplina].esiti.length && verificaPosta(valore, "slot");
 }
-function valida(v) {
+function valida2(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v;
   if (o.tipo === "leggi") return esatte(o, "tipo");
@@ -3844,6 +3920,7 @@ function valida(v) {
   if (o.tipo === "laterali") return esatte(o, ...base, "posta", "pp", "tre") && verificaPosta(o.posta, "blackjack") && lateraleValida(o.pp) && lateraleValida(o.tre) && o.pp + o.tre > 0;
   if (o.tipo === "lost")
     return o.libro === true && esatte(o, ...base, "posta", "libro") && verificaPosta(o.posta, "libro");
+  if (o.tipo === "eclisse") return esatte(o, ...base, "posta") && verificaPosta(o.posta, "libro");
   if (o.tipo === "khepri" && o.libro === true)
     return esatte(o, ...base, "posta", "libro") && verificaPosta(o.posta, "libro");
   if (!verificaPosta(
@@ -3873,26 +3950,26 @@ function risolvi(m, estrai) {
   }
   const b2 = totale(m.banco), bj = b2 === 21 && m.banco.length === 2;
   m.premio = 0;
-  for (const mano of mani) {
-    const n = totale(mano.carte);
-    mano.stop = true;
+  for (const mano2 of mani) {
+    const n = totale(mano2.carte);
+    mano2.stop = true;
     if (n > 21) {
-      mano.esito = "Perde";
+      mano2.esito = "Perde";
       m.esito = "oltre 21";
     } else if (naturale2 && !bj) {
-      mano.esito = "Blackjack";
+      mano2.esito = "Blackjack";
       m.esito = "blackjack";
-      m.premio += mano.posta * 5 / 2;
+      m.premio += mano2.posta * 5 / 2;
     } else if (n === b2 && naturale2 === bj) {
-      mano.esito = "Parità";
+      mano2.esito = "Parità";
       m.esito = "parità";
-      m.premio += mano.posta;
+      m.premio += mano2.posta;
     } else if (b2 > 21 || n > b2) {
-      mano.esito = "Vince";
+      mano2.esito = "Vince";
       m.esito = b2 > 21 ? "banco oltre 21" : "vinci";
-      m.premio += mano.posta * 2;
+      m.premio += mano2.posta * 2;
     } else {
-      mano.esito = "Perde";
+      mano2.esito = "Perde";
       m.esito = "vince il banco";
     }
   }
@@ -3923,7 +4000,7 @@ function sessione(ora, versione2) {
 }
 var sorteggio = (n) => randomInt2(n);
 function muovi(s, m, ora, estrai) {
-  const t = s.turni.at(-1), mano = azione(t);
+  const t = s.turni.at(-1), mano2 = azione(t);
   if (m.tipo === "pausa") {
     chiudi(s, "pausa", ora, estrai);
     return;
@@ -3934,15 +4011,15 @@ function muovi(s, m, ora, estrai) {
     return;
   }
   if (m.tipo === "carta" || m.tipo === "resta" || m.tipo === "raddoppia" || m.tipo === "dividi") {
-    if (!mano) return "turno";
-    const mani = maniPersonali(mano), indice = mano.attiva ?? 0;
+    if (!mano2) return "turno";
+    const mani = maniPersonali(mano2), indice = mano2.attiva ?? 0;
     const scelta = { carta: "Carta", resta: "Stai", raddoppia: "Raddoppia", dividi: "Dividi" }[m.tipo];
-    if (!opzioni({ mani, punti: s.punti, lati: mano.lati }, indice).includes(scelta)) return "turno";
+    if (!opzioni({ mani, punti: s.punti, lati: mano2.lati }, indice).includes(scelta)) return "turno";
     const h = mani[indice];
-    mano.distribuita ??= mano.data;
+    mano2.distribuita ??= mano2.data;
     if (m.tipo === "dividi" || m.tipo === "raddoppia") {
       s.punti -= h.posta;
-      mano.posta += h.posta;
+      mano2.posta += h.posta;
       if (m.tipo === "dividi") {
         h.stop = h.carte[0] % 13 === 0;
         const seconda = h.carte.pop();
@@ -3955,16 +4032,16 @@ function muovi(s, m, ora, estrai) {
       }
     } else if (m.tipo === "carta") h.carte.push(estrai(52));
     else h.stop = true;
-    mano.mani = mani;
-    mano.tue = mani[0].carte;
-    mano.attiva = mani.findIndex(({ carte, stop }) => !stop && totale(carte) < 21);
-    mano.data = ora;
-    if (mano.attiva < 0) {
-      risolvi(mano, estrai);
-      s.punti += mano.premio ?? 0;
+    mano2.mani = mani;
+    mano2.tue = mani[0].carte;
+    mano2.attiva = mani.findIndex(({ carte, stop }) => !stop && totale(carte) < 21);
+    mano2.data = ora;
+    if (mano2.attiva < 0) {
+      risolvi(mano2, estrai);
+      s.punti += mano2.premio ?? 0;
     }
   } else {
-    if (mano || s.turni.length >= capienza) return "turno";
+    if (mano2 || s.turni.length >= capienza) return "turno";
     if (t && ora - t.data < respiro) return "attesa";
     if (m.tipo === "corsa") {
       let virtuale;
@@ -4003,7 +4080,7 @@ function muovi(s, m, ora, estrai) {
         ...virtuale ? { virtuale } : {}
       });
     } else if ("posta" in m) {
-      const moltiplicatoreMax = m.tipo === "roulette" ? 36 : m.tipo === "blackjack" || m.tipo === "laterali" ? 2.5 : m.libro ? 242 : 25;
+      const moltiplicatoreMax = m.tipo === "roulette" ? 36 : m.tipo === "blackjack" || m.tipo === "laterali" ? 2.5 : m.tipo === "eclisse" ? 225 : m.libro ? 242 : 25;
       if (!incassoSicuro(s.punti, m.posta, m.posta * moltiplicatoreMax)) return "credito";
       if (m.tipo === "roulette") {
         const uscito = estrai(37);
@@ -4032,6 +4109,12 @@ function muovi(s, m, ora, estrai) {
         }
         if (totale(nuova.tue) === 21) risolvi(nuova, estrai);
         s.turni.push(nuova);
+      } else if (m.tipo === "eclisse") {
+        const rulli = Array.from({ length: 15 }, () => {
+          let n = estrai(20);
+          return pesiEclisse.findIndex((p) => (n -= p) < 0);
+        });
+        s.turni.push({ punto: "lost", posta: m.posta, data: ora, rulli, ...eclisse(rulli, m.posta) });
       } else if ((m.tipo === "lost" || m.tipo === "khepri") && m.libro) {
         const rulli = Array.from({ length: 15 }, () => {
           let n = estrai(20);
@@ -4111,6 +4194,38 @@ function codicePerduto(rulli, posta2) {
     premio: linee.reduce((s, l) => s + l.premio, base.libro.bonus)
   };
 }
+var pesiEclisse = [2, 2, 3, 4, 4, 3, 1, 1];
+var premiEclisse = [
+  [28, 74, 215],
+  [18, 39, 112],
+  [11, 28, 72],
+  [8, 19, 54],
+  [6, 14, 41],
+  [15, 34, 90]
+];
+function eclisse(rulli, posta2) {
+  if (!verificaPosta(posta2, "libro") || rulli.length !== 15 || !rulli.every((n) => n in pesiEclisse))
+    throw Error("Griglia non valida");
+  const scatter = rulli.filter((n) => n === 6).length;
+  const bonus = posta2 * (scatter >= 5 ? 10 : scatter === 4 ? 4 : scatter === 3 ? 2 : 0);
+  const dati2 = { linee: [], scatter, bonus };
+  libro.linee.forEach((traccia, indice) => {
+    let migliore;
+    premiEclisse.forEach((quote, simbolo) => {
+      let n = 0;
+      while (n < 5 && [7, simbolo].includes(rulli[3 * n + Number(traccia[n])])) n++;
+      if (n < 3) return;
+      const premio = posta2 / 20 * quote[n - 3];
+      if (premio > (migliore?.premio ?? 0)) migliore = { indice, simbolo, lunghezza: n, premio };
+    });
+    if (migliore) dati2.linee.push(migliore);
+  });
+  return {
+    tema: "eclisse",
+    libro: dati2,
+    premio: dati2.linee.reduce((n, l) => n + l.premio, bonus)
+  };
+}
 
 // servizi/plaza/vault/singolo.ts
 function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
@@ -4124,7 +4239,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
     "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.scade')<=? AND json_extract(dati,'$.turni[#-1].premio') IS NULL AND json_extract(dati,'$.turni[#-1].punto')='blackjack'"
   );
   function richiesta2(u, m) {
-    if (!valida(m)) return { ok: false, motivo: "dati" };
+    if (!valida2(m)) return { ok: false, motivo: "dati" };
     return c.transazione(() => {
       const r2 = cerca.get(u), adesso = ora() + anticipo, s = r2 ? JSON.parse(String(r2.dati)) : sessione(adesso, 0);
       s.punti = c.leggi(u);
@@ -4169,11 +4284,11 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
       function vista() {
         if (s.bancoFinoA) {
           const pubblico = structuredClone(s);
-          const mano2 = pubblico.turni.at(-1);
-          if (mano2?.punto === "blackjack") {
-            mano2.esito = "in corso";
-            mano2.premio = 0;
-            mano2.mani?.forEach((m2) => delete m2.esito);
+          const mano3 = pubblico.turni.at(-1);
+          if (mano3?.punto === "blackjack") {
+            mano3.esito = "in corso";
+            mano3.premio = 0;
+            mano3.mani?.forEach((m2) => delete m2.esito);
           }
           return { ok: true, ora: adesso, stato: pubblico };
         }
@@ -4189,9 +4304,9 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
       if (m.versione !== s.versione || m.tipo === "apri")
         return { ok: false, motivo: "aggiorna", stato: s, ora: adesso };
       if (s.fine === "pausa") return { ok: false, motivo: "pausa", stato: s, ora: adesso };
-      const mano = azione(s.turni.at(-1));
-      const costo = "posta" in m ? m.posta + (m.tipo === "laterali" ? m.pp + m.tre : 0) : m.tipo === "dividi" || m.tipo === "raddoppia" ? mano?.mani?.[mano.attiva ?? 0]?.posta ?? mano?.posta ?? 0 : 0;
-      if (s.turni.length >= capienza && !mano) s.turni.shift();
+      const mano2 = azione(s.turni.at(-1));
+      const costo = "posta" in m ? m.posta + (m.tipo === "laterali" ? m.pp + m.tre : 0) : m.tipo === "dividi" || m.tipo === "raddoppia" ? mano2?.mani?.[mano2.attiva ?? 0]?.posta ?? mano2?.posta ?? 0 : 0;
+      if (s.turni.length >= capienza && !mano2) s.turni.shift();
       const errore2 = muovi(s, m, adesso, estrai);
       if (errore2)
         return {
@@ -4213,7 +4328,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
           tre: m.tipo === "laterali" ? m.tre : 0
         };
       }
-      registra(m.chiave, mano || m.tipo === "laterali" ? "blackjack" : m.tipo, costo, nota);
+      registra(m.chiave, mano2 || m.tipo === "laterali" ? "blackjack" : m.tipo, costo, nota);
       return vista();
     });
   }
@@ -4318,9 +4433,9 @@ function archivioSupporto(db, ora = Date.now) {
     const prima = stessaPersona.get(id2, altro, Math.floor(t / giorno2) * giorno2);
     if (prima) return { ok: true, ricevuta: String(prima.codice), esistente: true };
     if (limite2(id2, t)) return { ok: false, motivo: "limite" };
-    const ricevuta = randomUUID2();
+    const ricevuta2 = randomUUID2();
     nuova.run(
-      ricevuta,
+      ricevuta2,
       id2,
       "plaza/" + randomUUID2(),
       "giocatore",
@@ -4330,7 +4445,7 @@ function archivioSupporto(db, ora = Date.now) {
       t,
       t
     );
-    return { ok: true, ricevuta, esistente: false };
+    return { ok: true, ricevuta: ricevuta2, esistente: false };
   }
   function operazione(id2, m) {
     const q = m;
@@ -4338,17 +4453,17 @@ function archivioSupporto(db, ora = Date.now) {
     if (!q || !uuid(id2)) return rifiuto;
     const t = ora();
     scadenza2();
-    let ricevuta;
+    let ricevuta2;
     if (q.azione === "apri" && Object.keys(q).length === 3) {
       if (!uuid(q.chiave) || !accetta(q.dati)) return rifiuto;
       const prima = esistente.get(id2, q.chiave);
-      if (prima) ricevuta = String(prima.codice);
+      if (prima) ricevuta2 = String(prima.codice);
       else {
         if (limite2(id2, t)) return { ok: false, motivo: "limite" };
-        ricevuta = randomUUID2();
+        ricevuta2 = randomUUID2();
         const d = q.dati;
         nuova.run(
-          ricevuta,
+          ricevuta2,
           id2,
           q.chiave,
           d.tipo,
@@ -4369,7 +4484,7 @@ function archivioSupporto(db, ora = Date.now) {
         risposta: v.risposta || void 0
       })
     );
-    return { ok: true, pratiche, ricevuta };
+    return { ok: true, pratiche, ricevuta: ricevuta2 };
   }
   scadenza2();
   return { operazione, scadenza: scadenza2, dallaPlaza };
@@ -5530,11 +5645,11 @@ function casePrivate(io, db, segreto, ora = Date.now, impianti, notificaInvito) 
           q.socket.emit("persona", t.id, null);
           continue;
         }
-        const attuale = q.attesa.get(t.id);
+        const attuale2 = q.attesa.get(t.id);
         q.attesa.set(t.id, {
           mittente: p,
           marca: relativo === void 0 ? void 0 : marca,
-          distacco: tratta === "salto" || !!attuale?.distacco
+          distacco: tratta === "salto" || !!attuale2?.distacco
         });
         q.svuota?.();
       }
@@ -5876,7 +5991,7 @@ function istanze(server, {
   const prenotati = /* @__PURE__ */ new WeakMap();
   const numeri = /* @__PURE__ */ new WeakMap();
   let prossimo2 = 0;
-  function valida2(t) {
+  function valida3(t) {
     if (!comitive) return t.cerchia ? null : [t.id];
     const persone = comitive.verifica(t);
     return persone?.includes(t.id) && persone.length <= limite2 ? persone : null;
@@ -5973,7 +6088,7 @@ function istanze(server, {
     try {
       const t = await leggi(socket.handshake.auth?.ticket);
       if (socket.conn.readyState !== "open" || !disponibile()) throw Error();
-      if (!valida2(t) || !pass.accetta(t)) throw Error("Permesso non valido.");
+      if (!valida3(t) || !pass.accetta(t)) throw Error("Permesso non valido.");
       socket.data.t = t;
       next();
     } catch {
@@ -5982,7 +6097,7 @@ function istanze(server, {
   });
   io.on("connection", (socket) => {
     const t = socket.data.t;
-    const persone = valida2(t);
+    const persone = valida3(t);
     if (!persone) return socket.disconnect(true);
     online.get(t.id)?.socket.disconnect(true);
     const elenco = blocchi2.all(t.id);
@@ -5996,7 +6111,7 @@ function istanze(server, {
       ...t,
       visita: verificaContinua(socket, async (ticket, codice2) => {
         const prova = await firmaPlaza(chiave, codice2).leggi(ticket);
-        if (online.get(me.id) !== me || !me.visita.valida() || !disponibile() || prova.id !== me.id || prova.area !== me.area || prova.gruppo !== me.gruppo || prova.cerchia !== me.cerchia || !valida2(prova) || me.corpo && !prova.modelli.includes(me.corpo.pilot) || !pass.accetta(prova))
+        if (online.get(me.id) !== me || !me.visita.valida() || !disponibile() || prova.id !== me.id || prova.area !== me.area || prova.gruppo !== me.gruppo || prova.cerchia !== me.cerchia || !valida3(prova) || me.corpo && !prova.modelli.includes(me.corpo.pilot) || !pass.accetta(prova))
           return false;
         me.modelli = prova.modelli;
         if (me.nome !== prova.nome || me.username !== prova.username) {
@@ -6552,47 +6667,6 @@ function attraversate(prima, dopo) {
   return tappe2.filter((t) => t.levelEnd < MAX && prima <= t.levelEnd && t.levelEnd < dopo);
 }
 
-// servizi/plaza/vedute-r9.ts
-var vedute = {
-  napoli: ["Golfo", "Balcone ovest"],
-  roma: ["Colosseo", "Guardia"],
-  montecarlo: ["Porto", "Salone"],
-  parigi: ["Tour Eiffel", "Mimo"],
-  barcellona: ["Sagrada Família", "El Drac"],
-  madrid: ["Gran Vía", "El Toro"],
-  lisbona: ["Rio Tejo", "O Gato da Sorte"],
-  londra: ["Westminster", "Guardia reale"],
-  dublino: ["Ha’penny Bridge", "Tesoro"],
-  amsterdam: ["Prinsengracht", "Bram"],
-  berlino: ["Ingresso", "Ampelmann"],
-  praga: ["Ponte Carlo", "Golem"],
-  vienna: ["Opera", "Musica"],
-  budapest: ["Vasca termale", "Terme"],
-  istanbul: ["Torre di Galata", "Belvedere"],
-  atene: ["Acropoli", "Atena"],
-  "il-cairo": ["Giza", "Sfinge"],
-  dubai: ["Piscina a sfioro", "Padiglione"],
-  "las-vegas": ["Strip", "Belvedere"],
-  bangkok: ["Mercato", "Elefante"],
-  singapore: ["Marina Bay", "Merlion"],
-  tokyo: ["Quartiere", "Maneki-neko"],
-  mumbai: ["Gateway of India", "Chai"],
-  "hong-kong": ["Victoria Harbour", "Humble Pie"],
-  macao: ["Ruínas de São Paulo", "Galo da sorte"],
-  shanghai: ["Pudong · Lujiazui", "Panda"],
-  seoul: ["Namsan", "Tigre di Jongno"],
-  sydney: ["Farm Cove", "Chips"],
-  melbourne: ["Di notte in Flinders Lane", "The bird folds never"],
-  "gold-coast": ["Main Beach · alba sul Pacifico", "She'll be right, mate"],
-  santiago: ["Cordillera de los Andes", "Cóndor"],
-  "buenos-aires": ["Caminito", "Pasaje del tango"],
-  rio: ["Baía de Guanabara", "Samba"],
-  "citta-messico": ["Patio de las flores", "La Catrina"],
-  miami: ["Ocean Drive", "Flamingo always cashes out"],
-  "new-york": ["Empire State", "Subway pigeon"],
-  "los-angeles": ["Hollywood", "Director"]
-};
-
 // servizi/plaza/raccordo-r11.ts
 function raccordoTappe(xp, cartolina) {
   const livello = levelFromXp2(xp);
@@ -6754,6 +6828,7 @@ function laboratorio(fatti) {
     return {
       id: id2,
       nome,
+      metrica: "pratica",
       azione: "pratica",
       scadenza: i < 3 ? "inizio" : "pratica",
       totale: 1,
@@ -6774,45 +6849,39 @@ function calendario(ora) {
 }
 var tappe3 = new Set(JOURNEY_STOPS2.map((t) => t.id));
 var piani2 = /* @__PURE__ */ new Set(["plaza", "suite", "club", "future", "fashion", "prestige"]);
-var catalogo3 = [
-  ["mano", "Concludi una mano nella tappa corrente", "journey", 1],
-  ["arena", "Visita due arene diverse", "journey", 2],
-  ["piano", "Esplora due piani", "plaza", 2],
-  ["foto", "Fotografa un panorama", "foto", 1],
-  ["dorso", "Indossa un dorso dalla collezione", "dorsi", 1],
-  ["replay", "Guarda un replay Virtual fino alla fine", "future/virtual", 1],
-  ["trofeo", "Osserva un trofeo a Championship", "trofeo", 1],
-  ["sorpresa", "Scopri una sorpresa di una città", "sorpresa", 1],
-  ["lezione", "Completa una lezione Academy", "club/academy", 1],
-  ["vex", "Ritira il cocktail di Vex", "journey/lounge-bar", 1],
-  ["amici", "Crea un tavolo privato", "amici", 1, "dorso"],
-  ["saluto", "Saluta un amico in Plaza", "plaza", 1, "foto"],
-  ["ballo", "Prova un ballo", "suite/ballo", 1, "piano"],
-  ["radio", "Ascolta una traccia su Zeta Radio", "plaza/radio", 1, "replay"],
-  ["campioni", "Rivedi una decisione della mano dei campioni", "campioni", 1]
+var finale = JOURNEY_STOPS2[JOURNEY_STOPS2.length - 1];
+var mano = { tipo: "mano", nome: "Concludi una mano nella tappa corrente", metrica: "hands_played", vai: "journey" };
+var sempre = [
+  { tipo: "piano", nome: "Visita due piani della Zeta Plaza", metrica: "piano", vai: "plaza", totale: 2 },
+  { tipo: "foto", nome: "Scatta in modalità Foto", metrica: "foto", vai: "journey/{tappa}/foto" }
 ];
-var dalServer = /* @__PURE__ */ new Set(["dorso", "amici"]);
-var tipi = new Set(catalogo3.map((c) => c[0]));
-function rotazione(t) {
-  const { giorno: giorno3, giorno: indice, settimana } = calendario(t);
-  const dellaSettimana = 4 + settimana % 6;
-  let variabile = 4 + indice % 6;
-  if (variabile === dellaSettimana) variabile = 4 + (indice + 1) % 6;
-  const singole = [0, 2 + giorno3 % 2, variabile, 10 + indice % 4];
-  const lunghe = [1, 14, dellaSettimana];
-  const attive = new Set([...singole, ...lunghe].map((n) => catalogo3[n][0]));
-  const alternativa = (n) => {
-    const altra = catalogo3[n][4];
-    if (!altra) return;
-    return [altra, "dorso", "foto", "piano", "replay"].find((k) => !attive.has(k));
-  };
-  return [singole, lunghe].flatMap(
-    (ids, i) => ids.map((n) => ({
-      voce: catalogo3[n],
-      settimana: i === 1,
-      alternativa: alternativa(n)
-    }))
-  );
+var varie = [
+  { tipo: "arena", nome: "Visita due arene diverse", metrica: "arrivo", vai: "viaggio", totale: 2, da: JOURNEY_STOPS2[1].levelStart },
+  { tipo: "sorpresa", nome: "Trova un dettaglio nascosto", metrica: "sorpresa", vai: "journey/{tappa}/dettaglio" },
+  { tipo: "replay", nome: "Guarda un replay Virtual fino alla fine", metrica: "replay", vai: "future/virtual" },
+  { tipo: "vex", nome: "Ordina al bar di Vex", metrica: "vex", vai: "journey/lounge-bar/bar" },
+  { tipo: "lezione", nome: "Completa una lezione Academy", metrica: "lezione", vai: "club/academy" },
+  { tipo: "emote", nome: "Usa un’emote", metrica: "emote", vai: "journey/{tappa}/emote" },
+  { tipo: "dorso", nome: "Indossa un dorso dalla collezione", metrica: "dorso", vai: "dorsi" },
+  { tipo: "radio", nome: "Ascolta un brano di Zeta Radio", metrica: "radio", vai: "plaza/radio" },
+  { tipo: "trofeo", nome: "Fotografa il trofeo dei campioni", metrica: "trofeo", vai: "journey/pz-arena/bar", da: finale.levelStart },
+  { tipo: "campioni", nome: "Rivedi una decisione della mano dei campioni", metrica: "campioni", vai: "journey/pz-arena/luoghi", da: finale.levelStart }
+];
+var dalServer = /* @__PURE__ */ new Set(["dorso"]);
+var tipi = new Set([mano, ...sempre, ...varie].map((v) => v.tipo).concat("saluto", "ballo"));
+function rotazione(t, alGiorno = 1, allaSettimana = alGiorno) {
+  const { giorno: giorno3, settimana } = calendario(t);
+  const aperte = (l) => varie.filter((v) => (v.da ?? 1) <= l);
+  const della = aperte(allaSettimana);
+  const lunghe = [0, 1, 2].map((i) => della[(settimana * 3 + i) % della.length]);
+  const del = aperte(alGiorno).filter((v) => !lunghe.includes(v));
+  const singole = [mano, sempre[giorno3 % 2], ...[0, 1].map((i) => del[(giorno3 * 2 + i) % del.length])];
+  return [singole, lunghe].flatMap((voci, i) => voci.map((voce) => ({ voce, settimana: i === 1 })));
+}
+function inizioGiorno(giorno3) {
+  const data = new Date(giorno3 * 864e5).toISOString().slice(0, 10);
+  const prima = Date.parse(data + "T00:00:00+02:00");
+  return roma.format(prima) === data ? prima : prima + 36e5;
 }
 function creaScheda(db, cassa, shop, ora = Date.now) {
   const dorsi = mazzo(db);
@@ -6848,6 +6917,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
   const completa = db.prepare("INSERT OR IGNORE INTO r9_prove VALUES(?,?,?)");
   const premi = db.prepare("SELECT chiave FROM r3_xp WHERE utente=? AND chiave GLOB 'r9/*'");
   const timbri = db.prepare("SELECT DISTINCT luogo FROM r3_tracce WHERE utente=? AND tipo='luogo'");
+  const dopo = db.prepare("SELECT coalesce(sum(punti),0) totale FROM r3_xp WHERE utente=? AND istante>=?");
   function datiXP(u) {
     const storico = Number(somma.get(u).totale);
     let r2 = credito.get(u);
@@ -6884,9 +6954,6 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
   const visti = db.prepare(
     "SELECT tipo, count(DISTINCT luogo) n FROM r3_tracce WHERE utente=? AND (giorno=? OR (?=1 AND settimana=?)) GROUP BY tipo"
   );
-  const luoghi = db.prepare(
-    "SELECT DISTINCT luogo FROM r3_tracce WHERE utente=? AND tipo=? AND (giorno=? OR (?=1 AND settimana=?))"
-  );
   const ultimo = db.prepare(
     "SELECT chiave id,arena,punti xp FROM r3_xp WHERE utente=? AND arena IS NOT NULL ORDER BY rowid DESC LIMIT 1"
   );
@@ -6896,63 +6963,49 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     const eventi = [0, 1].map(
       (w) => new Map(visti.all(u, c.oggi, w, c.settimana).map((r2) => [r2.tipo, Number(r2.n)]))
     );
-    const cicliche = rotazione(t).map(({ voce, settimana, alternativa: alt }) => {
-      const [k, nome, azione2, totale2] = voce;
-      const stato = eventi[+settimana];
-      const id2 = (settimana ? "s" + c.settimana : c.oggi) + "/" + k;
-      const fatto = Math.min(totale2, Math.max(stato.get(k) ?? 0, alt ? stato.get(alt) ?? 0 : 0));
-      let invito = azione2;
-      if (fatto < totale2 && (k === "piano" || k === "arena")) {
-        const gia = new Set(luoghi.all(u, k, c.oggi, +settimana, c.settimana).map((r2) => r2.luogo));
-        if (k === "piano") invito = gia.has("plaza") ? "club" : "plaza";
-        else {
-          const meta = [stopForLevel(levelFromXp2(leggiXP(u))), ...JOURNEY_STOPS2].find(
-            (s) => !gia.has(s.id)
-          );
-          if (meta) invito = "esplora/" + meta.id;
-        }
-      }
+    const alloraXP = leggiXP(u);
+    const livelloAl = (da) => levelFromXp2(Math.max(0, alloraXP - Number(dopo.get(u, inizioGiorno(da)).totale)));
+    const tappa = stopForLevel(levelFromXp2(alloraXP)).id;
+    const cicliche = rotazione(
+      t,
+      livelloAl(c.giorno),
+      livelloAl(c.giorno - (c.giorno + 3) % 7)
+    ).map(({ voce, settimana }) => {
+      const { tipo, nome, metrica, vai, totale: totale2 = 1 } = voce;
+      const id2 = (settimana ? "s" + c.settimana : c.oggi) + "/" + tipo;
       return {
         id: id2,
         nome,
-        azione: invito,
+        metrica,
+        azione: vai.replace("{tappa}", tappa),
         totale: totale2,
-        fatto,
+        fatto: Math.min(totale2, eventi[+settimana].get(tipo) ?? 0),
         xp: settimana ? XP_AWARDS2.settimana : XP_AWARDS2.breve,
         scadenza: settimana ? "settimana" : "oggi",
-        riscosso: !!compiuto.get(u, id2),
-        alternativa: alt
+        riscosso: !!compiuto.get(u, id2)
       };
     });
     const fatte = new Set(pratiche.all(u).map((v) => String(v.prova)));
     const riscosse = new Set(premi.all(u).map((v) => String(v.chiave)));
-    const punti = new Set(timbri.all(u).map((v) => String(v.luogo)));
-    const livello = levelFromXp2(leggiXP(u));
-    const vedute2 = CITTÀ.flatMap(({ id: id2, name }) => {
-      const tappa = JOURNEY_STOPS2.find((t2) => t2.id === id2);
-      if (tappa.levelStart > livello) return [];
-      const centro3 = punti.has(id2 + ":piazza"), lato2 = punti.has(id2 + ":angolo");
-      const [titolo2, secondo2] = vedute[id2] ?? [
-        "il panorama principale",
-        "un punto a scelta"
-      ];
-      const a = id2 === "taranto" ? "la prua" : "«" + titolo2 + "»";
-      const b2 = id2 === "taranto" ? "uno dei divani laterali" : "«" + secondo2 + "» o un altro punto di Luoghi";
-      return [
-        {
-          id: "r9/visita/" + id2,
-          nome: name + " · Due vedute",
-          azione: "journey/" + id2,
-          scadenza: "città",
-          fatto: Number(centro3) + Number(lato2),
-          totale: 2,
-          indicazioni: centro3 && lato2 ? "Entrambi i punti raggiunti." : "Raggiungi " + [...!centro3 ? [a] : [], ...!lato2 ? [b2] : []].join(" e ") + ".",
-          riscosso: false,
-          xp: XP_AWARDS2.scoperta
-        }
-      ];
-    });
-    const extra = [...vedute2.reverse(), ...laboratorio(fatte)];
+    const punti = /* @__PURE__ */ new Map();
+    for (const v of timbri.all(u)) {
+      const citta = String(v.luogo).split(":")[0];
+      punti.set(citta, (punti.get(citta) ?? 0) + 1);
+    }
+    const livello = levelFromXp2(alloraXP);
+    const vedute = CITTÀ.filter((c2) => c2.levelStart <= livello).map(({ id: id2, name }) => ({
+      id: "r9/visita/" + id2,
+      nome: name + " · Esplora due punti della sala",
+      metrica: "luogo",
+      luogo: id2,
+      azione: "journey/" + id2 + "/luoghi",
+      scadenza: "città",
+      fatto: Math.min(2, punti.get(id2) ?? 0),
+      totale: 2,
+      riscosso: false,
+      xp: XP_AWARDS2.scoperta
+    }));
+    const extra = [...vedute.reverse(), ...laboratorio(fatte)];
     for (const m of extra) m.riscosso = riscosse.has(m.id);
     return [...cicliche, ...extra];
   }
@@ -7008,10 +7061,10 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
     if (assegna(u, chiave, t, XP_AWARDS2.handPlayed, arena) && arena === tappa)
       attesta(u, "mano", arena, t);
   }
-  function condivisa(u, area, sala2, mano) {
+  function condivisa(u, area, sala2, mano2) {
     const luogo = area === "nexus" ? "lounge-bar" : area === "zeta" ? "arena-z" : area;
-    if (!sala2 || !mano || !tappe3.has(luogo)) return;
-    cassa.transazione(() => accreditaMano(u, luogo, "lounge/" + sala2 + "/" + mano, ora()));
+    if (!sala2 || !mano2 || !tappe3.has(luogo)) return;
+    cassa.transazione(() => accreditaMano(u, luogo, "lounge/" + sala2 + "/" + mano2, ora()));
   }
   function opera(u, permanente, cmd) {
     const t = ora(), { oggi } = calendario(t);
@@ -7070,7 +7123,7 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
               throw Error();
             if (cmd.evento === "luogo") {
               const c = calendario(t);
-              if (!CITTÀ.some((t2) => t2.id === cmd.luogo) || !(cmd.ref === "piazza" || cmd.ref === "angolo"))
+              if (!CITTÀ.some((t2) => t2.id === cmd.luogo) || !/^(?:piazza|angolo|posto-\d{1,2})$/.test(cmd.ref ?? ""))
                 throw Error("Punto sconosciuto");
               const luogo = cmd.luogo + ":" + cmd.ref;
               if (JOURNEY_STOPS2.find((q) => q.id === cmd.luogo).levelStart <= levelFromXp2(leggiXP(u)))
@@ -7084,7 +7137,8 @@ function creaScheda(db, cassa, shop, ora = Date.now) {
               break;
             }
             if (cmd.evento === "ballo" && !Object.hasOwn(shop.posti(u), "ballo")) throw Error();
-            attesta(u, cmd.evento, cmd.luogo, t);
+            const aperto = cmd.evento !== "trofeo" || missioni(u, t).some((m) => m.metrica === "trofeo" && m.fatto < m.totale);
+            attesta(u, aperto ? cmd.evento : "foto", cmd.luogo, t);
             break;
           }
           default:
@@ -7172,6 +7226,9 @@ function richiesta(url, corpo) {
       return { tipo: "vault" };
     case "/permesso/pronostici":
       return { tipo: "pronostici", dati: v };
+    case "/permesso/sala":
+      if (v !== null) throw Error();
+      return { tipo: "sala" };
     case "/permesso/gioco":
       return { tipo: "gioco", dati: v };
     case "/permesso/estratto":
@@ -7272,6 +7329,9 @@ function collaudo(origini, volume, simulazioni = false, conferma, fonte2, senzaF
       const ctx = await utente(token).catch(() => null);
       if (!ctx) return fine(401);
       switch (t.tipo) {
+        // Il maxischermo della Virtual Arena: nessun conto viene aperto o letto.
+        case "sala":
+          return chiudi2.sportL2?.sala ? fine(200, chiudi2.sportL2.sala()) : fine(404);
         case "vault":
         case "pronostici":
         case "gioco":

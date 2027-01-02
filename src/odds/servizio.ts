@@ -1,11 +1,12 @@
 import {calendarioProva,fonteProva,garaProva,listinoProva} from './calendario-r3.js'
-import {garaPZ,fontePZ,risultatoPZ,lavagna,palinsesto,type EventoPZ} from './virtuali.js'
+import {garaPZ,fontePZ,risultatoPZ,lavagna,palinsesto,tabellone,type EventoPZ} from './virtuali.js'
 import {alternativa,listinoOA} from './alternativa.js'
 import {riserva} from './scelta.js'
 import { DatabaseSync } from 'node:sqlite'
 import {createHmac,createHash,randomBytes} from 'node:crypto'
 import {VERSIONE,stima,prezza,esito,type Gara,type Riga} from './modello.js'
 import {sincronizzatore,type Evento,type KV} from './api.js'
+import {codificato} from '../messaggi.js'
 
 type RigaPresa={evento:string;inizio:number;quota:number;mercato:string;versione:string}
 type Selezione=RigaPresa & {titolo:string;nome:string;gruppo:string;esito?:number;stato?:string}
@@ -35,7 +36,7 @@ export function calcola(post:number,righe:{quota:number;esito?:number}[]){
 }
 export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false,calendario=false,ufficiale?:Ufficiale){
  if(calendario&&(!soloCache||chiave||admin))throw Error('Calendario di test solo nel nodo isolato.')
- // Gli esiti del calendario di collaudo si ricavano dal codice: mai con le Z-Coins vere.
+ // Gli esiti del calendario di collaudo si ricavano dal codice: mai con le Z Coins vere.
  if(calendario&&ufficiale)throw Error('Il calendario di collaudo non può usare il portafoglio.')
  const importi=ufficiale?.importi??[2,4,6]
  db.exec(`CREATE TABLE IF NOT EXISTS pz4_dati(k TEXT PRIMARY KEY,d TEXT NOT NULL) STRICT;
@@ -85,7 +86,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   }
   const s=saldo.get(costo,ritorno,u,costo,Number.MAX_SAFE_INTEGER-ritorno)
   if(!s)throw Error('Saldo insufficiente.')
-  libro.run(u,'pz4/'+key,'pronostici',adesso,costo,ritorno,s.saldo,'PZ Odds · Z-Coins di prova')
+  libro.run(u,'pz4/'+key,'pronostici',adesso,costo,ritorno,s.saldo,'PZ Odds · Z Coins di prova')
  }
  function eventi():Evento[]{return k.get('eventi')??[]}
  function archiviate():Evento[]{return k.get('oaGare')??[]}
@@ -197,7 +198,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   }
   if(soloCache)base.fonte=ufficiale?"Partite reali non ancora collegate":"Collaudo · solo archivio. Aggiornamenti e pronostici esterni in pausa."
   if(calendario){base.fonte=fonteProva+' · fonti esterne sospese';base.ultimo=t;base.anni=undefined}
-  if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',disponibili:[]}
+  if(d?.pz!==1)return {...base,simulato:false,statoFonte:'senza-quote',errore:'Ricarica la preview per aprire il PZ Odds Engine.',codice:'ODDS_RICARICA',disponibili:[]}
   if(azione==='diagnostica'){
    if(!base.amministratore)throw Error('Accesso riservato')
    return {...base,diagnostica:{alternativa:k.get('oa'),piano:k.get('piano'),consumo:k.get('budget'),stato,leghe:k.get('leghe'),archivio:arch?.report,
@@ -213,7 +214,9 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   if(azione==='calcola'||azione==='conferma'){
    try{risposta=ufficiale&&azione==='conferma'?await ufficiale.conto.esegui(u,()=>ordine(u,d,tempo())):ordine(u,d,t)}catch(e){
     const msg=e instanceof Error?e.message:''
-    risposta={errore:/^(Evento|Ritorno|Saldo|Codice|Seleziona|Pausa|Coefficiente|Rivedi)/.test(msg)?msg:'Operazione non confermata.'}
+    // Il codice è ciò che il client traduce. Una frase senza codice è un guasto interno e non esce.
+    const codice=codificato(msg).codice
+    risposta=codice?{errore:msg,codice}:{errore:'Operazione non confermata.',codice:'ODDS_NON_CONFERMATA'}
    }
    if(azione==='conferma')await salva()
    base.saldo=cassa.leggi(u)
@@ -250,15 +253,18 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
  async function ciclo(){
    try{if(!soloCache){await aut();await oa(tempo(),riservata())}}finally{if(aggiornaSchede())await salva()}
  }
- return {consulta,ciclo,k,aggiornaSchede}
+ // Solo lettura: nessun conto aperto, nessuna schedina liquidata da chi guarda.
+ const sala=()=>{const t=tempo();return tabellone(virtuali(t).eventi,t)}
+ return {consulta,sala,ciclo,k,aggiornaSchede}
 }
-export function collega(sport:{consulta:unknown;aggiorna:()=>Promise<void>},cassa:Cassa,volume:{file:string;chiave:string},salva:()=>Promise<void>,soloCache=false){
+export function collega(sport:{consulta:unknown;sala?:unknown;aggiorna:()=>Promise<void>},cassa:Cassa,volume:{file:string;chiave:string},salva:()=>Promise<void>,soloCache=false){
  const id=process.env.PZ_ADMIN_USER_ID?.toLowerCase()
  const admin=id&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)?createHmac('sha256',volume.chiave).update('pz7/persona/'+id).digest('hex').slice(0,32).replace(/^(........)(....)(....)(....)(.*)$/,'$1-$2-$3-$4-$5'):''
  const db=new DatabaseSync(volume.file)
  const s=servizio(db,cassa,salva,admin,process.env.API_FOOTBALL_KEY?.trim()??'',Date.now,soloCache)
  const precedente=sport.aggiorna.bind(sport)
  sport.consulta=s.consulta
+ sport.sala=s.sala
  let inCorso:Promise<void>|undefined
  sport.aggiorna=()=>inCorso??=Promise.all([soloCache?undefined:precedente(),s.ciclo()]).then(()=>{}).finally(()=>{inCorso=undefined})
  return async()=>{await inCorso?.catch(()=>{});db.close()}

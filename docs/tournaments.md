@@ -1,6 +1,6 @@
 # Tornei Hold'em single-table
 
-2–6 umani, iscrizione 2.000 Z-Coins, stack 1.500 fiche senza valore monetario.
+2–6 umani, iscrizione 2.000 Z Coins, stack 1.500 fiche senza valore monetario.
 Avvio 30 secondi dopo il secondo iscritto oppure a sei iscritti. Livelli ogni
 2 minuti, applicati alla mano successiva. Il vincitore riceve il 100% delle
 iscrizioni, senza rake. Configurazione: `src/game/tournament-config.ts`.
@@ -45,4 +45,4 @@ e non addebita iscrizioni. Push Git non applica automaticamente le migrazioni.
 ## Formato gratuito multi-tavolo
 
 Per il nuovo formato separato vedere [multiplayer-tournaments.md](multiplayer-tournaments.md).
-Le regole e il recupero descritti sopra riguardano il torneo classico in Z-Coins.
+Le regole e il recupero descritti sopra riguardano il torneo classico in Z Coins.

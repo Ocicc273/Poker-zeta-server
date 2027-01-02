@@ -29,8 +29,8 @@ test('Club: un rifiuto definitivo non viene ritentato né conferma chips non sal
   process.env.CLUB_PHASE3_ENABLED='true';
   const manager=await import('../game/club-room-manager.js');
   const {clubStore,ClubStoreError}=await import('../wallet/club-session.js');
-  const original={...clubStore}, originalMission=manager.clubEffects.recordMissionEvent;
-  manager.clubEffects.recordMissionEvent=async()=>0;
+  const original={...clubStore}, originalMission=manager.clubEffects.fatto;
+  manager.clubEffects.fatto=async()=>{};
   const host=randomUUID(),club=randomUUID(),requestId=randomUUID();
   let saved:ClubCheckpoint|undefined, commits=0, rejectCommit=true;
   let displayed=0;
@@ -51,28 +51,28 @@ test('Club: un rifiuto definitivo non viene ritentato né conferma chips non sal
   try{
     const code=await manager.createClubRoom(host,host,'Mario',{clubId:club,requestId:randomUUID(),
       tableName:'Rifiuto definitivo',maxSeats:2,rakePercent:0,smallBlind:0.5,bigBlind:1,
-      initialStacks:{[host]:500}});
-    assert.equal(displayed,500);
+      initialStacks:{[host]:200}});
+    assert.equal(displayed,200);
     await assert.rejects(()=>manager.reloadClub(host,code,host,50,requestId),/Permesso admin/);
     assert.equal(commits,1);
     assert.equal(saved!.seats[0].reloadUnits,0);
-    assert.equal(displayed,500);
+    assert.equal(displayed,200);
     assert.equal(manager.clubRoomByCode(code)!.checkpointPending(),true);
-    await assert.rejects(()=>manager.currentClubStacks(host,code),/Salvataggio/);
-    await assert.rejects(()=>manager.reloadClub(host,code,host,50,requestId),/sospeso/);
+    await assert.rejects(()=>manager.currentClubStacks(host,code),(e:any)=>e.code==='SALVATAGGIO_IN_CORSO');
+    await assert.rejects(()=>manager.reloadClub(host,code,host,50,requestId),(e:any)=>e.code==='TAVOLO_SOSPESO');
     assert.equal(commits,1);
     await manager.stopClubRooms();
     await manager.recoverClubRooms();
-    assert.equal(manager.clubRoomByCode(code)!.accountingStacks()[0].stack,50000);
+    assert.equal(manager.clubRoomByCode(code)!.accountingStacks()[0].stack,20000);
     rejectCommit=false;
     await manager.reloadClub(host,code,host,50,requestId);
     assert.equal(saved!.seats[0].reloadUnits,5000);
     await manager.closeClub(host,code);
-    assert.equal(saved!.seats[0].finalUnits,55000);
+    assert.equal(saved!.seats[0].finalUnits,25000);
   }finally{
     await manager.stopClubRooms();
     Object.assign(clubStore,original);
-    manager.clubEffects.recordMissionEvent=originalMission;
+    manager.clubEffects.fatto=originalMission;
   }
 });
 test('Club: quattro stack, ricariche additive e risultato netto', () => {
@@ -137,9 +137,9 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
   process.env.MATCH_SERVER_SECRET='test-only-not-a-production-secret';
   process.env.CLUB_PHASE3_ENABLED='true';
   const manager=await import('../game/club-room-manager.js');
-  const originalMissionRecorder=manager.clubEffects.recordMissionEvent;
+  const originalMissionRecorder=manager.clubEffects.fatto;
   let missionCount=0;
-  manager.clubEffects.recordMissionEvent=async()=>{missionCount++;return 0;};
+  manager.clubEffects.fatto=async()=>{missionCount++;};
   const { clubStore }=await import('../wallet/club-session.js');
   const { ActionType }=await import('../engine/index.js');
   const { ServerEvent }=await import('../game/protocol.js');
@@ -179,28 +179,32 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
   } as any);
   try {
     const requestId=randomUUID();
-    const request={ clubId:club,tableName:'Tavolo test',gameMode:'holdem',requestId,stakeLevel:1,
-      maxSeats:8,rakePercent:0,startingStack:1000,smallBlind:0.25,bigBlind:0.5,
-      initialStacks:{[host]:500,[luca]:1500,[anna]:3000,[paolo]:750} };
+    const request={ clubId:club,tableName:'Tavolo test',gameMode:'holdem',requestId,
+      maxSeats:8,rakePercent:0,smallBlind:0.25,bigBlind:0.5,
+      initialStacks:{[host]:50,[luca]:150,[anna]:300,[paolo]:75} };
     await assert.rejects(()=>manager.createClubRoom(host,host,'Mario',{...request,maxSeats:9}));
     const code=await manager.createClubRoom(host,host,'Mario',request);
     assert.equal(await manager.createClubRoom(host,host,'Mario',request),code);
     for(const [id,name] of [[luca,'Luca'],[anna,'Anna'],[paolo,'Paolo']])
       await manager.joinClubRoom(id,code,id,name);
-    assert.deepEqual(saved!.seats.map(s=>s.currentUnits),[50000,150000,300000,75000]);
+    assert.deepEqual(saved!.seats.map(s=>s.currentUnits),[5000,15000,30000,7500]);
     assert.equal(views.get(host).blinds.smallBlind,0.25);
     assert.equal(views.get(host).blinds.bigBlind,0.5);
     const reloadId=randomUUID();
-    await manager.reloadClub(host,code,luca,125.25,reloadId);
+    await manager.reloadClub(host,code,luca,125,reloadId);
     const afterReload=writes;
-    await manager.reloadClub(host,code,luca,125.25,reloadId);
+    await manager.reloadClub(host,code,luca,125,reloadId);
     assert.equal(writes,afterReload);
-    assert.equal(saved!.seats.find(s=>s.userId===luca)!.reloadUnits,12525);
+    assert.equal(saved!.seats.find(s=>s.userId===luca)!.reloadUnits,12500);
     await assert.rejects(()=>manager.reloadClub(host,code,luca,126,reloadId));
     await assert.rejects(()=>manager.reloadClub(luca,code,luca,9999,randomUUID()));
     loseResponse=true;
-    await manager.reloadClub(host,code,luca,25.5,randomUUID());
-    assert.equal(saved!.seats.find(s=>s.userId===luca)!.reloadUnits,15075);
+    await manager.reloadClub(host,code,luca,25,randomUUID());
+    // Lo stack è arrivato a 300: nessuna ricarica può superarlo, neanche minima.
+    await assert.rejects(()=>manager.reloadClub(host,code,luca,20,randomUUID()),(e:any)=>e.code==='RICARICA_OLTRE_IL_TETTO');
+    for(const fuori of [19,301,25.5,-20,'1e2',NaN,null])
+      await assert.rejects(()=>manager.reloadClub(host,code,luca,fuori,randomUUID()),(e:any)=>e.code==='ACCREDITO_FUORI_SCALA');
+    assert.equal(saved!.seats.find(s=>s.userId===luca)!.reloadUnits,15000);
     const oldId=saved!.seats.find(s=>s.userId===anna)!.id;
     manager.detachClubSocket(anna,anna);
     await manager.joinClubRoom('anna-reconnected',code,anna,'Anna');
@@ -209,7 +213,6 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
     await manager.startClub(host);
     await new Promise(r=>setTimeout(r,1650));
     assert.equal(manager.clubRoomByCode(code)!.handInProgress(),true);
-    await assert.rejects(()=>manager.reloadClub(host,code,luca,100,randomUUID()));
     await assert.rejects(()=>manager.closeClub(host,code));
     let guard=0;
     while(manager.clubRoomByCode(code)!.handInProgress() && guard++<6){
@@ -225,17 +228,17 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
     assert(saved!.seats.some(s=>s.currentUnits>s.initialUnits+s.reloadUnits));
     assert(saved!.seats.some(s=>s.currentUnits<s.initialUnits+s.reloadUnits));
     const beforeLeave=saved!.seats.find(s=>s.userId===anna)!.currentUnits;
-    assert.equal(await manager.leaveClub(anna),true);
+    assert.equal(await manager.leaveClub(anna),'uscito');
     assert.equal(await manager.leaveClub(anna),false);
     assert.equal(saved!.seats.find(s=>s.userId===anna)!.finalUnits,beforeLeave);
-    await assert.rejects(()=>manager.joinClubRoom('anna-without-approval',code,anna,'Anna'),/autorizzato/);
-    await assert.rejects(()=>manager.assignClub(luca,code,anna,750,randomUUID()),/Permesso/);
-    await manager.assignClub(host,code,anna,750,randomUUID());
+    await assert.rejects(()=>manager.joinClubRoom('anna-without-approval',code,anna,'Anna'),(e:any)=>e.code==='ACCREDITO_ASSENTE');
+    await assert.rejects(()=>manager.assignClub(luca,code,anna,75,randomUUID()),(e:any)=>e.code==='GESTORE_RICHIESTO');
+    await manager.assignClub(host,code,anna,75,randomUUID());
     await manager.joinClubRoom('anna-new-authorized-session',code,anna,'Anna');
     const visits=saved!.seats.filter(s=>s.userId===anna);
     assert.equal(visits.length,2);
     assert.equal(visits[0].finalUnits,beforeLeave);
-    assert.equal(visits[1].initialUnits,75000);
+    assert.equal(visits[1].initialUnits,7500);
     assert.equal(saved!.allocations[anna],undefined);
     await manager.startClub(host);
     await new Promise(r=>setTimeout(r,6050));
@@ -247,8 +250,8 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
     assert.deepEqual(saved!.seats.map(s=>[s.id,s.currentUnits,s.finalUnits]),
       beforeCrash!.seats.map(s=>[s.id,s.currentUnits,s.finalUnits]));
     await manager.joinClubRoom('luca-after-crash',code,luca,'Luca');
-    await manager.reloadClub(host,code,luca,125.25,reloadId);
-    assert.equal(saved!.seats.find(s=>s.userId===luca)!.reloadUnits,15075);
+    await manager.reloadClub(host,code,luca,125,reloadId);
+    assert.equal(saved!.seats.find(s=>s.userId===luca)!.reloadUnits,15000);
     await manager.closeClub(host,code);
     assert(saved!.closed);
     assert(saved!.seats.every(s=>s.finalUnits!==null));
@@ -259,6 +262,6 @@ test('Club: server autoritativo, duplicati, reconnect, crash e chiusura automati
   } finally {
     await manager.stopClubRooms();
     Object.assign(clubStore,originals);
-    manager.clubEffects.recordMissionEvent=originalMissionRecorder;
+    manager.clubEffects.fatto=originalMissionRecorder;
   }
 });

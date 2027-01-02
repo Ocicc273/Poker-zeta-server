@@ -122,6 +122,21 @@ export function garaPZ(id:string,t:number,seed:string):EventoPZ|undefined{
  e.verificato=fine
  return e
 }
+// Ciò che il maxischermo mostra a chiunque sia nella sala: la gara in corso,
+// l'ultima conclusa e le prossime partenze. Niente quote, conti o schedine,
+// e delle gare future soltanto orario e partecipanti.
+export type EventoSala=Pick<EventoPZ,'id'|'tipo'|'casa'|'ospite'|'inizio'|'stato'|'corridori'|'diretta'|'ordine'|'reti'>&{gol?:{a:number;b:number}}
+export function tabellone(eventi:EventoPZ[],t:number){
+ const riga=({id,tipo,casa,ospite,inizio,stato,corridori,diretta,ordine,reti,gol}:EventoPZ):EventoSala=>({
+  id,tipo,casa,ospite,inizio,stato,...(corridori&&{corridori}),
+  ...(stato==='In corso'&&{diretta}),
+  ...(stato==='Terminato'&&{...(ordine&&{ordine}),...(gol&&{reti,gol:{a:gol.a,b:gol.b}})}),
+ })
+ const inFila=[...eventi].sort((a,b)=>a.inizio-b.inizio)
+ const chiuse=inFila.filter(e=>e.stato==='Terminato'),corse=inFila.filter(e=>e.stato==='In corso')
+ const attese=inFila.filter(e=>e.stato==='Programmato'&&e.inizio>t)
+ return {ora:t,eventi:[...chiuse.slice(-1),...corse,...attese.slice(0,5)].map(riga)}
+}
 export function palinsesto(t:number,seed:string){
  const turno=Math.floor(t/periodo),eventi:EventoPZ[]=[]
  for(let n=turno-29;n<=turno+4;n++)for(let d=0;d<3;d++){

@@ -54,12 +54,19 @@ export interface JoinTablePayload {
    * tavolo di Texas Hold'em.
    */
   variant?: 'holdem' | 'omaha';
+  /**
+   * Arena scelta nel Journey. Il server verifica che sia aperta a chi
+   * chiede. Assente nei client vecchi, che usano la tappa attuale.
+   */
+  arena?: string;
 }
 
 export interface JoinTwisterPayload {
   accessId?: string;
   /** Scegliere uno dei livelli ammessi. */
   buyIn: number;
+  /** Come nel cash: arena scelta, verificata dal server. */
+  arena?: string;
 }
 export interface ActionPayload {
   requestId?: string;
@@ -74,6 +81,9 @@ export interface ActionLogEntry {
   playerId: PlayerId;
   text: string;
   street: Street;
+  /** Tipo e importo permettono al client di scrivere la riga nella lingua scelta. */
+  type?: ActionType;
+  amount?: number;
 }
 
 
@@ -184,15 +194,46 @@ export interface TableView {
     phase: 'lobby' | 'playing';
     connectedPlayerIds: readonly PlayerId[];
     revision: number;
+    /** Regole del tavolo Amici. Assenti nei server precedenti. */
+    clubId?: string;
+    tableName?: string;
+    /** 'poker-lounge' oppure l'arena scelta da chi ospita. Vale solo per questo tavolo. */
+    arena?: string;
+    hands?: number;
+    turnSeconds?: number;
+    rakePercent?: number;
+    stackRange?: { min: number; max: number };
+    raise?: {
+      /** Zero: bui fissi. */
+      every: number;
+      /** Mani ancora da distribuire ai bui attuali: zero, dalla prossima. */
+      next: { smallBlind: number; bigBlind: number; tra: number } | null;
+      last: { smallBlind: number; bigBlind: number };
+    };
+    reserve?: {
+      seconds: number;
+      every: number;
+      /** Chi è di turno sta consumando la riserva. */
+      active: boolean;
+      left: Readonly<Record<PlayerId, number>>;
+    } | null;
+    /** Uscite prenotate: il posto si libera a fine mano. */
+    leaving?: readonly PlayerId[];
   };
 }
 
 export interface ServerErrorPayload {
   message: string;
+  /** Codice stabile, da tradurre. Assente nei server precedenti. */
+  codice?: string;
+  /** Valori da inserire nel testo tradotto. */
+  parametri?: Record<string, string | number>;
 }
 
 export interface TableClosedPayload {
   reason: string;
+  /** Codice stabile, da tradurre. Assente nei server precedenti. */
+  codice?: string;
 }
 
 /**
@@ -206,6 +247,8 @@ export interface TableClosedPayload {
 export interface RestartFundPayload {
   granted: number;
   message: string;
+  codice?: string;
+  parametri?: Record<string, string | number>;
 }
 
 /* ── Messaggi dei tavoli privati ─────────────────────────── */
@@ -219,15 +262,19 @@ export interface CreatePrivateTablePayload {
   gameMode?: 'holdem';
   /** Identifica una richiesta di creazione anche dopo refresh. */
   requestId?: string;
-  /** Numero del livello di stake: decide i bui, non lo stack. */
-  stakeLevel: number;
   maxSeats: number;
-  /** Da 0 a 6. Oltre, il server taglia. */
+  /** Da 0 a 6 a passi interi. Fuori scala il server rifiuta. */
   rakePercent: number;
-  /** Fiche date a ciascuno. Non escono da nessun wallet. */
-  startingStack: number;
-  /** Se true, la prima mano parte solo quando l'host preme Gioca. */
-  manualStart?: boolean;
+  /** Sala scelta: 'poker-lounge' oppure un'arena sbloccata da chi ospita. */
+  arena?: string;
+  turnSeconds?: number;
+  reserveSeconds?: number;
+  reserveEvery?: number;
+  /** Mani fra un livello di bui e il successivo. Zero: bui fissi. */
+  raiseEvery?: number;
+  /** Accrediti ammessi a questo tavolo, fra 20 e 300 fiches. */
+  minStack?: number;
+  maxStack?: number;
 }
 
 export interface JoinPrivateTablePayload {

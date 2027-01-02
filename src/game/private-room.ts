@@ -46,7 +46,7 @@ import { chargeRake, rakeableTotal } from './rake.js';
 
 import type { ActionLogEntry, PlayerView, TableView } from './protocol.js';
 
-/** Tempo concesso per agire. Uguale ai tavoli contro bot. */
+/** Tempo concesso per agire se il tavolo non ne sceglie uno. */
 const TURN_MS = 25_000;
 
 /**
@@ -76,6 +76,15 @@ export interface PrivateRoomOptions {
   /** Solo Club: bui in unità intere da 0,01 chip e coda dei timer. */
   clubBlinds?: TableConfig['blinds'];
   dispatch?: (operation: () => void) => void;
+  /** Secondi per agire, riserva personale e mani dopo cui torna piena. */
+  tempi?: { turno: number; riserva: number; ripristino: number };
+  /**
+   * Bui incrementali. Il livello discende dalle mani concluse e si
+   * applica all'inizio della mano successiva; l'ultimo è il limite.
+   */
+  progressione?: { livelli: readonly { smallBlind: number; bigBlind: number }[]; inizio: number; ogni: number };
+  /** Mani già concluse, per riprendere livello e riserva dopo un riavvio. */
+  mani?: number;
   /** Il codice del tavolo fa da identificativo. */
   code: string;
   /** Chi ha creato il tavolo: decide ricariche e impostazioni. */
@@ -92,18 +101,18 @@ export interface PrivateRoomOptions {
   /** Invia la vista a un singolo giocatore. */
   sendState: (playerId: PlayerId, view: TableView) => void;
   /** Comunica un errore a un singolo giocatore. */
-  sendError: (playerId: PlayerId, message: string) => void;
+  sendError: (playerId: PlayerId, message: string, code?: string) => void;
   /** Avvisa che il tavolo si è svuotato e va chiuso. */
   onEmpty?: () => void;
   /** Esito di una mano, per far avanzare le missioni. */
-  onHandComplete?: (playerId: PlayerId, esito: { won: boolean }) => void;
+  onHandComplete?: (playerId: PlayerId, esito: { won: boolean; mano: number }) => void;
 }
 
 export class PrivateRoom {
   readonly code: string;
 
   private readonly hostId: PlayerId;
-  private readonly config: TableConfig;
+  private config: TableConfig;
   private readonly maxSeats: number;
   private readonly rakePercent: number;
   private readonly startingStack: number;
@@ -115,6 +124,9 @@ export class PrivateRoom {
   private readonly sendError: PrivateRoomOptions['sendError'];
   private readonly onEmpty?: () => void;
   private readonly onHandComplete?: PrivateRoomOptions['onHandComplete'];
+  /** Chi ha deciso in questa mano e chi ha lasciato decidere al tempo. */
+  private readonly agito = new Set<PlayerId>();
+  private readonly scaduti = new Set<PlayerId>();
 
   private state: HandState | null = null;
   private log: ActionLogEntry[] = [];
@@ -127,16 +139,30 @@ export class PrivateRoom {
   private turnOwner: PlayerId | null = null;
   private nextHandTimer: ReturnType<typeof setTimeout> | null = null;
   private nextHandDeadline: number | null = null;
-  private heldTurn: { owner: PlayerId | null; deadline: number | null } | null = null;
+  private heldTurn: { mossa: number; owner: PlayerId | null; deadline: number | null; riserva: boolean } | null = null;
   private heldNextDeadline: number | null = null;
 
   private closed = false;
   private rakeCollected = 0;
   private startRequested = false;
-  private revision = 0;
+  // Parte dall'orologio: dopo un riavvio i client riconoscono come nuove le viste del tavolo ripreso.
+  private revision = Date.now();
   private checkpointHeld = false;
   private readonly dispatch?: (operation: () => void) => void;
   private readonly chipScale: number;
+
+  private readonly turnMs: number;
+  private readonly riservaMs: number;
+  private readonly ripristino: number;
+  private readonly progressione?: PrivateRoomOptions['progressione'];
+  private mani: number;
+  /** Cambia a ogni azione accettata: due turni di fila dello stesso giocatore restano due turni. */
+  private mossa = 0;
+  private turnMossa = -1;
+  private inRiserva = false;
+  private readonly riserve = new Map<PlayerId, number>();
+  /** Chi ha chiesto di uscire a mano aperta: non fa aspettare gli altri. */
+  private readonly uscenti = new Set<PlayerId>();
 
   constructor(options: PrivateRoomOptions) {
     this.code = options.code;
@@ -158,6 +184,12 @@ export class PrivateRoom {
     if (options.clubBlinds) this.config.blinds = { ...options.clubBlinds };
     this.dispatch = options.dispatch;
     this.chipScale = options.clubBlinds ? 100 : 1;
+    this.turnMs = options.tempi ? options.tempi.turno * 1000 : TURN_MS;
+    this.riservaMs = (options.tempi?.riserva ?? 0) * 1000;
+    this.ripristino = options.tempi?.ripristino ?? 0;
+    this.progressione = options.progressione;
+    this.mani = options.mani ?? 0;
+    this.config = { ...this.config, blinds: this.buiAttuali() };
 
     this.sendState = options.sendState;
     this.sendError = options.sendError;
@@ -187,8 +219,11 @@ export class PrivateRoom {
 
     if (this.seduti.has(playerId)) {
       // Rientro dopo una disconnessione: il posto è ancora suo.
+      // Chi era assente ha saltato la distribuzione: il ritorno può
+      // essere proprio quello che mancava per la mano successiva.
       this.connected.add(playerId);
       this.broadcast();
+      this.forseAvviaMano();
       return true;
     }
 
@@ -227,6 +262,19 @@ export class PrivateRoom {
     return true;
   }
 
+  /**
+   * Uscita prenotata: il posto si libera a fine mano. Ai turni che
+   * restano risponde subito il server, con check o fold.
+   */
+  prenotaUscita(playerId: PlayerId, esce = true): void {
+    if (!this.seduti.has(playerId) || this.uscenti.has(playerId) === esce) return;
+    if (esce) this.uscenti.add(playerId);
+    else this.uscenti.delete(playerId);
+    if (this.turnOwner === playerId) this.clearTurnTimer();
+    this.revision += 1;
+    this.broadcast();
+  }
+
   /** Alza un giocatore dal tavolo. */
   alzati(playerId: PlayerId): boolean {
     if (!this.seduti.has(playerId)) return false;
@@ -235,12 +283,15 @@ export class PrivateRoom {
       this.sendError(
         playerId,
         'Aspetta la fine della mano prima di lasciare il tavolo privato.',
+        'MANO_IN_CORSO',
       );
       return false;
     }
 
     this.seduti.delete(playerId);
     this.connected.delete(playerId);
+    this.uscenti.delete(playerId);
+    this.riserve.delete(playerId);
     this.revision += 1;
 
     if (this.seduti.size === 0) {
@@ -303,7 +354,7 @@ export class PrivateRoom {
   /** Blocca timer e trasmissioni fino al salvataggio contabile. */
   holdCheckpoint(): void {
     if (!this.checkpointHeld) {
-      this.heldTurn = { owner: this.turnOwner, deadline: this.turnDeadline };
+      this.heldTurn = { mossa: this.turnMossa, owner: this.turnOwner, deadline: this.turnDeadline, riserva: this.inRiserva };
       this.heldNextDeadline = this.nextHandDeadline;
     }
     this.checkpointHeld = true;
@@ -323,6 +374,55 @@ export class PrivateRoom {
     return this.state !== null && !isHandComplete(this.state);
   }
   checkpointPending(): boolean { return this.checkpointHeld; }
+  maniConcluse(): number { return this.mani; }
+  eCollegato(playerId: PlayerId): boolean { return this.connected.has(playerId); }
+  inLobby(): boolean { return this.state === null && !this.startRequested; }
+
+  /* ── Bui ───────────────────────────────────────────────── */
+
+  private livello(): number {
+    const p = this.progressione;
+    if (!p) return -1;
+    return Math.min(p.livelli.length - 1, p.inizio + (p.ogni > 0 ? Math.floor(this.mani / p.ogni) : 0));
+  }
+
+  /** Bui della prossima mano da distribuire. */
+  private buiAttuali(): TableConfig['blinds'] {
+    const l = this.progressione?.livelli[this.livello()];
+    return l ? { ...this.config.blinds, smallBlind: l.smallBlind, bigBlind: l.bigBlind } : this.config.blinds;
+  }
+
+  /**
+   * Il prossimo cambio, oppure null se i bui sono fissi o al limite.
+   * `tra` conta le mani ancora da distribuire ai bui attuali: zero
+   * significa dalla prossima.
+   */
+  private prossimiBui(): { smallBlind: number; bigBlind: number; tra: number } | null {
+    const p = this.progressione;
+    if (!p || p.ogni <= 0) return null;
+    const ora = this.livello();
+    const attuale = p.livelli[ora]!;
+    if (!this.handInProgress() && attuale.bigBlind !== this.config.blinds.bigBlind)
+      return { smallBlind: attuale.smallBlind, bigBlind: attuale.bigBlind, tra: 0 };
+    const dopo = p.livelli[ora + 1];
+    if (!dopo) return null;
+    return { smallBlind: dopo.smallBlind, bigBlind: dopo.bigBlind,
+      tra: p.ogni - (this.mani % p.ogni) - (this.handInProgress() ? 1 : 0) };
+  }
+
+  bui() { return { attuali: this.state ? this.config.blinds : this.buiAttuali(), prossimi: this.prossimiBui() }; }
+  riepilogo(): { playerId: PlayerId; name: string; collegato: boolean }[] {
+    return [...this.seduti.values()].sort((a, b) => a.seat - b.seat)
+      .map(s => ({ playerId: s.playerId, name: s.name, collegato: this.connected.has(s.playerId) }));
+  }
+
+  /** Riserva rimasta a un giocatore, compresa quella che sta usando. */
+  private riservaDi(playerId: PlayerId): number {
+    if (this.uscenti.has(playerId)) return 0;
+    if (this.inRiserva && this.turnOwner === playerId && this.turnDeadline !== null)
+      return Math.max(0, this.turnDeadline - Date.now());
+    return this.riserve.get(playerId) ?? this.riservaMs;
+  }
 
   /** A mano aperta le puntate tornano al proprietario se il processo cade. */
   accountingStacks(): { playerId: PlayerId; stack: number }[] {
@@ -379,8 +479,7 @@ export class PrivateRoom {
     if (this.state !== null && !isHandComplete(this.state)) return;
     if (this.nextHandTimer !== null) return;
 
-    const pronti = [...this.seduti.values()].filter((s) => s.stack > 0);
-    if (pronti.length < MIN_PLAYERS) return;
+    if (this.pronti().length < MIN_PLAYERS) return;
 
     const attesa = this.heldNextDeadline === null ? (this.state === null ? 1_500 : NEXT_HAND_MS) :
       Math.max(0, this.heldNextDeadline - Date.now());
@@ -394,11 +493,16 @@ export class PrivateRoom {
     }, attesa);
   }
 
+  /** Chi ha fiches ed è collegato. Un assente conserva posto e stack e salta la mano. */
+  private pronti(): Seduto[] {
+    return [...this.seduti.values()].filter((s) =>
+      s.stack > 0 && this.connected.has(s.playerId) && !this.uscenti.has(s.playerId));
+  }
+
   private avviaMano(): void {
     if (this.closed) return;
 
-    const partecipanti = [...this.seduti.values()]
-      .filter((s) => s.stack > 0)
+    const partecipanti = this.pronti()
       .map((s) => ({ playerId: s.playerId, seat: s.seat, stack: s.stack }))
       .sort((a, b) => a.seat - b.seat);
 
@@ -416,6 +520,10 @@ export class PrivateRoom {
       guard += 1;
     }
 
+    // Il nuovo livello e la riserva piena valgono da questa mano, mai a metà.
+    this.config = { ...this.config, blinds: this.buiAttuali() };
+    if (this.ripristino > 0 && this.mani % this.ripristino === 0) this.riserve.clear();
+
     try {
       this.state = startHand(
         `${this.code}-${Date.now()}`,
@@ -426,6 +534,7 @@ export class PrivateRoom {
       this.log = [];
       this.logId = 0;
       this.folded = new Set();
+      this.mossa += 1;
       this.revision += 1;
     } catch (error) {
       this.diffondiErrore(
@@ -447,20 +556,21 @@ export class PrivateRoom {
 
     const state = this.state;
     if (!state) {
-      this.sendError(playerId, 'Nessuna mano in corso.');
+      this.sendError(playerId, 'Nessuna mano in corso.', 'NESSUNA_MANO');
       return;
     }
     if (isHandComplete(state)) {
-      this.sendError(playerId, 'La mano è conclusa.');
+      this.sendError(playerId, 'La mano è conclusa.', 'NESSUNA_MANO');
       return;
     }
     // Il turno lo decide il server: che il client abbia mostrato o
     // meno i pulsanti non conta.
     if (state.toActPlayerId !== playerId) {
-      this.sendError(playerId, 'Non è il tuo turno.');
+      this.sendError(playerId, 'Non è il tuo turno.', 'NON_IL_TUO_TURNO');
       return;
     }
 
+    this.agito.add(playerId);
     this.applicaEDiffondi(playerId, type, amount);
   }
 
@@ -478,7 +588,7 @@ export class PrivateRoom {
     } catch (error) {
       // Azione rifiutata: lo stato resta quello di prima e il conto
       // alla rovescia continua, perché il turno non è consumato.
-      this.sendError(playerId, (error as Error).message);
+      this.sendError(playerId, (error as Error).message, 'AZIONE_RIFIUTATA');
       this.broadcast();
       return;
     }
@@ -499,9 +609,11 @@ export class PrivateRoom {
     }
 
     this.state = next;
+    this.mossa += 1;
     this.revision += 1;
 
     if (isHandComplete(next)) {
+      this.mani += 1;
       for (const p of next.players) {
         const seduto = this.seduti.get(p.playerId);
         if (seduto) seduto.stack = p.stack;
@@ -519,15 +631,20 @@ export class PrivateRoom {
   /* ── Missioni ──────────────────────────────────────────── */
 
   private registraMissioni(next: HandState): void {
+    // Una mano lasciata scadere per intero non è giocata.
+    const assenti = new Set([...this.scaduti].filter((id) => !this.agito.has(id)));
+    this.agito.clear();
+    this.scaduti.clear();
     if (!this.onHandComplete) return;
 
     for (const p of next.players) {
-      if (!this.seduti.has(p.playerId)) continue;
+      if (!this.seduti.has(p.playerId) || assenti.has(p.playerId)) continue;
 
       const vinta = next.payouts.find((x) => x.playerId === p.playerId);
       try {
         this.onHandComplete(p.playerId, {
           won: vinta !== undefined && vinta.amount > 0,
+          mano: this.mani,
         });
       } catch (error) {
         // Le missioni non devono poter far cadere una mano.
@@ -591,8 +708,13 @@ export class PrivateRoom {
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
     }
+    // Della riserva si consuma solo il tempo davvero passato.
+    if (this.inRiserva && this.turnOwner !== null)
+      this.riserve.set(this.turnOwner, this.riservaDi(this.turnOwner));
+    this.inRiserva = false;
     this.turnDeadline = null;
     this.turnOwner = null;
+    this.turnMossa = -1;
   }
 
   /**
@@ -600,7 +722,9 @@ export class PrivateRoom {
    *
    * Diversamente da Room, qui il turno passa di giocatore in
    * giocatore: quando cambia, il conto riparte. Se restasse fermo,
-   * il secondo erediterebbe il tempo consumato dal primo.
+   * il secondo erediterebbe il tempo consumato dal primo. Riparte
+   * anche se tocca di nuovo alla stessa persona, come al buio che
+   * chiude il giro e apre quello dopo in testa a testa.
    */
   private aggiornaTurnTimer(): void {
     const state = this.state;
@@ -611,17 +735,35 @@ export class PrivateRoom {
       return;
     }
 
-    if (this.turnTimer !== null && this.turnOwner === chi) return;
+    if (this.turnTimer !== null && this.turnOwner === chi && this.turnMossa === this.mossa) return;
 
     this.clearTurnTimer();
+    const fermo = this.heldTurn;
+    const ripreso = fermo !== null && fermo.owner === chi && fermo.mossa === this.mossa && fermo.deadline !== null;
     this.turnOwner = chi;
-    this.turnDeadline = this.heldTurn?.owner === chi && this.heldTurn.deadline !== null
-      ? this.heldTurn.deadline : Date.now() + TURN_MS;
+    this.turnMossa = this.mossa;
+    this.inRiserva = ripreso && fermo.riserva;
+    this.turnDeadline = this.uscenti.has(chi) ? Date.now() + 400
+      : ripreso ? fermo.deadline! : Date.now() + this.turnMs;
+    this.attendiTurno(chi);
+  }
+
+  private attendiTurno(chi: PlayerId): void {
     this.turnTimer = setTimeout(() => {
       this.turnTimer = null;
+      // Finito il tempo d'azione comincia la riserva, se ne resta.
+      // Nessuna scrittura contabile: cambiano solo gli orologi.
+      if (!this.closed && !this.inRiserva && this.riservaDi(chi) > 0) {
+        this.turnDeadline = Date.now() + this.riservaDi(chi);
+        this.inRiserva = true;
+        this.attendiTurno(chi);
+        this.revision += 1;
+        this.broadcast();
+        return;
+      }
       if (this.dispatch) this.dispatch(() => this.scadutoIlTurno(chi));
       else this.scadutoIlTurno(chi);
-    }, Math.max(0, this.turnDeadline - Date.now()));
+    }, Math.max(0, this.turnDeadline! - Date.now()));
   }
 
   /**
@@ -652,7 +794,8 @@ export class PrivateRoom {
           : available[0]!.type;
 
       this.clearTurnTimer();
-      this.sendError(atteso, 'Tempo scaduto.');
+      this.sendError(atteso, 'Tempo scaduto.', 'TEMPO_SCADUTO');
+      this.scaduti.add(atteso);
       this.applicaEDiffondi(atteso, type);
     } catch (error) {
       console.error(`Timeout fallito nel tavolo ${this.code}:`, error);
@@ -673,6 +816,8 @@ export class PrivateRoom {
       playerId,
       text: this.descrivi(playerId, type, amount),
       street,
+      type,
+      ...(amount === undefined ? {} : { amount }),
     });
   }
 
@@ -803,7 +948,8 @@ export class PrivateRoom {
       // le fiche aspetta che chi ospita lo ricarichi.
       isBusted: false,
       payouts: complete ? (state?.payouts ?? []) : [],
-      blinds: this.config.blinds,
+      // Prima della prima mano valgono quelli del livello iniziale.
+      blinds: state ? this.config.blinds : this.buiAttuali(),
       log: this.log,
       // Il conto del rake lo vede solo chi ospita: agli altri non
       // serve, e mostrarlo darebbe l'idea sbagliata che qualcuno ci
@@ -819,6 +965,17 @@ export class PrivateRoom {
         phase: this.state === null && !this.startRequested ? 'lobby' : 'playing',
         connectedPlayerIds: [...this.connected],
         revision: this.revision,
+        ...(this.progressione ? {
+          hands: this.mani,
+          leaving: [...this.uscenti],
+          turnSeconds: this.turnMs / 1000,
+          rakePercent: this.rakePercent,
+          raise: { every: this.progressione.ogni, next: this.prossimiBui(),
+            last: this.progressione.livelli.at(-1)! },
+          reserve: this.riservaMs > 0 ? { seconds: this.riservaMs / 1000, every: this.ripristino,
+            active: this.inRiserva,
+            left: Object.fromEntries([...this.seduti.keys()].map(id => [id, Math.ceil(this.riservaDi(id) / 1000)])) } : null,
+        } : {}),
       },
       // Silenzia l'avviso: mioStack serve solo a documentare che
       // qui non si va mai "busted".

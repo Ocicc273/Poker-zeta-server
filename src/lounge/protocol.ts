@@ -155,7 +155,7 @@ export type Richiesta = { richiesta: string } & (
       | Mossa
     ))
 );
-export type Ricevuta<T = void> = { ok: true; valore: T } | { ok: false; errore: string };
+export type Ricevuta<T = void> = { ok: true; valore: T } | { ok: false; errore: string; codice?: string };
 export const gesti = [
   'Saluto',
   'Applauso',

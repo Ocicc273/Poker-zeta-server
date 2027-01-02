@@ -71,7 +71,7 @@ const BLINDS: readonly { small: number; big: number }[] = [
 const SALITA_OGNI = 3;
 export const TWISTER_INIZIO = { stack: STARTING_CHIPS, sb:BLINDS[0]!.small, bb:BLINDS[0]!.big, cambio:SALITA_OGNI } as const;
 
-/** Buy-in ammessi, in Z-Coins. Scala per dieci dell'8 agosto. */
+/** Buy-in ammessi, in Z Coins. Scala per dieci dell'8 agosto. */
 export const TWISTER_BUY_INS: readonly number[] = [
   2_000, 5_000, 10_000, 25_000, 50_000, 100_000,
 ] as const;
@@ -119,20 +119,20 @@ export interface TwisterPrize {
   playerId: PlayerId;
   /** Piazzamento, 1 = vincitore. */
   place: number;
-  /** Z-Coins spettanti. Zero è legittimo. */
+  /** Z Coins spettanti. Zero è legittimo. */
   zCoins: number;
 }
 
 export interface TwisterResult {
   multiplier: number;
   buyIn: number;
-  /** Montepremi totale in Z-Coins: moltiplicatore × buy-in. */
+  /** Montepremi totale in Z Coins: moltiplicatore × buy-in. */
   pool: number;
   /** Dal primo all'ultimo. */
   ranking: readonly PlayerId[];
   prizes: readonly TwisterPrize[];
   /**
-   * Z-Coins che NON vanno a nessuno e tornano al bankroll:
+   * Z Coins che NON vanno a nessuno e tornano al bankroll:
    * i tre buy-in raccolti meno il montepremi. È il margine del
    * formato, e va restituito al pool o il bankroll si erode.
    */
@@ -165,6 +165,8 @@ export interface TwisterRoomOptions {
   sendError: (message: string) => void;
   /** Chiamata una volta sola, a partita finita. */
   onFinish: (result: TwisterResult) => void;
+  /** Una mano conclusa a cui il giocatore ha preso parte. */
+  onHandComplete?: (esito: { won: boolean; chipsWon: number }) => void;
 }
 
 /* ── Stanza ──────────────────────────────────────────────── */
@@ -177,12 +179,15 @@ export class TwisterRoom {
   private readonly humanId: PlayerId;
   private readonly names = new Map<PlayerId, string>();
   private readonly seats = new Map<PlayerId, number>();
-  /** FICHE DA TORNEO, non Z-Coins. */
+  /** FICHE DA TORNEO, non Z Coins. */
   private readonly chips = new Map<PlayerId, number>();
 
   private readonly sendState: (view: TableView) => void;
   private readonly sendError: (message: string) => void;
   private readonly onFinish: (result: TwisterResult) => void;
+  private readonly onHandComplete?: TwisterRoomOptions['onHandComplete'];
+  /** Il giocatore ha deciso almeno una volta in questa mano, o il tempo ha deciso per lui. */
+  private presenza = { agito: false, scaduto: false };
 
   private state: HandState | null = null;
   private log: ActionLogEntry[] = [];
@@ -215,6 +220,7 @@ export class TwisterRoom {
     this.sendState = options.sendState;
     this.sendError = options.sendError;
     this.onFinish = options.onFinish;
+    this.onHandComplete = options.onHandComplete;
 
     this.names.set(this.humanId, options.humanName);
     this.seats.set(this.humanId, 0);
@@ -408,6 +414,7 @@ export class TwisterRoom {
       return;
     }
 
+    if (actor === this.humanId) this.presenza.agito = true;
     this.applica(actor, type, amount);
     this.scheduleBotTurn();
   }
@@ -436,6 +443,19 @@ export class TwisterRoom {
     this.registra(next);
   }
 
+  /** Come al cash: conta solo la mano in cui il giocatore era presente. */
+  private segnalaMano(mano: HandState): void {
+    const presente = this.presenza.agito || !this.presenza.scaduto;
+    this.presenza = { agito: false, scaduto: false };
+    if (!this.onHandComplete || !presente || !mano.players.some(p => p.playerId === this.humanId)) return;
+    const vinta = mano.payouts.find(p => p.playerId === this.humanId);
+    try {
+      this.onHandComplete({ won: !!vinta && vinta.amount > 0, chipsWon: vinta?.amount ?? 0 });
+    } catch (error) {
+      console.error(`Progressi falliti nel Twister ${this.roomId}:`, error);
+    }
+  }
+
   private registra(next: HandState): void {
     this.state = next;
 
@@ -457,6 +477,7 @@ export class TwisterRoom {
         }
       }
 
+      this.segnalaMano(next);
       this.handsPlayed += 1;
       this.dealerSeat = (this.dealerSeat + 1) % TWISTER_SEATS;
       this.clearTurnTimer();
@@ -523,7 +544,7 @@ export class TwisterRoom {
     if(this.condivisa)this.annuncia("Vince "+this.names.get(ranking[0]));
     else this.annuncia(
       mio && mio.zCoins > 0
-        ? `${mio.place}° posto — ${mio.zCoins.toLocaleString('it-IT')} Z-Coins`
+        ? `${mio.place}° posto — ${mio.zCoins.toLocaleString('it-IT')} Z Coins`
         : `${mio?.place ?? TWISTER_SEATS}° posto`,
     );
 
@@ -596,6 +617,7 @@ export class TwisterRoom {
 
       this.clearTurnTimer();
       if(!this.condivisa)this.sendError('Tempo scaduto.');
+      if (state.toActPlayerId === this.humanId) this.presenza.scaduto = true;
       this.applica(state.toActPlayerId, type);
       this.scheduleBotTurn();
     } catch (error) {

@@ -5,7 +5,7 @@
  * Il rake è l'unico SCARICO dell'economia: le fiche trattenute qui
  * escono dalla circolazione e non tornano nel wallet di nessuno né nel
  * pool dei bot. È quello che tiene sotto controllo la massa di
- * Z-Coins, quindi le sue regole vanno tenute esplicite e testate.
+ * Z Coins, quindi le sue regole vanno tenute esplicite e testate.
  *
  * REGOLE APPROVATE
  *   · 5% del piatto

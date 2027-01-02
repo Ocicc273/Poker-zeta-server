@@ -17,13 +17,13 @@ import {
   closeTableSession,
   drawFromBotPool,
   openTableSession,
-  recordMissionEvent,
   recordRake,
   returnToBotPool,
   WalletError,
 } from '../wallet/table-session.js';
-import { inviaProgresso } from '../journey/progress.js';
+import { progressi } from '../journey/progress.js';
 import { ServerEvent } from './protocol.js';
+import { avviso, codificato } from '../messaggi.js';
 import type { PlayerId } from '../engine/index.js';
 import type { Variant } from '../engine/table-types.js';
 
@@ -100,6 +100,8 @@ export async function joinRoom(
   requestedBuyIn: unknown,
   requestedVariant?: unknown,
   accessId?: string,
+  /** La tappa scelta, già ammessa da chi riceve la richiesta. */
+  arena?: string,
 ): Promise<JoinResult> {
   if (accessId !== undefined && !riferimento(accessId)) throw new WalletError('Ingresso non valido.');
   if (requestedVariant !== undefined && requestedVariant !== 'holdem' && requestedVariant !== 'omaha')
@@ -185,19 +187,13 @@ export async function joinRoom(
         format: variant === 'omaha' ? 'omaha' : 'cash',
       }),
     sendError: (message) =>
-      emitToPlayer(playerId, ServerEvent.Error, { message }),
+      // Un rifiuto del motore che non ha un codice suo resta un'azione rifiutata.
+      emitToPlayer(playerId, ServerEvent.Error, avviso(message, codificato(message).codice ?? 'AZIONE_RIFIUTATA')),
     onHandComplete: ({ won, chipsWon }) => {
       // Non si aspetta l'esito: la mano è già conclusa e il
       // giocatore non deve attendere il database per vederne il
-      // risultato. Gli errori sono già ingoiati dalla funzione.
-      void recordMissionEvent(playerId, 'hands_played', 1);
-      if (won) {
-        void recordMissionEvent(playerId, 'hands_won', 1);
-        if (chipsWon > 0) {
-          void recordMissionEvent(playerId, 'chips_won', chipsWon);
-        }
-      }
-
+      // risultato. XP, statistiche e missioni viaggiano insieme.
+      //
       // PZ Journey. Il contatore vive qui dentro e non riparte
       // finché la sessione è aperta: è quello che rende
       // l'identificatore stabile fra un tentativo e il suo
@@ -206,12 +202,14 @@ export async function joinRoom(
       // scartati come doppioni — si perde dell'XP, non se ne
       // raddoppia: è il verso giusto in cui sbagliare.
       maniDellaSessione += 1;
-      void inviaProgresso({
+      void progressi.partita({
         eventId: `${sessionId}-m${maniDellaSessione}`,
         userId: playerId,
         mode: variant === 'omaha' ? 'omaha' : 'holdem',
         handsPlayed: 1,
         handsWon: won ? 1 : 0,
+        chipsWon: won ? Math.max(0, Math.floor(chipsWon)) : 0,
+        arena,
       });
     },
   };
@@ -294,7 +292,7 @@ async function restituisci(playerId: PlayerId): Promise<number | null> {
   // perché la sessione si chiude una volta sola — se la chiamata
   // venisse ritentata, sarebbe lo stesso evento.
   if (finalStack > entry.buyIn) {
-    void inviaProgresso({
+    void progressi.partita({
       eventId: `${entry.sessionId}-fine`,
       userId: playerId,
       mode: entry.variant === 'omaha' ? 'omaha' : 'holdem',
@@ -331,7 +329,7 @@ async function restituisci(playerId: PlayerId): Promise<number | null> {
   try {
     const returned = await closeTableSession(entry.sessionId, finalStack);
     console.log(
-      `Tavolo chiuso per ${playerId}: riaccreditate ${returned} Z-Coins`,
+      `Tavolo chiuso per ${playerId}: riaccreditate ${returned} Z Coins`,
     );
     return returned;
   } catch (error) {
@@ -348,6 +346,12 @@ async function restituisci(playerId: PlayerId): Promise<number | null> {
 
 export function getRoomByPlayer(playerId: PlayerId): Room | undefined {
   return rooms.get(playerId)?.room;
+}
+
+/** Il posto cash del giocatore, per la bacheca della Lounge. */
+export function postoCash(playerId: PlayerId): { variant: Variant; buyIn: number } | null {
+  const posto = rooms.get(playerId);
+  return posto ? { variant: posto.variant, buyIn: posto.buyIn } : null;
 }
 
 export function activeRoomCount(): number {

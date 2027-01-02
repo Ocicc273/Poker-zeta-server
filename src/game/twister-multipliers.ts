@@ -9,7 +9,7 @@
  *
  * perché tre giocatori versano un buy-in ciascuno e il montepremi
  * vale moltiplicatore × buy-in. Un valore atteso di 3 significa
- * rake zero; sopra 3, il Twister crea Z-Coins a ogni partita.
+ * rake zero; sopra 3, il Twister crea Z Coins a ogni partita.
  *
  * Chi modifica un peso sta modificando l'economia del gioco. Il
  * test di integrità in tests/twister.test.ts lo ferma prima del

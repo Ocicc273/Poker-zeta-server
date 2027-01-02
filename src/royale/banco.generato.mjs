@@ -3,85 +3,37 @@ import { DatabaseSync } from "node:sqlite";
 import { Server } from "socket.io";
 import { createClient } from "@supabase/supabase-js";
 
-// src/features/players/unlock-path.ts
-var destinations = {
-  "ocicc": "taranto",
-  "goblin": "lounge-bar",
-  "butler": "montecarlo",
-  "centurion": "roma",
-  "mime": "parigi",
-  "bouncer": "berlino",
-  "giarack-street": "taranto",
-  "shyvana": "arena-z",
-  "krypt": "berlino",
-  "el-muerto-pz": "citta-messico",
-  "big-bear": "amsterdam",
-  "zen": "tokyo",
-  "crokz": "sydney",
-  "golem": "praga",
-  "zico": "rio",
-  "mokko": "seoul",
-  "zayra": "santiago",
-  "don-kong": "new-york",
-  "black-jackal": "singapore",
-  "tricky": "dubai",
-  "jack-frost": "londra",
-  "tutank-z": "il-cairo",
-  "nyxie": "melbourne",
-  "olivia": "barcellona",
-  "jawz": "gold-coast",
-  "bunny-vice": "miami",
-  "rott-khan": "istanbul",
-  "amorix": "atene",
-  "olympia": "atene",
-  "emeralda": "dublino",
-  "lucky-jack": "dublino",
-  "aurex": "il-cairo",
-  "royz": "pz-arena",
-  "maestro": "vienna",
-  "skully": "macao",
-  "froggz": "bangkok",
-  "neuro": "tokyo",
-  "cypher": "hong-kong",
-  "krazy": "las-vegas",
-  "toxik": "shanghai",
-  "capitan-z": "lisbona",
-  "vyxen": "madrid",
-  "don-banana": "buenos-aires",
-  "bluffo": "budapest",
-  "maritza": "citta-messico",
-  "zahir": "mumbai",
-  "boomz": "los-angeles",
-  "queenz": "pz-arena"
-};
-var starters = ["giarack", "zena"];
-var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
-var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
-var artOnly = {
-  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
-  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
-  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
-  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
-  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
-  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
-  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
-};
-
-// src/features/players/nomi.ts
-var nomiModelli = {
-  phantom: "Hush",
-  boss: "Vito Capone",
-  "don-banana": "Chiquito Bandido",
-  bouncer: "Krauss",
-  butler: "Beaumont",
-  centurion: "Cassio",
-  zico: "Ziko",
-  slayz: "Slayz",
-  goblin: "Vex",
-  purple: "Zun Zun"
-};
-function modelloRitirato(id) {
-  return typeof id === "string" && id.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id.trim());
+// src/i18n/nucleo.ts
+var predefinita = "en";
+var biscotto = "pz_lingua";
+function valida(v) {
+  return v === "en" || v === "it" ? v : void 0;
+}
+function daCookie(testo) {
+  return valida(/(?:^|;\s*)pz_lingua=(\w+)/.exec(testo ?? "")?.[1]);
+}
+var ricevuta = () => valida(globalThis.__pzLingua);
+var attuale = ricevuta() ?? (typeof document === "undefined" ? void 0 : daCookie(document.cookie)) ?? predefinita;
+var ascolto = /* @__PURE__ */ new Set();
+function applicaLingua(l) {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = l;
+    try {
+      document.cookie = `${biscotto}=${l}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+    }
+  }
+  if (l === attuale) return;
+  attuale = l;
+  ascolto.forEach((fn) => fn());
+}
+if (typeof window !== "undefined")
+  window.addEventListener("pz:lingua", () => {
+    const l = ricevuta();
+    if (l) applicaLingua(l);
+  });
+function testi(en, it) {
+  return { en, it };
 }
 
 // src/lib/journey.ts
@@ -840,16 +792,108 @@ var XP_TABLE = [
   21600
   // 16  → esce da Taranto, si aggancia alla formula
 ];
-var XP_K = 90;
+var XP_BASE = 2880;
+var XP_PASSO = 14;
+function xpForLevel(level) {
+  if (level <= 1) return 0;
+  if (level <= XP_TABLE.length) return XP_TABLE[level - 1];
+  const n = level - XP_TABLE.length;
+  return XP_TABLE[XP_TABLE.length - 1] + XP_BASE * n + XP_PASSO / 2 * n * (n - 1);
+}
 function levelFromXp(xp) {
   if (xp < XP_TABLE[1]) return 1;
-  for (let l = XP_TABLE.length; l >= 2; l--) {
-    if (xp >= XP_TABLE[l - 1]) {
-      if (l < XP_TABLE.length) return l;
-      break;
-    }
+  const ultimo = XP_TABLE.length;
+  if (xp < XP_TABLE[ultimo - 1]) {
+    let l2 = ultimo - 1;
+    while (xp < XP_TABLE[l2 - 1]) l2--;
+    return l2;
   }
-  return Math.floor((1 + Math.sqrt(1 + 4 * xp / XP_K)) / 2);
+  const h = XP_PASSO / 2, b = XP_BASE - h;
+  let l = ultimo + Math.floor((-b + Math.sqrt(b * b + 4 * h * (xp - XP_TABLE[ultimo - 1]))) / (2 * h));
+  while (xpForLevel(l + 1) <= xp) l++;
+  while (xpForLevel(l) > xp) l--;
+  return l;
+}
+
+// src/features/players/unlock-path.ts
+var destinations = {
+  "ocicc": "taranto",
+  "goblin": "lounge-bar",
+  "butler": "montecarlo",
+  "centurion": "roma",
+  "mime": "parigi",
+  "bouncer": "berlino",
+  "giarack-street": "taranto",
+  "shyvana": "arena-z",
+  "krypt": "berlino",
+  "el-muerto-pz": "citta-messico",
+  "big-bear": "amsterdam",
+  "zen": "tokyo",
+  "crokz": "sydney",
+  "golem": "praga",
+  "zico": "rio",
+  "mokko": "seoul",
+  "zayra": "santiago",
+  "don-kong": "new-york",
+  "black-jackal": "singapore",
+  "tricky": "dubai",
+  "jack-frost": "londra",
+  "tutank-z": "il-cairo",
+  "nyxie": "melbourne",
+  "olivia": "barcellona",
+  "jawz": "gold-coast",
+  "bunny-vice": "miami",
+  "rott-khan": "istanbul",
+  "amorix": "atene",
+  "olympia": "atene",
+  "emeralda": "dublino",
+  "lucky-jack": "dublino",
+  "aurex": "il-cairo",
+  "royz": "pz-arena",
+  "maestro": "vienna",
+  "skully": "macao",
+  "froggz": "bangkok",
+  "neuro": "tokyo",
+  "cypher": "hong-kong",
+  "krazy": "las-vegas",
+  "toxik": "shanghai",
+  "capitan-z": "lisbona",
+  "vyxen": "madrid",
+  "don-banana": "buenos-aires",
+  "bluffo": "budapest",
+  "maritza": "citta-messico",
+  "zahir": "mumbai",
+  "boomz": "los-angeles",
+  "queenz": "pz-arena"
+};
+var starters = ["giarack", "zena"];
+var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
+var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
+var artOnly = {
+  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
+  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
+  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
+  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
+  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
+  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
+  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
+};
+
+// src/features/players/nomi.ts
+var nomiModelli = {
+  phantom: "Hush",
+  boss: "Vito Capone",
+  "don-banana": "Chiquito Bandido",
+  bouncer: "Krauss",
+  butler: "Beaumont",
+  centurion: "Cassio",
+  zico: "Ziko",
+  slayz: "Slayz",
+  goblin: "Vex",
+  purple: "Zun Zun"
+};
+function modelloRitirato(id) {
+  return typeof id === "string" && id.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id.trim());
 }
 
 // src/features/players/collection.ts
@@ -933,6 +977,20 @@ var roster = Object.fromEntries(models.map((id) => [id, catalogo[id]]));
 var personaggiDi = (city) => personaggi.filter((id) => catalogo[id].stop?.city === city);
 var viaggio = JOURNEY_STOPS.flatMap((s) => personaggiDi(s.id));
 var vetrina = [...starters, ...viaggio, ...premium];
+var parole = testi(
+  {
+    livello: (n) => `Free at level ${n}`,
+    iniziale: "Included from the start",
+    speciale: "Special edition",
+    archivio: "Archive edition"
+  },
+  {
+    livello: (n) => `Gratis al livello ${n}`,
+    iniziale: "Incluso da subito",
+    speciale: "Edizione speciale",
+    archivio: "Edizione d’archivio"
+  }
+);
 var storici = new Map(Object.entries({
   ...aliases,
   sentinel: "ocicc",
@@ -1161,7 +1219,7 @@ function contoPortafoglio(db, ponte, tempo = Date.now, attese = [400, 1200]) {
   const prima = db.prepare("SELECT n,tipo,dati FROM l2_uscite WHERE utente=? ORDER BY n LIMIT 1");
   const tolta = db.prepare("DELETE FROM l2_uscite WHERE n=?");
   const sospesi = db.prepare("SELECT DISTINCT utente FROM l2_uscite");
-  const ricevuta = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
+  const ricevuta2 = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
   const verifica = db.prepare("SELECT causale FROM l2_ricevute WHERE utente=? AND operazione=?");
   const storico = db.prepare(
     "SELECT operazione,gioco,istante,addebito,accredito,saldo,causale FROM l2_ricevute WHERE utente=? ORDER BY istante DESC,rowid DESC LIMIT 40"
@@ -1228,7 +1286,7 @@ function contoPortafoglio(db, ponte, tempo = Date.now, attese = [400, 1200]) {
       if (resta) apri.run(u, nome, voce, g.famiglia ?? famigliaDi(gioco), resta);
       else chiudi2.run(u, nome);
     }
-    ricevuta.run(u, key, gioco, ora, costo, ritorno, saldo - costo + ritorno, nota);
+    ricevuta2.run(u, key, gioco, ora, costo, ritorno, saldo - costo + ritorno, nota);
     return saldo - costo + ritorno;
   }
   const file = /* @__PURE__ */ new Map();
@@ -1461,7 +1519,9 @@ var tempiL2 = {
   roulette: 15e3,
   decisione: 18e3,
   ruota: 3e3,
-  risultati: 2e3
+  risultati: 2e3,
+  // Due mani, due risultati da leggere.
+  divise: 5e3
 };
 function verificaPosta(t, gioco) {
   return typeof t === "number" && Number.isSafeInteger(t) && t <= limiti[gioco] && (gioco === "blackjack" ? t >= 2 && t % 2 === 0 : gioco === "roulette" ? t > 0 : gioco === "libro" ? t >= 100 && t % 20 === 0 : posta.some((n) => n === t));
@@ -1577,14 +1637,24 @@ function azione(t) {
 
 // src/features/vault/tavolo.ts
 var stessoRango = (carte) => carte.length === 2 && carte[0] % 13 === carte[1] % 13;
+function ostacolo(p, posta2) {
+  const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + posta2;
+  if (dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) > limiti.esposizione) return "limite";
+  if (!incassoSicuro(p.punti, posta2, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0)))
+    return "saldo";
+}
+function divisione(p, n) {
+  const m = p.mani[n];
+  if (!m || m.stop || p.mani.length !== 1 || !stessoRango(m.carte)) return;
+  return { costo: m.posta, manca: Math.max(0, m.posta - p.punti), motivo: ostacolo(p, m.posta) };
+}
 function opzioni(p, n) {
   const m = p.mani[n];
   if (!m || m.stop || m.carte.length < 2 || totale(m.carte) >= 21) return [];
   const a = ["Carta", "Stai"];
-  const dopo = p.mani.reduce((s, h) => s + h.posta, 0) + m.posta;
-  if (m.carte.length === 2 && dopo + (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) <= limiti.esposizione && incassoSicuro(p.punti, m.posta, dopo * 2 + (p.lati?.pari ?? 0) + (p.lati?.trio ?? 0))) {
+  if (m.carte.length === 2 && !ostacolo(p, m.posta)) {
     a.push("Raddoppia");
-    if (p.mani.length === 1 && stessoRango(m.carte)) a.push("Dividi");
+    if (divisione(p, n)) a.push("Dividi");
   }
   return a;
 }
@@ -1635,7 +1705,7 @@ function esatte(o, ...chiavi) {
 function virtualeValido(disciplina, selezione, valore) {
   return typeof disciplina === "string" && Object.hasOwn(virtuali, disciplina) && typeof selezione === "number" && Number.isSafeInteger(selezione) && selezione >= 0 && selezione < virtuali[disciplina].esiti.length && verificaPosta(valore, "slot");
 }
-function valida(v) {
+function valida2(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v;
   if (o.tipo === "leggi") return esatte(o, "tipo");
@@ -1996,7 +2066,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
     "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.scade')<=? AND json_extract(dati,'$.turni[#-1].premio') IS NULL AND json_extract(dati,'$.turni[#-1].punto')='blackjack'"
   );
   function richiesta(u, m) {
-    if (!valida(m)) return { ok: false, motivo: "dati" };
+    if (!valida2(m)) return { ok: false, motivo: "dati" };
     return c.transazione(() => {
       const r = cerca.get(u), adesso = ora() + anticipo, s = r ? JSON.parse(String(r.dati)) : sessione(adesso, 0);
       s.punti = c.leggi(u);
@@ -2145,7 +2215,7 @@ function esiti(t, ora) {
   t.fase = "risultati";
   t.turno = void 0;
   if (t.uscito !== void 0) t.inizio = ora;
-  t.scade = ora + tempiL2.risultati;
+  t.scade = ora + (t.posti.some((p) => p.mani.length > 1) ? tempiL2.divise : tempiL2.risultati);
   const banco = totale(t.banco), bj = banco === 21 && t.banco.length === 2;
   for (const p of t.posti) {
     const prima = p.punti;
@@ -2369,7 +2439,11 @@ function gioca(t, p, m, ora) {
 }
 var riepilogo = (p) => descrivi(p.lati);
 var impegno = (p) => (p.lati?.pp ?? 0) + (p.lati?.tre ?? 0) + [...p.mani, ...p.puntate].reduce((s, m) => s + m.posta, 0);
-var momento = (t) => t.fase === "attesa" || t.fase === "puntate" ? "puntate/" + (t.fase === "attesa" ? t.giro + 1 : t.giro) : [t.fase, t.giro, t.turno, t.mano].join("/");
+var momento = (t, u) => {
+  const p = t.posti.find((g) => g.alias === u);
+  const quando = t.fase === "attesa" || t.fase === "puntate" ? ["puntate", t.fase === "attesa" ? t.giro + 1 : t.giro] : [t.fase, t.giro, t.turno, t.mano];
+  return JSON.stringify([quando, p?.mani, p?.puntate, p?.lati]);
+};
 function sala(db, c, id) {
   db.exec(`CREATE TABLE IF NOT EXISTS l2_ripeti (
     utente TEXT NOT NULL, tavolo TEXT NOT NULL, dati TEXT NOT NULL,
@@ -2378,13 +2452,18 @@ function sala(db, c, id) {
   const precedente = db.prepare("SELECT dati FROM l2_ripeti WHERE utente=? AND tavolo=?");
   const r = db.prepare("SELECT dati FROM l2_tavoli WHERE id=?").get(id);
   const salva = db.prepare("INSERT OR REPLACE INTO l2_tavoli VALUES(?,?)");
-  let attuale = r ? JSON.parse(String(r.dati)) : crea(id);
-  for (const p of attuale.posti) {
+  let attuale2 = r ? JSON.parse(String(r.dati)) : crea(id);
+  for (const p of attuale2.posti) {
     p.online = false;
     p.assente ??= Date.now();
   }
+  const recenti = [attuale2];
+  function rivista(rev, u) {
+    const visto = recenti.find((t) => t.rev === rev);
+    return visto && momento(visto, u) === momento(attuale2, u) ? attuale2.rev : void 0;
+  }
   function modifica(fn, ora = Date.now(), azione2, estrai) {
-    const t = structuredClone(attuale);
+    const t = structuredClone(attuale2);
     const risultato = c.transazione(() => {
       const prima = /* @__PURE__ */ new Map();
       for (const p of t.posti) {
@@ -2433,7 +2512,7 @@ function sala(db, c, id) {
           }));
         }
       } else if (!fn(t) && !scadenza(t, ora, estrai)) return "invariata";
-      const chiusura = t.fase === "risultati" && attuale.fase !== "risultati";
+      const chiusura = t.fase === "risultati" && attuale2.fase !== "risultati";
       for (const p of t.posti) {
         const u = p.alias, io = azione2?.u === u, spesa = io ? costo : 0;
         const delta = p.punti - (prima.get(u) ?? p.punti);
@@ -2442,7 +2521,7 @@ function sala(db, c, id) {
             esposto: chiusura ? void 0 : impegno(p),
             rimborso: ["Annulla", "Cancella"].includes(azione2.m.tipo)
           });
-        if (t.fase === "ruota" && attuale.fase !== "ruota" && p.puntate.length) {
+        if (t.fase === "ruota" && attuale2.fase !== "ruota" && p.puntate.length) {
           ricorda.run(u, id, JSON.stringify({
             tavolo: id,
             edizione: edizionePanno,
@@ -2470,7 +2549,11 @@ function sala(db, c, id) {
       salva.run(id, JSON.stringify(t));
       return "ok";
     });
-    if (risultato === "ok") attuale = t;
+    if (risultato === "ok") {
+      attuale2 = t;
+      recenti.push(t);
+      if (recenti.length > 24) recenti.shift();
+    }
     return risultato;
   }
   return {
@@ -2479,8 +2562,9 @@ function sala(db, c, id) {
       return row ? JSON.parse(String(row.dati)) : void 0;
     },
     get stato() {
-      return attuale;
+      return attuale2;
     },
+    rivista,
     modifica
   };
 }
@@ -2620,14 +2704,9 @@ function tavoli(io, db, chiave, c, conferma) {
       if (ora - ultima < 180) return rispondi("attesa");
       ultima = ora;
       try {
-        const visto = x.stato.rev, istante = momento(x.stato);
         const r = await c.esegui(
           u,
-          () => x.modifica(() => false, Date.now(), {
-            u,
-            m,
-            ...m?.rev === visto && momento(x.stato) === istante && { rev: x.stato.rev }
-          })
+          () => x.modifica(() => false, Date.now(), { u, m, rev: x.rivista(m?.rev, u) })
         );
         if (r === "ok" || r === "duplicata") {
           if (!await confermato(x)) return rispondi("servizio");

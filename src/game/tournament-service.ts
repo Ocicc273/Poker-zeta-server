@@ -3,6 +3,9 @@ import { TOURNAMENT, tournamentBlinds } from './tournament-config.js';
 import { TournamentRoom } from './tournament-room.js';
 import type { TournamentStore, TournamentRecord } from '../wallet/tournament.js';
 import type { TournamentState, TournamentAction } from './tournament-protocol.js';
+import type { EventoProgresso } from '../journey/progress.js';
+import { eventiPodio } from './mtt-progressi.js';
+import { guasto } from '../messaggi.js';
 
 // Tutte le operazioni di iscrizione/avvio/liquidazione passano dalla stessa coda.
 export class TournamentService {
@@ -17,7 +20,8 @@ export class TournamentService {
   private pending = new Set<string>();
   private watches = new Map<string, { userId: string; send: (state: TournamentState) => void }>();
 
-  constructor(private readonly store: TournamentStore, private readonly now = Date.now) {}
+  constructor(private readonly store: TournamentStore, private readonly now = Date.now,
+    private readonly progresso: (e: EventoProgresso) => unknown = () => {}) {}
 
   private serial<T>(job: () => Promise<T>): Promise<T> {
     const result = this.queue.then(job);
@@ -105,6 +109,8 @@ export class TournamentService {
     this.record.status = 'settling';
     // Classifica e premio vengono registrati insieme, in una transazione idempotente.
     this.record = await this.call('finish', { ranking: [...this.room.players].sort((a, b) => a.place! - b.place!).map(p => p.id) });
+    const sala = this.room;
+    for (const e of eventiPodio(this.record.id, sala.players.map(p => ({ ...p, presente: sala.presenti.has(p.id) })))) void this.progresso(e);
   }
 
   tick(): Promise<void> {
@@ -127,7 +133,7 @@ export class TournamentService {
         }
         // Recupera anche uno start confermato dal DB la cui risposta si era persa.
         if (this.record.status === 'running' && !this.room) this.room = new TournamentRoom(this.record.id,
-          active.map(e => ({ id: e.user_id, name: e.name })), this.now());
+          active.map(e => ({ id: e.user_id, name: e.name })), this.now(), e => { void this.progresso(e); });
         if (this.record.status === 'running') this.room?.tick(this.now());
         await this.finishIfNeeded();
       } catch {
@@ -174,7 +180,7 @@ export class TournamentService {
         stack: this.room?.hand?.players.find(h => h.playerId === p.id)?.stack ?? p.stack,
         connected: [...this.watches.values()].some(w => w.userId === p.id) })),
       table: this.room?.view(userId, now) ?? null, actionVersion: this.room?.version ?? 0, prize: own?.prize ?? 0,
-      error: this.paused ? 'Contabilità temporaneamente non disponibile. Partita sospesa, ritento automaticamente.' : undefined,
+      ...guasto(this.paused ? 'Contabilità temporaneamente non disponibile. Partita sospesa, ritento automaticamente.' : undefined),
     };
   }
 

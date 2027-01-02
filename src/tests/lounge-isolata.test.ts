@@ -107,11 +107,13 @@ test("Solo Lounge · origine browser, due posti, riavvio e sole letture con live
       importo: base.minimo,
     });
     assert(id.ok, id.ok ? "" : id.errore);
+    await attendi(() => !!a.ultima()?.codice, "Codice dell'host");
     assert(
       (
         await d.invia(comandi.richiesta, {
           tipo: "siedi",
           id: id.valore,
+          codice: a.ultima()!.codice,
           richiesta: richiesta(),
           importo: base.massimo,
         })
@@ -143,7 +145,7 @@ test("Solo Lounge · origine browser, due posti, riavvio e sole letture con live
         (c) =>
           !c.privilegiata &&
           c.metodo === "GET" &&
-          ["/auth/v1/user", "/rest/v1/profiles", "/rest/v1/wallets"].includes(
+          ["/auth/v1/user", "/rest/v1/profiles", "/rest/v1/wallets", "/rest/v1/pz_arena_purchases"].includes(
             c.path,
           ),
       ),

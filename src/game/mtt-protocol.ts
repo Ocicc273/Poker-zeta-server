@@ -22,7 +22,8 @@ export interface MttView extends MttSummary {
   table: TableView | null; actionVersion: number; waitingForTables: boolean;
 }
 export interface MttState {
-  ready: boolean; error?: string; serverNow: number; canCreate: boolean;
+  ready: boolean; error?: string; codice?: string; serverNow: number; canCreate: boolean;
   tournaments: MttSummary[]; selected: MttView | null;
 }
-export interface MttReply { ok: boolean; error?: string }
+/** Il codice è stabile e serve a tradurre. Il testo resta per i client precedenti. */
+export interface MttReply { ok: boolean; error?: string; codice?: string; parametri?: Record<string, string | number> }

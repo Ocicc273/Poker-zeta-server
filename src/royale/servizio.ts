@@ -1,5 +1,5 @@
 /**
- * Zeta Royale con le Z-Coins del portafoglio.
+ * Zeta Royale con le Z Coins del portafoglio.
  *
  * Blackjack, roulette, Virtual Play e Zeta Bet nello stesso processo del poker.
  * Se il ponte col database non risponde questi giochi restano chiusi e il
@@ -115,7 +115,7 @@ export function zetaRoyale(o: Opzioni) {
       await apriSchede();
       raccogli(o.attesaOrfani ?? 180_000);
       aperto = true;
-      console.log('Zeta Royale: aperta con le Z-Coins del portafoglio.');
+      console.log('Zeta Royale: aperta con le Z Coins del portafoglio.');
     } catch (e) {
       console.warn('Zeta Royale chiusa, nuovo tentativo fra un minuto:', (e as Error).message);
       if (!chiuso) ripresa = setTimeout(() => void avvia(), 60_000);
@@ -158,6 +158,8 @@ export function zetaRoyale(o: Opzioni) {
   async function esegui(rotta: string, token: string, dati: unknown) {
     const utente = await chi(token).catch(() => null);
     if (!utente) return { stato: 401 };
+    // Chi guarda il maxischermo non apre conti, posti o schedine.
+    if (rotta === 'sala') return troppe('sala/' + utente, 30) ? { stato: 429 } : { stato: 200, corpo: sport!.sala() };
     if (troppe(utente, 60)) return { stato: 429 };
     const u = await banco.alias(utente);
     await banco.entra(u, utente, (alias, schede) => caricaSchede(alias, utente, schede));
@@ -205,7 +207,9 @@ export function zetaRoyale(o: Opzioni) {
     if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json' || !token) return fine(403);
     if (!Number.isInteger(n) || n < 1 || n > 4096) return fine(413);
     if (!pronto()) return fine(503);
-    if (troppe('*', 600)) return fine(429);
+    // Al via di ogni gara leggono tutti insieme: il loro conto è separato dai giochi.
+    const guarda = rotta === 'permesso/sala';
+    if (guarda ? troppe('*sala', 4000) : troppe('*', 600)) return fine(429);
     try {
       let corpo = '';
       req.setTimeout(15_000, () => req.destroy());
