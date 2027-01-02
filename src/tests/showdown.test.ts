@@ -65,7 +65,7 @@ test('showdown: chi è all-in corto vince solo il piatto principale', () => {
 
 test('showdown: le fiche distribuite sono sempre quelle raccolte', () => {
   // L'invariante che conta più di ogni altro: qualunque sia l'esito,
-  // non nascono né sparaiscono Z-Coins.
+  // non nascono né sparaiscono Z Coins.
   const casi: Contribution[][] = [
     [
       { playerId: 'A', amount: 100, eligible: true },

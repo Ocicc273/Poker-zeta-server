@@ -1,5 +1,5 @@
 /**
- * Poker Zeta — Movimenti di Z-Coins dei giochi di Zeta Royale
+ * Poker Zeta — Movimenti di Z Coins dei giochi di Zeta Royale
  *
  * Come table-session: il server chiede, il database decide. Un rifiuto delle
  * regole è «definitivo»; ogni altro errore si può ritentare con la stessa

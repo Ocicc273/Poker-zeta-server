@@ -3,7 +3,7 @@
  *
  * Gli ultimi tre test sono INVARIANTI ECONOMICI: se cadono, il rake
  * non sta più facendo il suo mestiere di scarico e l'inflazione delle
- * Z-Coins riparte. Vanno trattati come i test del Twister.
+ * Z Coins riparte. Vanno trattati come i test del Twister.
  */
 
 import test from 'node:test';
@@ -119,7 +119,7 @@ test('il rake non riduce mai il piatto sotto zero', () => {
 
 test("il rake è davvero uno scarico: su un piatto conteso al flop è > 0", () => {
   // Se questo test cade, i tavoli non drenano più nulla e le fonti di
-  // Z-Coins restano senza contrappeso.
+  // Z Coins restano senza contrappeso.
   assert.ok(computeRake({ ...contestedHand, pot: 20 }) > 0);
   assert.ok(computeRake({ ...contestedHand, pot: 1_000 }) > 0);
 });

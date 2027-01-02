@@ -49,7 +49,7 @@ interface ActiveTwister {
   playerId: PlayerId;
   socketId: string | null;
   accessId?: string;
-  /** Z-Coins prelevati dal bankroll: 2 × buy-in. */
+  /** Z Coins prelevati dal bankroll: 2 × buy-in. */
   drawn: number;
   buyIn: number;
   settled: boolean;
@@ -134,7 +134,7 @@ export async function joinTwister(
   const options: TwisterRoomOptions = {
     roomId: `twister-${playerId}`,
     // Ogni mano vale come al cash. Le fiche sono da torneo e non
-    // entrano nelle statistiche delle Z-Coins vinte.
+    // entrano nelle statistiche delle Z Coins vinte.
     onHandComplete: ({ won }) => {
       mani += 1;
       void progressi.partita({ eventId: `${sessionId}-m${mani}`, userId: playerId, mode: 'twister',
@@ -225,7 +225,7 @@ async function settle(playerId: PlayerId, result: TwisterResult): Promise<void> 
   } else if (alBankroll < 0) {
     // Sopra 3× il montepremi supera i tre buy-in raccolti: la
     // differenza deve USCIRE dal pool, non nascere dal nulla.
-    // Senza questo ramo ogni moltiplicatore alto conia Z-Coins.
+    // Senza questo ramo ogni moltiplicatore alto conia Z Coins.
     const mancante = -alBankroll;
     const preso = await drawFromBotPool(mancante).catch((error) => {
       console.error(`Prelievo per il jackpot fallito (${mancante}):`, error);
@@ -236,7 +236,7 @@ async function settle(playerId: PlayerId, result: TwisterResult): Promise<void> 
       // Il premio è già stato annunciato al giocatore e va pagato:
       // qui si lascia solo la traccia di quanto è stato coniato.
       console.error(
-        `DEFICIT TWISTER: mancano ${mancante - preso} Z-Coins dal pool per ${playerId}`,
+        `DEFICIT TWISTER: mancano ${mancante - preso} Z Coins dal pool per ${playerId}`,
       );
     }
   }
@@ -260,7 +260,7 @@ async function settle(playerId: PlayerId, result: TwisterResult): Promise<void> 
     reason: daVerificare
       ? 'Twister concluso. Verifica il risultato nei movimenti del wallet.'
       : premioUmano > 0
-        ? `${result.multiplier}× — hai vinto ${premioUmano.toLocaleString('it-IT')} Z-Coins`
+        ? `${result.multiplier}× — hai vinto ${premioUmano.toLocaleString('it-IT')} Z Coins`
         : `${result.multiplier}× — nessun premio questa volta`,
   };
   emitToPlayer(playerId, ServerEvent.TableClosed, entry.ricevuta);

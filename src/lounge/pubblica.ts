@@ -47,7 +47,7 @@ export interface Fotografia {
   cash: { variant: Variant; buyIn: number } | null;
   twister: { buyIn: number } | null;
   privato: boolean;
-  /** Un posto nel torneo a iscrizione in Z-Coins, che non ha più una schermata sul sito. */
+  /** Un posto nel torneo a iscrizione in Z Coins, che non ha più una schermata sul sito. */
   altroTorneo: boolean;
   eventi: { pronti: boolean; elenco: readonly Evento[] };
 }

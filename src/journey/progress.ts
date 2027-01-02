@@ -2,7 +2,7 @@
  * Poker Zeta — PZ Journey: invio della progressione
  *
  * Fratello di `src/wallet/table-session.ts` ma verso un'altra porta:
- * quella muove Z-Coins, questa muove XP. Sono due materie diverse e
+ * quella muove Z Coins, questa muove XP. Sono due materie diverse e
  * due Edge Function diverse, di proposito.
  *
  * IL SERVER MANDA I FATTI, NON GLI XP. Quante mani, quante vinte, se

@@ -204,7 +204,7 @@ const io = new Server(httpServer, {
   },
 });
 
-// Blackjack, roulette, Virtual Play e Zeta Bet con le Z-Coins del portafoglio.
+// Blackjack, roulette, Virtual Play e Zeta Bet con le Z Coins del portafoglio.
 preparaFonti(process.env);
 const royale = zetaRoyale({
   http: httpServer,
@@ -617,7 +617,7 @@ io.on('connection', (socket) => {
       reason:
         returned === null
           ? 'Tavolo chiuso. Riaccredito da verificare nei movimenti del wallet.'
-          : `Hai lasciato il tavolo con ${returned.toLocaleString('it-IT')} Z-Coins.`,
+          : `Hai lasciato il tavolo con ${returned.toLocaleString('it-IT')} Z Coins.`,
     });
   });
 
@@ -625,7 +625,7 @@ io.on('connection', (socket) => {
     try {
       const granted = await seatGate.run(player.userId, () => {
         if (lounge?.sala.ha(player.userId)) throw new WalletError('Lascia prima il tavolo della Lounge.');
-        // Le Z-Coins puntate in Zeta Royale non sono perse finché il giro è aperto.
+        // Le Z Coins puntate in Zeta Royale non sono perse finché il giro è aperto.
         if (royale.impegnato(player.userId))
           throw new WalletError('Hai puntate aperte in Zeta Royale. Il fondo si può chiedere quando si chiudono.');
         return claimRestartFund(player.userId);
@@ -636,7 +636,7 @@ io.on('connection', (socket) => {
         message:
           granted > 0
             ? `Fondo di ripartenza: ${granted.toLocaleString('it-IT')} ` +
-              `Z-Coins accreditati. Lascia il tavolo e rientra per ` +
+              `Z Coins accreditati. Lascia il tavolo e rientra per ` +
               `giocarli.`
             : `Fondo non disponibile adesso: si riceve una volta ` +
               `ogni 4 ore, con il saldo sotto la soglia e solo se ` +

@@ -71,7 +71,7 @@ const BLINDS: readonly { small: number; big: number }[] = [
 const SALITA_OGNI = 3;
 export const TWISTER_INIZIO = { stack: STARTING_CHIPS, sb:BLINDS[0]!.small, bb:BLINDS[0]!.big, cambio:SALITA_OGNI } as const;
 
-/** Buy-in ammessi, in Z-Coins. Scala per dieci dell'8 agosto. */
+/** Buy-in ammessi, in Z Coins. Scala per dieci dell'8 agosto. */
 export const TWISTER_BUY_INS: readonly number[] = [
   2_000, 5_000, 10_000, 25_000, 50_000, 100_000,
 ] as const;
@@ -119,20 +119,20 @@ export interface TwisterPrize {
   playerId: PlayerId;
   /** Piazzamento, 1 = vincitore. */
   place: number;
-  /** Z-Coins spettanti. Zero è legittimo. */
+  /** Z Coins spettanti. Zero è legittimo. */
   zCoins: number;
 }
 
 export interface TwisterResult {
   multiplier: number;
   buyIn: number;
-  /** Montepremi totale in Z-Coins: moltiplicatore × buy-in. */
+  /** Montepremi totale in Z Coins: moltiplicatore × buy-in. */
   pool: number;
   /** Dal primo all'ultimo. */
   ranking: readonly PlayerId[];
   prizes: readonly TwisterPrize[];
   /**
-   * Z-Coins che NON vanno a nessuno e tornano al bankroll:
+   * Z Coins che NON vanno a nessuno e tornano al bankroll:
    * i tre buy-in raccolti meno il montepremi. È il margine del
    * formato, e va restituito al pool o il bankroll si erode.
    */
@@ -179,7 +179,7 @@ export class TwisterRoom {
   private readonly humanId: PlayerId;
   private readonly names = new Map<PlayerId, string>();
   private readonly seats = new Map<PlayerId, number>();
-  /** FICHE DA TORNEO, non Z-Coins. */
+  /** FICHE DA TORNEO, non Z Coins. */
   private readonly chips = new Map<PlayerId, number>();
 
   private readonly sendState: (view: TableView) => void;
@@ -544,7 +544,7 @@ export class TwisterRoom {
     if(this.condivisa)this.annuncia("Vince "+this.names.get(ranking[0]));
     else this.annuncia(
       mio && mio.zCoins > 0
-        ? `${mio.place}° posto — ${mio.zCoins.toLocaleString('it-IT')} Z-Coins`
+        ? `${mio.place}° posto — ${mio.zCoins.toLocaleString('it-IT')} Z Coins`
         : `${mio?.place ?? TWISTER_SEATS}° posto`,
     );
 

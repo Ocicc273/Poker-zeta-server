@@ -14,7 +14,7 @@ export const env = {
   SUPABASE_PUBLISHABLE_KEY: lettura.SUPABASE_PUBLISHABLE_KEY,
 
   /**
-   * Endpoint della Edge Function che muove le Z-Coins.
+   * Endpoint della Edge Function che muove le Z Coins.
    * Derivato dall'URL del progetto: è pubblico, non è un segreto.
    */
   WALLET_FUNCTION_URL: `${SUPABASE_URL}/functions/v1/table-session`,

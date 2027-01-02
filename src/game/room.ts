@@ -92,7 +92,7 @@ export interface RoomOptions {
    *
    * Arrivano dall'esterno perché provengono dal bankroll, che è
    * finito: inventarli qui dentro era il modo in cui i tavoli
-   * contro bot stampavano Z-Coins.
+   * contro bot stampavano Z Coins.
    */
   botStacks: readonly number[];
   /** Invia la vista aggiornata al giocatore umano. */

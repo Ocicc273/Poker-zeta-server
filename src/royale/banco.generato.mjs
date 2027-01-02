@@ -3,85 +3,37 @@ import { DatabaseSync } from "node:sqlite";
 import { Server } from "socket.io";
 import { createClient } from "@supabase/supabase-js";
 
-// src/features/players/unlock-path.ts
-var destinations = {
-  "ocicc": "taranto",
-  "goblin": "lounge-bar",
-  "butler": "montecarlo",
-  "centurion": "roma",
-  "mime": "parigi",
-  "bouncer": "berlino",
-  "giarack-street": "taranto",
-  "shyvana": "arena-z",
-  "krypt": "berlino",
-  "el-muerto-pz": "citta-messico",
-  "big-bear": "amsterdam",
-  "zen": "tokyo",
-  "crokz": "sydney",
-  "golem": "praga",
-  "zico": "rio",
-  "mokko": "seoul",
-  "zayra": "santiago",
-  "don-kong": "new-york",
-  "black-jackal": "singapore",
-  "tricky": "dubai",
-  "jack-frost": "londra",
-  "tutank-z": "il-cairo",
-  "nyxie": "melbourne",
-  "olivia": "barcellona",
-  "jawz": "gold-coast",
-  "bunny-vice": "miami",
-  "rott-khan": "istanbul",
-  "amorix": "atene",
-  "olympia": "atene",
-  "emeralda": "dublino",
-  "lucky-jack": "dublino",
-  "aurex": "il-cairo",
-  "royz": "pz-arena",
-  "maestro": "vienna",
-  "skully": "macao",
-  "froggz": "bangkok",
-  "neuro": "tokyo",
-  "cypher": "hong-kong",
-  "krazy": "las-vegas",
-  "toxik": "shanghai",
-  "capitan-z": "lisbona",
-  "vyxen": "madrid",
-  "don-banana": "buenos-aires",
-  "bluffo": "budapest",
-  "maritza": "citta-messico",
-  "zahir": "mumbai",
-  "boomz": "los-angeles",
-  "queenz": "pz-arena"
-};
-var starters = ["giarack", "zena"];
-var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
-var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
-var artOnly = {
-  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
-  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
-  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
-  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
-  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
-  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
-  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
-};
-
-// src/features/players/nomi.ts
-var nomiModelli = {
-  phantom: "Hush",
-  boss: "Vito Capone",
-  "don-banana": "Chiquito Bandido",
-  bouncer: "Krauss",
-  butler: "Beaumont",
-  centurion: "Cassio",
-  zico: "Ziko",
-  slayz: "Slayz",
-  goblin: "Vex",
-  purple: "Zun Zun"
-};
-function modelloRitirato(id) {
-  return typeof id === "string" && id.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id.trim());
+// src/i18n/nucleo.ts
+var predefinita = "en";
+var biscotto = "pz_lingua";
+function valida(v) {
+  return v === "en" || v === "it" ? v : void 0;
+}
+function daCookie(testo) {
+  return valida(/(?:^|;\s*)pz_lingua=(\w+)/.exec(testo ?? "")?.[1]);
+}
+var ricevuta = () => valida(globalThis.__pzLingua);
+var attuale = ricevuta() ?? (typeof document === "undefined" ? void 0 : daCookie(document.cookie)) ?? predefinita;
+var ascolto = /* @__PURE__ */ new Set();
+function applicaLingua(l) {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = l;
+    try {
+      document.cookie = `${biscotto}=${l}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+    }
+  }
+  if (l === attuale) return;
+  attuale = l;
+  ascolto.forEach((fn) => fn());
+}
+if (typeof window !== "undefined")
+  window.addEventListener("pz:lingua", () => {
+    const l = ricevuta();
+    if (l) applicaLingua(l);
+  });
+function testi(en, it) {
+  return { en, it };
 }
 
 // src/lib/journey.ts
@@ -863,6 +815,87 @@ function levelFromXp(xp) {
   return l;
 }
 
+// src/features/players/unlock-path.ts
+var destinations = {
+  "ocicc": "taranto",
+  "goblin": "lounge-bar",
+  "butler": "montecarlo",
+  "centurion": "roma",
+  "mime": "parigi",
+  "bouncer": "berlino",
+  "giarack-street": "taranto",
+  "shyvana": "arena-z",
+  "krypt": "berlino",
+  "el-muerto-pz": "citta-messico",
+  "big-bear": "amsterdam",
+  "zen": "tokyo",
+  "crokz": "sydney",
+  "golem": "praga",
+  "zico": "rio",
+  "mokko": "seoul",
+  "zayra": "santiago",
+  "don-kong": "new-york",
+  "black-jackal": "singapore",
+  "tricky": "dubai",
+  "jack-frost": "londra",
+  "tutank-z": "il-cairo",
+  "nyxie": "melbourne",
+  "olivia": "barcellona",
+  "jawz": "gold-coast",
+  "bunny-vice": "miami",
+  "rott-khan": "istanbul",
+  "amorix": "atene",
+  "olympia": "atene",
+  "emeralda": "dublino",
+  "lucky-jack": "dublino",
+  "aurex": "il-cairo",
+  "royz": "pz-arena",
+  "maestro": "vienna",
+  "skully": "macao",
+  "froggz": "bangkok",
+  "neuro": "tokyo",
+  "cypher": "hong-kong",
+  "krazy": "las-vegas",
+  "toxik": "shanghai",
+  "capitan-z": "lisbona",
+  "vyxen": "madrid",
+  "don-banana": "buenos-aires",
+  "bluffo": "budapest",
+  "maritza": "citta-messico",
+  "zahir": "mumbai",
+  "boomz": "los-angeles",
+  "queenz": "pz-arena"
+};
+var starters = ["giarack", "zena"];
+var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
+var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
+var artOnly = {
+  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
+  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
+  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
+  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
+  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
+  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
+  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
+};
+
+// src/features/players/nomi.ts
+var nomiModelli = {
+  phantom: "Hush",
+  boss: "Vito Capone",
+  "don-banana": "Chiquito Bandido",
+  bouncer: "Krauss",
+  butler: "Beaumont",
+  centurion: "Cassio",
+  zico: "Ziko",
+  slayz: "Slayz",
+  goblin: "Vex",
+  purple: "Zun Zun"
+};
+function modelloRitirato(id) {
+  return typeof id === "string" && id.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id.trim());
+}
+
 // src/features/players/collection.ts
 function reward(city) {
   const stop = JOURNEY_STOPS.find((s) => s.id === city);
@@ -944,6 +977,20 @@ var roster = Object.fromEntries(models.map((id) => [id, catalogo[id]]));
 var personaggiDi = (city) => personaggi.filter((id) => catalogo[id].stop?.city === city);
 var viaggio = JOURNEY_STOPS.flatMap((s) => personaggiDi(s.id));
 var vetrina = [...starters, ...viaggio, ...premium];
+var parole = testi(
+  {
+    livello: (n) => `Free at level ${n}`,
+    iniziale: "Included from the start",
+    speciale: "Special edition",
+    archivio: "Archive edition"
+  },
+  {
+    livello: (n) => `Gratis al livello ${n}`,
+    iniziale: "Incluso da subito",
+    speciale: "Edizione speciale",
+    archivio: "Edizione d’archivio"
+  }
+);
 var storici = new Map(Object.entries({
   ...aliases,
   sentinel: "ocicc",
@@ -1172,7 +1219,7 @@ function contoPortafoglio(db, ponte, tempo = Date.now, attese = [400, 1200]) {
   const prima = db.prepare("SELECT n,tipo,dati FROM l2_uscite WHERE utente=? ORDER BY n LIMIT 1");
   const tolta = db.prepare("DELETE FROM l2_uscite WHERE n=?");
   const sospesi = db.prepare("SELECT DISTINCT utente FROM l2_uscite");
-  const ricevuta = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
+  const ricevuta2 = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
   const verifica = db.prepare("SELECT causale FROM l2_ricevute WHERE utente=? AND operazione=?");
   const storico = db.prepare(
     "SELECT operazione,gioco,istante,addebito,accredito,saldo,causale FROM l2_ricevute WHERE utente=? ORDER BY istante DESC,rowid DESC LIMIT 40"
@@ -1239,7 +1286,7 @@ function contoPortafoglio(db, ponte, tempo = Date.now, attese = [400, 1200]) {
       if (resta) apri.run(u, nome, voce, g.famiglia ?? famigliaDi(gioco), resta);
       else chiudi2.run(u, nome);
     }
-    ricevuta.run(u, key, gioco, ora, costo, ritorno, saldo - costo + ritorno, nota);
+    ricevuta2.run(u, key, gioco, ora, costo, ritorno, saldo - costo + ritorno, nota);
     return saldo - costo + ritorno;
   }
   const file = /* @__PURE__ */ new Map();
@@ -1646,7 +1693,7 @@ function esatte(o, ...chiavi) {
 function virtualeValido(disciplina, selezione, valore) {
   return typeof disciplina === "string" && Object.hasOwn(virtuali, disciplina) && typeof selezione === "number" && Number.isSafeInteger(selezione) && selezione >= 0 && selezione < virtuali[disciplina].esiti.length && verificaPosta(valore, "slot");
 }
-function valida(v) {
+function valida2(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v;
   if (o.tipo === "leggi") return esatte(o, "tipo");
@@ -2007,7 +2054,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
     "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.scade')<=? AND json_extract(dati,'$.turni[#-1].premio') IS NULL AND json_extract(dati,'$.turni[#-1].punto')='blackjack'"
   );
   function richiesta(u, m) {
-    if (!valida(m)) return { ok: false, motivo: "dati" };
+    if (!valida2(m)) return { ok: false, motivo: "dati" };
     return c.transazione(() => {
       const r = cerca.get(u), adesso = ora() + anticipo, s = r ? JSON.parse(String(r.dati)) : sessione(adesso, 0);
       s.punti = c.leggi(u);
@@ -2389,13 +2436,13 @@ function sala(db, c, id) {
   const precedente = db.prepare("SELECT dati FROM l2_ripeti WHERE utente=? AND tavolo=?");
   const r = db.prepare("SELECT dati FROM l2_tavoli WHERE id=?").get(id);
   const salva = db.prepare("INSERT OR REPLACE INTO l2_tavoli VALUES(?,?)");
-  let attuale = r ? JSON.parse(String(r.dati)) : crea(id);
-  for (const p of attuale.posti) {
+  let attuale2 = r ? JSON.parse(String(r.dati)) : crea(id);
+  for (const p of attuale2.posti) {
     p.online = false;
     p.assente ??= Date.now();
   }
   function modifica(fn, ora = Date.now(), azione2, estrai) {
-    const t = structuredClone(attuale);
+    const t = structuredClone(attuale2);
     const risultato = c.transazione(() => {
       const prima = /* @__PURE__ */ new Map();
       for (const p of t.posti) {
@@ -2444,7 +2491,7 @@ function sala(db, c, id) {
           }));
         }
       } else if (!fn(t) && !scadenza(t, ora, estrai)) return "invariata";
-      const chiusura = t.fase === "risultati" && attuale.fase !== "risultati";
+      const chiusura = t.fase === "risultati" && attuale2.fase !== "risultati";
       for (const p of t.posti) {
         const u = p.alias, io = azione2?.u === u, spesa = io ? costo : 0;
         const delta = p.punti - (prima.get(u) ?? p.punti);
@@ -2453,7 +2500,7 @@ function sala(db, c, id) {
             esposto: chiusura ? void 0 : impegno(p),
             rimborso: ["Annulla", "Cancella"].includes(azione2.m.tipo)
           });
-        if (t.fase === "ruota" && attuale.fase !== "ruota" && p.puntate.length) {
+        if (t.fase === "ruota" && attuale2.fase !== "ruota" && p.puntate.length) {
           ricorda.run(u, id, JSON.stringify({
             tavolo: id,
             edizione: edizionePanno,
@@ -2481,7 +2528,7 @@ function sala(db, c, id) {
       salva.run(id, JSON.stringify(t));
       return "ok";
     });
-    if (risultato === "ok") attuale = t;
+    if (risultato === "ok") attuale2 = t;
     return risultato;
   }
   return {
@@ -2490,7 +2537,7 @@ function sala(db, c, id) {
       return row ? JSON.parse(String(row.dati)) : void 0;
     },
     get stato() {
-      return attuale;
+      return attuale2;
     },
     modifica
   };

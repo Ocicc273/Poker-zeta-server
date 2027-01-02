@@ -327,7 +327,7 @@ async function restituisci(playerId: PlayerId): Promise<number | null> {
   try {
     const returned = await closeTableSession(entry.sessionId, finalStack);
     console.log(
-      `Tavolo chiuso per ${playerId}: riaccreditate ${returned} Z-Coins`,
+      `Tavolo chiuso per ${playerId}: riaccreditate ${returned} Z Coins`,
     );
     return returned;
   } catch (error) {

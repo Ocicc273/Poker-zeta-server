@@ -1,82 +1,34 @@
-// src/features/players/unlock-path.ts
-var destinations = {
-  "ocicc": "taranto",
-  "goblin": "lounge-bar",
-  "butler": "montecarlo",
-  "centurion": "roma",
-  "mime": "parigi",
-  "bouncer": "berlino",
-  "giarack-street": "taranto",
-  "shyvana": "arena-z",
-  "krypt": "berlino",
-  "el-muerto-pz": "citta-messico",
-  "big-bear": "amsterdam",
-  "zen": "tokyo",
-  "crokz": "sydney",
-  "golem": "praga",
-  "zico": "rio",
-  "mokko": "seoul",
-  "zayra": "santiago",
-  "don-kong": "new-york",
-  "black-jackal": "singapore",
-  "tricky": "dubai",
-  "jack-frost": "londra",
-  "tutank-z": "il-cairo",
-  "nyxie": "melbourne",
-  "olivia": "barcellona",
-  "jawz": "gold-coast",
-  "bunny-vice": "miami",
-  "rott-khan": "istanbul",
-  "amorix": "atene",
-  "olympia": "atene",
-  "emeralda": "dublino",
-  "lucky-jack": "dublino",
-  "aurex": "il-cairo",
-  "royz": "pz-arena",
-  "maestro": "vienna",
-  "skully": "macao",
-  "froggz": "bangkok",
-  "neuro": "tokyo",
-  "cypher": "hong-kong",
-  "krazy": "las-vegas",
-  "toxik": "shanghai",
-  "capitan-z": "lisbona",
-  "vyxen": "madrid",
-  "don-banana": "buenos-aires",
-  "bluffo": "budapest",
-  "maritza": "citta-messico",
-  "zahir": "mumbai",
-  "boomz": "los-angeles",
-  "queenz": "pz-arena"
-};
-var starters = ["giarack", "zena"];
-var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
-var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
-var artOnly = {
-  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
-  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
-  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
-  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
-  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
-  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
-  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
-};
-
-// src/features/players/nomi.ts
-var nomiModelli = {
-  phantom: "Hush",
-  boss: "Vito Capone",
-  "don-banana": "Chiquito Bandido",
-  bouncer: "Krauss",
-  butler: "Beaumont",
-  centurion: "Cassio",
-  zico: "Ziko",
-  slayz: "Slayz",
-  goblin: "Vex",
-  purple: "Zun Zun"
-};
-function modelloRitirato(id2) {
-  return typeof id2 === "string" && id2.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id2.trim());
+// src/i18n/nucleo.ts
+var predefinita = "en";
+var biscotto = "pz_lingua";
+function valida(v) {
+  return v === "en" || v === "it" ? v : void 0;
+}
+function daCookie(testo) {
+  return valida(/(?:^|;\s*)pz_lingua=(\w+)/.exec(testo ?? "")?.[1]);
+}
+var ricevuta = () => valida(globalThis.__pzLingua);
+var attuale = ricevuta() ?? (typeof document === "undefined" ? void 0 : daCookie(document.cookie)) ?? predefinita;
+var ascolto = /* @__PURE__ */ new Set();
+function applicaLingua(l) {
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = l;
+    try {
+      document.cookie = `${biscotto}=${l}; path=/; max-age=31536000; samesite=lax`;
+    } catch {
+    }
+  }
+  if (l === attuale) return;
+  attuale = l;
+  ascolto.forEach((fn) => fn());
+}
+if (typeof window !== "undefined")
+  window.addEventListener("pz:lingua", () => {
+    const l = ricevuta();
+    if (l) applicaLingua(l);
+  });
+function testi(en, it) {
+  return { en, it };
 }
 
 // src/lib/journey.ts
@@ -877,6 +829,87 @@ var XP_AWARDS = {
   cityCompleted: 500
 };
 
+// src/features/players/unlock-path.ts
+var destinations = {
+  "ocicc": "taranto",
+  "goblin": "lounge-bar",
+  "butler": "montecarlo",
+  "centurion": "roma",
+  "mime": "parigi",
+  "bouncer": "berlino",
+  "giarack-street": "taranto",
+  "shyvana": "arena-z",
+  "krypt": "berlino",
+  "el-muerto-pz": "citta-messico",
+  "big-bear": "amsterdam",
+  "zen": "tokyo",
+  "crokz": "sydney",
+  "golem": "praga",
+  "zico": "rio",
+  "mokko": "seoul",
+  "zayra": "santiago",
+  "don-kong": "new-york",
+  "black-jackal": "singapore",
+  "tricky": "dubai",
+  "jack-frost": "londra",
+  "tutank-z": "il-cairo",
+  "nyxie": "melbourne",
+  "olivia": "barcellona",
+  "jawz": "gold-coast",
+  "bunny-vice": "miami",
+  "rott-khan": "istanbul",
+  "amorix": "atene",
+  "olympia": "atene",
+  "emeralda": "dublino",
+  "lucky-jack": "dublino",
+  "aurex": "il-cairo",
+  "royz": "pz-arena",
+  "maestro": "vienna",
+  "skully": "macao",
+  "froggz": "bangkok",
+  "neuro": "tokyo",
+  "cypher": "hong-kong",
+  "krazy": "las-vegas",
+  "toxik": "shanghai",
+  "capitan-z": "lisbona",
+  "vyxen": "madrid",
+  "don-banana": "buenos-aires",
+  "bluffo": "budapest",
+  "maritza": "citta-messico",
+  "zahir": "mumbai",
+  "boomz": "los-angeles",
+  "queenz": "pz-arena"
+};
+var starters = ["giarack", "zena"];
+var premium = ["purple", "phantom", "grinz", "slayz", "warden", "don-klauz"];
+var aliases = { warren: "warden", zhair: "zahir", buffo: "bluffo", crowz: "crokz", klauz: "don-klauz" };
+var artOnly = {
+  bluffo: { name: "Bluffo", artwork: "/img/player-art/bluffo.webp" },
+  maritza: { name: "Maritza", artwork: "/players/maritza.webp" },
+  zahir: { name: "Zahir", artwork: "/img/player-art/zahir.webp" },
+  boomz: { name: "Boomz", artwork: "/img/player-art/boomz.webp" },
+  queenz: { name: "Queenz", artwork: "/img/player-art/queenz.webp" },
+  warden: { name: "Warden", artwork: "/img/player-art/warden.webp" },
+  "don-klauz": { name: "Klauz", artwork: "/img/player-art/klauz.webp" }
+};
+
+// src/features/players/nomi.ts
+var nomiModelli = {
+  phantom: "Hush",
+  boss: "Vito Capone",
+  "don-banana": "Chiquito Bandido",
+  bouncer: "Krauss",
+  butler: "Beaumont",
+  centurion: "Cassio",
+  zico: "Ziko",
+  slayz: "Slayz",
+  goblin: "Vex",
+  purple: "Zun Zun"
+};
+function modelloRitirato(id2) {
+  return typeof id2 === "string" && id2.length <= 64 && /^(?:pink[ _-]?panther|hoopz)$/i.test(id2.trim());
+}
+
 // src/features/players/collection.ts
 function reward(city) {
   const stop = JOURNEY_STOPS.find((s) => s.id === city);
@@ -958,6 +991,20 @@ var roster = Object.fromEntries(models.map((id2) => [id2, catalogo[id2]]));
 var personaggiDi = (city) => personaggi.filter((id2) => catalogo[id2].stop?.city === city);
 var viaggio = JOURNEY_STOPS.flatMap((s) => personaggiDi(s.id));
 var vetrina = [...starters, ...viaggio, ...premium];
+var parole = testi(
+  {
+    livello: (n) => `Free at level ${n}`,
+    iniziale: "Included from the start",
+    speciale: "Special edition",
+    archivio: "Archive edition"
+  },
+  {
+    livello: (n) => `Gratis al livello ${n}`,
+    iniziale: "Incluso da subito",
+    speciale: "Edizione speciale",
+    archivio: "Edizione d’archivio"
+  }
+);
 var storici = new Map(Object.entries({
   ...aliases,
   sentinel: "ocicc",
@@ -1864,7 +1911,7 @@ function contoL2(db) {
   const usa = db.prepare(
     "UPDATE prova_credito SET saldo=saldo-?+?,revisione=revisione+1 WHERE utente=? AND saldo>=?"
   );
-  const ricevuta = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
+  const ricevuta2 = db.prepare("INSERT INTO l2_ricevute VALUES (?,?,?,?,?,?,?,?)");
   const verifica2 = db.prepare("SELECT causale FROM l2_ricevute WHERE utente=? AND operazione=?");
   const storico = db.prepare(
     "SELECT operazione, gioco, istante, addebito, accredito, saldo, causale FROM l2_ricevute WHERE utente=? ORDER BY istante DESC,rowid DESC LIMIT 40"
@@ -1884,7 +1931,7 @@ function contoL2(db) {
       throw Error("Saldo di prova insufficiente");
     if ((costo || ritorno) && usa.run(costo, ritorno, u, costo).changes !== 1)
       throw Error("Operazione non confermata");
-    ricevuta.run(u, key, gioco, ora, costo, ritorno, prima - costo + ritorno, nota);
+    ricevuta2.run(u, key, gioco, ora, costo, ritorno, prima - costo + ritorno, nota);
     return prima - costo + ritorno;
   }
   function transazione(azione2) {
@@ -2583,16 +2630,16 @@ function guardaroba(db) {
     "UPDATE equipaggiato SET modello=?, versione=versione+1 WHERE alias=? AND versione=?"
   );
   return (alias, disponibili, richiesta2) => {
-    const attuale = leggi.get(alias);
-    const versione2 = Number(attuale?.versione ?? 0);
-    const modello = equipped(attuale?.modello, disponibili);
+    const attuale2 = leggi.get(alias);
+    const versione2 = Number(attuale2?.versione ?? 0);
+    const modello = equipped(attuale2?.modello, disponibili);
     if (richiesta2 === null) return { versione: versione2, modello };
     if (!richiesta2 || typeof richiesta2 !== "object" || Array.isArray(richiesta2)) throw Error();
     const r2 = richiesta2;
     const id2 = r2.modello === null ? null : idPersonaggio(r2.modello);
     if (Object.keys(r2).length !== 2 || !Number.isSafeInteger(r2.versione) || id2 !== null && (!isModel(id2) || !disponibili.includes(id2)))
       throw Error();
-    if (id2 === modello && attuale) return { versione: versione2, modello };
+    if (id2 === modello && attuale2) return { versione: versione2, modello };
     if (r2.versione !== versione2) return { versione: versione2, modello, conflitto: true };
     const v = id2 ?? "";
     const esito = versione2 ? cambia.run(v, alias, versione2) : inserisci.run(alias, v);
@@ -2607,18 +2654,18 @@ function verificaContinua(socket, accetta2, ora = Date.now) {
   let scadenza2 = ora() + durata2;
   let prossimo2 = scadenza2 - 45e3;
   let inCorso = false;
-  const valida2 = () => socket.connected && ora() < scadenza2;
+  const valida3 = () => socket.connected && ora() < scadenza2;
   async function controlla() {
     inCorso = true;
     try {
       const codice2 = crypto.randomUUID();
       const risposta = await socket.timeout(1e4).emitWithAck(CONFERMA, codice2);
-      if (!valida2() || typeof risposta !== "string") return;
+      if (!valida3() || typeof risposta !== "string") return;
       if (!await accetta2(risposta, codice2)) {
         scadenza2 = 0;
         return;
       }
-      if (!valida2()) return;
+      if (!valida3()) return;
       scadenza2 = ora() + durata2;
       prossimo2 = scadenza2 - 45e3;
     } catch {
@@ -2627,14 +2674,14 @@ function verificaContinua(socket, accetta2, ora = Date.now) {
     }
   }
   function verifica2() {
-    if (!valida2()) return false;
+    if (!valida3()) return false;
     if (!inCorso && ora() >= prossimo2) {
       prossimo2 = ora() + 26e3;
       void controlla();
     }
     return true;
   }
-  return { valida: valida2, verifica: verifica2 };
+  return { valida: valida3, verifica: verifica2 };
 }
 
 // servizi/plaza/album.ts
@@ -3511,13 +3558,13 @@ function sala(db, c, id2) {
   const precedente = db.prepare("SELECT dati FROM l2_ripeti WHERE utente=? AND tavolo=?");
   const r2 = db.prepare("SELECT dati FROM l2_tavoli WHERE id=?").get(id2);
   const salva = db.prepare("INSERT OR REPLACE INTO l2_tavoli VALUES(?,?)");
-  let attuale = r2 ? JSON.parse(String(r2.dati)) : crea(id2);
-  for (const p of attuale.posti) {
+  let attuale2 = r2 ? JSON.parse(String(r2.dati)) : crea(id2);
+  for (const p of attuale2.posti) {
     p.online = false;
     p.assente ??= Date.now();
   }
   function modifica(fn, ora = Date.now(), azione2, estrai) {
-    const t = structuredClone(attuale);
+    const t = structuredClone(attuale2);
     const risultato = c.transazione(() => {
       const prima = /* @__PURE__ */ new Map();
       for (const p of t.posti) {
@@ -3566,7 +3613,7 @@ function sala(db, c, id2) {
           }));
         }
       } else if (!fn(t) && !scadenza(t, ora, estrai)) return "invariata";
-      const chiusura = t.fase === "risultati" && attuale.fase !== "risultati";
+      const chiusura = t.fase === "risultati" && attuale2.fase !== "risultati";
       for (const p of t.posti) {
         const u = p.alias, io = azione2?.u === u, spesa = io ? costo : 0;
         const delta2 = p.punti - (prima.get(u) ?? p.punti);
@@ -3575,7 +3622,7 @@ function sala(db, c, id2) {
             esposto: chiusura ? void 0 : impegno(p),
             rimborso: ["Annulla", "Cancella"].includes(azione2.m.tipo)
           });
-        if (t.fase === "ruota" && attuale.fase !== "ruota" && p.puntate.length) {
+        if (t.fase === "ruota" && attuale2.fase !== "ruota" && p.puntate.length) {
           ricorda.run(u, id2, JSON.stringify({
             tavolo: id2,
             edizione: edizionePanno,
@@ -3603,7 +3650,7 @@ function sala(db, c, id2) {
       salva.run(id2, JSON.stringify(t));
       return "ok";
     });
-    if (risultato === "ok") attuale = t;
+    if (risultato === "ok") attuale2 = t;
     return risultato;
   }
   return {
@@ -3612,7 +3659,7 @@ function sala(db, c, id2) {
       return row ? JSON.parse(String(row.dati)) : void 0;
     },
     get stato() {
-      return attuale;
+      return attuale2;
     },
     modifica
   };
@@ -3834,7 +3881,7 @@ function esatte(o, ...chiavi) {
 function virtualeValido(disciplina, selezione, valore) {
   return typeof disciplina === "string" && Object.hasOwn(virtuali, disciplina) && typeof selezione === "number" && Number.isSafeInteger(selezione) && selezione >= 0 && selezione < virtuali[disciplina].esiti.length && verificaPosta(valore, "slot");
 }
-function valida(v) {
+function valida2(v) {
   if (!v || typeof v !== "object" || Array.isArray(v)) return false;
   const o = v;
   if (o.tipo === "leggi") return esatte(o, "tipo");
@@ -4169,7 +4216,7 @@ function singolo(db, c, ora = Date.now, estrai = sorteggio, attesa = durata) {
     "SELECT utente FROM l2_sessioni WHERE json_extract(dati,'$.scade')<=? AND json_extract(dati,'$.turni[#-1].premio') IS NULL AND json_extract(dati,'$.turni[#-1].punto')='blackjack'"
   );
   function richiesta2(u, m) {
-    if (!valida(m)) return { ok: false, motivo: "dati" };
+    if (!valida2(m)) return { ok: false, motivo: "dati" };
     return c.transazione(() => {
       const r2 = cerca.get(u), adesso = ora() + anticipo, s = r2 ? JSON.parse(String(r2.dati)) : sessione(adesso, 0);
       s.punti = c.leggi(u);
@@ -4363,9 +4410,9 @@ function archivioSupporto(db, ora = Date.now) {
     const prima = stessaPersona.get(id2, altro, Math.floor(t / giorno2) * giorno2);
     if (prima) return { ok: true, ricevuta: String(prima.codice), esistente: true };
     if (limite2(id2, t)) return { ok: false, motivo: "limite" };
-    const ricevuta = randomUUID2();
+    const ricevuta2 = randomUUID2();
     nuova.run(
-      ricevuta,
+      ricevuta2,
       id2,
       "plaza/" + randomUUID2(),
       "giocatore",
@@ -4375,7 +4422,7 @@ function archivioSupporto(db, ora = Date.now) {
       t,
       t
     );
-    return { ok: true, ricevuta, esistente: false };
+    return { ok: true, ricevuta: ricevuta2, esistente: false };
   }
   function operazione(id2, m) {
     const q = m;
@@ -4383,17 +4430,17 @@ function archivioSupporto(db, ora = Date.now) {
     if (!q || !uuid(id2)) return rifiuto;
     const t = ora();
     scadenza2();
-    let ricevuta;
+    let ricevuta2;
     if (q.azione === "apri" && Object.keys(q).length === 3) {
       if (!uuid(q.chiave) || !accetta(q.dati)) return rifiuto;
       const prima = esistente.get(id2, q.chiave);
-      if (prima) ricevuta = String(prima.codice);
+      if (prima) ricevuta2 = String(prima.codice);
       else {
         if (limite2(id2, t)) return { ok: false, motivo: "limite" };
-        ricevuta = randomUUID2();
+        ricevuta2 = randomUUID2();
         const d = q.dati;
         nuova.run(
-          ricevuta,
+          ricevuta2,
           id2,
           q.chiave,
           d.tipo,
@@ -4414,7 +4461,7 @@ function archivioSupporto(db, ora = Date.now) {
         risposta: v.risposta || void 0
       })
     );
-    return { ok: true, pratiche, ricevuta };
+    return { ok: true, pratiche, ricevuta: ricevuta2 };
   }
   scadenza2();
   return { operazione, scadenza: scadenza2, dallaPlaza };
@@ -5575,11 +5622,11 @@ function casePrivate(io, db, segreto, ora = Date.now, impianti, notificaInvito) 
           q.socket.emit("persona", t.id, null);
           continue;
         }
-        const attuale = q.attesa.get(t.id);
+        const attuale2 = q.attesa.get(t.id);
         q.attesa.set(t.id, {
           mittente: p,
           marca: relativo === void 0 ? void 0 : marca,
-          distacco: tratta === "salto" || !!attuale?.distacco
+          distacco: tratta === "salto" || !!attuale2?.distacco
         });
         q.svuota?.();
       }
@@ -5921,7 +5968,7 @@ function istanze(server, {
   const prenotati = /* @__PURE__ */ new WeakMap();
   const numeri = /* @__PURE__ */ new WeakMap();
   let prossimo2 = 0;
-  function valida2(t) {
+  function valida3(t) {
     if (!comitive) return t.cerchia ? null : [t.id];
     const persone = comitive.verifica(t);
     return persone?.includes(t.id) && persone.length <= limite2 ? persone : null;
@@ -6018,7 +6065,7 @@ function istanze(server, {
     try {
       const t = await leggi(socket.handshake.auth?.ticket);
       if (socket.conn.readyState !== "open" || !disponibile()) throw Error();
-      if (!valida2(t) || !pass.accetta(t)) throw Error("Permesso non valido.");
+      if (!valida3(t) || !pass.accetta(t)) throw Error("Permesso non valido.");
       socket.data.t = t;
       next();
     } catch {
@@ -6027,7 +6074,7 @@ function istanze(server, {
   });
   io.on("connection", (socket) => {
     const t = socket.data.t;
-    const persone = valida2(t);
+    const persone = valida3(t);
     if (!persone) return socket.disconnect(true);
     online.get(t.id)?.socket.disconnect(true);
     const elenco = blocchi2.all(t.id);
@@ -6041,7 +6088,7 @@ function istanze(server, {
       ...t,
       visita: verificaContinua(socket, async (ticket, codice2) => {
         const prova = await firmaPlaza(chiave, codice2).leggi(ticket);
-        if (online.get(me.id) !== me || !me.visita.valida() || !disponibile() || prova.id !== me.id || prova.area !== me.area || prova.gruppo !== me.gruppo || prova.cerchia !== me.cerchia || !valida2(prova) || me.corpo && !prova.modelli.includes(me.corpo.pilot) || !pass.accetta(prova))
+        if (online.get(me.id) !== me || !me.visita.valida() || !disponibile() || prova.id !== me.id || prova.area !== me.area || prova.gruppo !== me.gruppo || prova.cerchia !== me.cerchia || !valida3(prova) || me.corpo && !prova.modelli.includes(me.corpo.pilot) || !pass.accetta(prova))
           return false;
         me.modelli = prova.modelli;
         if (me.nome !== prova.nome || me.username !== prova.username) {

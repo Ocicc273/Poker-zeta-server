@@ -1,5 +1,5 @@
 /**
- * Zeta Royale con le Z-Coins del portafoglio.
+ * Zeta Royale con le Z Coins del portafoglio.
  *
  * Blackjack, roulette, Virtual Play e Zeta Bet nello stesso processo del poker.
  * Se il ponte col database non risponde questi giochi restano chiusi e il
@@ -115,7 +115,7 @@ export function zetaRoyale(o: Opzioni) {
       await apriSchede();
       raccogli(o.attesaOrfani ?? 180_000);
       aperto = true;
-      console.log('Zeta Royale: aperta con le Z-Coins del portafoglio.');
+      console.log('Zeta Royale: aperta con le Z Coins del portafoglio.');
     } catch (e) {
       console.warn('Zeta Royale chiusa, nuovo tentativo fra un minuto:', (e as Error).message);
       if (!chiuso) ripresa = setTimeout(() => void avvia(), 60_000);

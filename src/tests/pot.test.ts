@@ -2,7 +2,7 @@
  * Poker Zeta — Test della costruzione dei pot
  *
  * Questo è il codice che decide chi viene pagato e quanto. Un
- * difetto qui non produce un comportamento strano: produce Z-Coins
+ * difetto qui non produce un comportamento strano: produce Z Coins
  * sbagliate nel wallet di qualcuno.
  *
  * L'invariante che ogni test protegge è sempre lo stesso: la somma
@@ -214,7 +214,7 @@ test('pot: la verifica di integrità riconosce uno squilibrio', () => {
   assert.equal(corretto.potTotal, 200);
   assert.equal(corretto.payoutTotal, 200);
 
-  // Una fiche in più è già un difetto: significa Z-Coins create.
+  // Una fiche in più è già un difetto: significa Z Coins create.
   const sbagliato = verifyPayoutIntegrity(pots, [
     { playerId: 'A', amount: 201, fromPots: [0] },
   ]);

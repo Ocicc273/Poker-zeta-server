@@ -9,7 +9,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 type Watch = { user: string; selected: string | null; admin: boolean; send: (s: MttState) => void };
 type Entry = { record: MttRecord; queue: Promise<unknown>; error?: string; pending?: Record<string, unknown>; recover: boolean };
 
-/** Registro durevole separato dal torneo legacy in Z-Coins. */
+/** Registro durevole separato dal torneo legacy in Z Coins. */
 export class MttService {
   readonly owner = randomUUID();
   private entries = new Map<string, Entry>();

@@ -1,5 +1,5 @@
 /**
- * Poker Zeta — Movimenti di Z-Coins fra wallet e tavolo
+ * Poker Zeta — Movimenti di Z Coins fra wallet e tavolo
  *
  * Il Match Server non scrive mai sul database: chiede alla Edge
  * Function di farlo. Qui vive solo il modo di chiedere.
@@ -105,7 +105,7 @@ export async function closeTableSession(
  *
  * Può restituire meno del richiesto: il pool è finito, ed è
  * proprio questo che impedisce ai tavoli contro bot di creare
- * Z-Coins dal nulla.
+ * Z Coins dal nulla.
  */
 export async function drawFromBotPool(amount: number): Promise<number> {
   const result = await callWallet<{ drawn?: number }>({

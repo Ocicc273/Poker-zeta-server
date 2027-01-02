@@ -20,7 +20,7 @@ export function collaudo(url: string, secret: string): Archivio {
     if (risposta.status === 409) {
       const { errore } = await risposta.json();
       throw new Avviso(
-        errore === 'saldo' ? 'Z-Coins insufficienti.' : 'Operazione scaduta o già registrata.',
+        errore === 'saldo' ? 'Z Coins insufficienti.' : 'Operazione scaduta o già registrata.',
       );
     }
     if (!risposta.ok) throw Error('Archivio Lounge indisponibile.');

@@ -46,7 +46,7 @@ export const MAX_BUY_IN = HIGHEST_LEVEL.maxBuyIn;
  * Riporta un buy-in arbitrario dentro i limiti della scala.
  *
  * Nota: qui NON viene verificato che il giocatore possieda davvero
- * quelle Z-Coins. Quel controllo vive nella funzione SQL
+ * quelle Z Coins. Quel controllo vive nella funzione SQL
  * open_table_session, che rifiuta se il saldo non basta.
  */
 export function sanitizeBuyIn(raw: unknown): number {

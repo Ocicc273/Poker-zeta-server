@@ -44,7 +44,7 @@ Uso opzionale con Node 22.13 o successivo dotato di `node:sqlite`. La versione d
 - Al riavvio torna l’ultima azione accettata. Lo stesso giocatore recupera la vista privata tramite il normale accesso. I posti risultano inizialmente disconnessi. In una mano il tempo riparte dall’ultima azione con almeno il normale turno, anche se il browser aveva già visualizzato alcuni secondi in meno. Il periodo fra l’ultima conferma e la ripresa non fa avanzare i bui del torneo.
 - Non impostare il file con `economia-test`. Il percorso è rifiutato. Nessuna scrittura di questo adattatore entra nel ledger. Per disattivarlo chiudere i tavoli e arrestare il processo, conservare il volume protetto e rimuovere la variabile prima di un nuovo avvio. Evitare di ripristinare copie obsolete durante una partita.
 
-`src/tests/lounge-ripresa.test.ts` esce senza l’arresto ordinato durante una mano privata di Omaha con Time Bank già in corso. Ripristina la partita simulando 32 minuti di fermo e confronta separatamente le due viste. Verifica inoltre la chiusura del tavolo, l’invio duplicato, il rifiuto del secondo processo e delle Z-Coins e il livello di un Sit & Go. Su versioni senza il modulo nativo questi test sono esclusi. La validazione su un volume gestito resta necessaria prima del rilascio.
+`src/tests/lounge-ripresa.test.ts` esce senza l’arresto ordinato durante una mano privata di Omaha con Time Bank già in corso. Ripristina la partita simulando 32 minuti di fermo e confronta separatamente le due viste. Verifica inoltre la chiusura del tavolo, l’invio duplicato, il rifiuto del secondo processo e delle Z Coins e il livello di un Sit & Go. Su versioni senza il modulo nativo questi test sono esclusi. La validazione su un volume gestito resta necessaria prima del rilascio.
 
 ## Comitive e partite parallele
 
@@ -73,7 +73,7 @@ Quando la consultazione privata ha successo, il server conserva sul socket solta
 
 ## Bacheca e piazzamenti dei tornei di allenamento
 
-Solo una Poker Lounge di allenamento espone `catalogo.circuito`. Il valore è `sessione` nel processo senza disco e `volume` con `PZ_LOUNGE_DB`. Non occorrono nuove variabili. I client precedenti continuano a usare i quattro tavoli. Il percorso Z-Coins di collaudo resta separato.
+Solo una Poker Lounge di allenamento espone `catalogo.circuito`. Il valore è `sessione` nel processo senza disco e `volume` con `PZ_LOUNGE_DB`. Non occorrono nuove variabili. I client precedenti continuano a usare i quattro tavoli. Il percorso Z Coins di collaudo resta separato.
 
 - Un socket autenticato libero può richiedere `lounge:standings` con `true`. La risposta comprende Sit & Go e tornei pubblici aperti o in gioco e solo i risultati dell'account autenticato. Per chiudere la sottoscrizione si usa `false`. Chi prende posto viene scollegato dalla bacheca, senza intaccare il canale di gioco.
 - `lounge:events` invia agli iscritti le variazioni della lista pubblica. Prima della partenza si vedono posti e condizioni. Durante la gara gli stack in classifica sono quelli di inizio mano, consolidati dopo il conteggio. Le parità condividono la posizione e sono ordinate per posto. Nessuna carta coperta, codice privato o UUID degli iscritti. Restano obbligatori i normali controlli su ingresso e osservazione.

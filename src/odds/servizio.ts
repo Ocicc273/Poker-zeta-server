@@ -35,7 +35,7 @@ export function calcola(post:number,righe:{quota:number;esito?:number}[]){
 }
 export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,admin:string,chiave:string,tempo=Date.now,soloCache=false,calendario=false,ufficiale?:Ufficiale){
  if(calendario&&(!soloCache||chiave||admin))throw Error('Calendario di test solo nel nodo isolato.')
- // Gli esiti del calendario di collaudo si ricavano dal codice: mai con le Z-Coins vere.
+ // Gli esiti del calendario di collaudo si ricavano dal codice: mai con le Z Coins vere.
  if(calendario&&ufficiale)throw Error('Il calendario di collaudo non può usare il portafoglio.')
  const importi=ufficiale?.importi??[2,4,6]
  db.exec(`CREATE TABLE IF NOT EXISTS pz4_dati(k TEXT PRIMARY KEY,d TEXT NOT NULL) STRICT;
@@ -85,7 +85,7 @@ export function servizio(db:DatabaseSync,cassa:Cassa,salva:()=>Promise<void>,adm
   }
   const s=saldo.get(costo,ritorno,u,costo,Number.MAX_SAFE_INTEGER-ritorno)
   if(!s)throw Error('Saldo insufficiente.')
-  libro.run(u,'pz4/'+key,'pronostici',adesso,costo,ritorno,s.saldo,'PZ Odds · Z-Coins di prova')
+  libro.run(u,'pz4/'+key,'pronostici',adesso,costo,ritorno,s.saldo,'PZ Odds · Z Coins di prova')
  }
  function eventi():Evento[]{return k.get('eventi')??[]}
  function archiviate():Evento[]{return k.get('oaGare')??[]}
